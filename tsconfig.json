@@ -1,0 +1,27 @@
+{
+  // Everything: core, adapters (DOM + three types), tests and tools (Node types).
+  // The core is also checked on its own by tsconfig.core.json, without DOM.
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true
+  },
+  "include": [
+    "types/**/*.d.ts",
+    "js/**/*.js",
+    "test/**/*.js",
+    "tools/**/*.mjs"
+  ]
+}

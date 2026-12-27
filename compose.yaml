@@ -1,0 +1,35 @@
+# Dev and CI parity. One image, three services (design doc, Deployment shape).
+#   docker compose run --rm check   type gate (tsc x2) + node --test
+#   docker compose up serve         http://localhost:8000
+#   docker compose run --rm e2e     Playwright against serve (specs arrive in later slices)
+x-dev: &dev
+  build: .
+  image: pilot-quest-kids-dev
+
+services:
+  check:
+    <<: *dev
+    command: npm run check
+    volumes:
+      - .:/app:ro
+
+  serve:
+    <<: *dev
+    command: node tools/serve.mjs
+    environment:
+      HOST: 0.0.0.0
+      PORT: "8000"
+    ports:
+      - "8000:8000"
+    volumes:
+      - .:/app:ro
+
+  e2e:
+    <<: *dev
+    command: npx playwright test
+    environment:
+      BASE_URL: http://serve:8000
+    depends_on:
+      - serve
+    volumes:
+      - .:/app

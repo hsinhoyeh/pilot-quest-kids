@@ -1,0 +1,150 @@
+// Contract tests (design doc, Test strategy §1). They run over the registry and the
+// source tree, so a future vehicle or core file is covered without editing this file.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { REGISTRY, spawnVehicle } from '../js/vehicles/registry.js';
+import { HOME_RUNWAY_START, WORLD } from '../js/world/terrain.js';
+import { DT } from '../js/core/clock.js';
+import { NEUTRAL_INPUT } from '../js/core/input-map.js';
+import { EN, ZH_TW } from '../js/i18n/strings.js';
+import {
+  coreFiles, dtsAny, escapeHatches, importSpecifiers, listDts, listJs, purityViolations, read,
+} from './support/scan.js';
+
+/**
+ * Every number reachable in a plain object, with its path.
+ * @param {unknown} v
+ * @param {string} path
+ * @returns {Array<[string, number]>}
+ */
+function numbers(v, path = 'state') {
+  if (typeof v === 'number') return [[path, v]];
+  if (v !== null && typeof v === 'object') {
+    return Object.entries(v).flatMap(([k, x]) => numbers(x, `${path}.${k}`));
+  }
+  return [];
+}
+
+test('registry: airplane is available, ship and rocket are listed and not spawnable', () => {
+  const byId = new Map(REGISTRY.map((e) => [e.id, e]));
+  assert.deepEqual([...byId.keys()].sort(), ['airplane', 'rocket', 'ship']);
+  assert.equal(byId.get('airplane')?.available, true);
+  assert.ok(byId.get('airplane')?.module, 'airplane has a module');
+  for (const id of /** @type {const} */ (['ship', 'rocket'])) {
+    assert.equal(byId.get(id)?.available, false, `${id} is not available`);
+    assert.equal(spawnVehicle(id, HOME_RUNWAY_START), null, `${id} cannot spawn`);
+  }
+  assert.ok(spawnVehicle('airplane', HOME_RUNWAY_START), 'airplane spawns');
+});
+
+test('every available vehicle satisfies the VehicleModule contract', () => {
+  const available = REGISTRY.filter((e) => e.available);
+  assert.ok(available.length > 0, 'at least one vehicle is available');
+  for (const entry of available) {
+    const mod = entry.module;
+    assert.ok(mod, `${entry.id}: available entry carries a module`);
+    assert.equal(mod.id, entry.id, `${entry.id}: module id matches its registry id`);
+    assert.ok(mod.controls.length > 0, `${entry.id}: declares its controls`);
+    assert.ok(mod.modelId.length > 0, `${entry.id}: names a model for the view`);
+
+    let s = mod.spawn(HOME_RUNWAY_START);
+    for (let i = 0; i < 600; i++) {
+      const out = mod.step(s, NEUTRAL_INPUT, { world: WORLD, dt: DT });
+      assert.ok(Array.isArray(out.events), `${entry.id}: step returns an events array`);
+      s = out.state;
+    }
+    for (const [path, n] of numbers(s)) assert.ok(Number.isFinite(n), `${entry.id}: ${path} is finite (${n})`);
+
+    const reset = mod.resetAfterBump(s, 'off-runway', WORLD);
+    for (const [path, n] of numbers(reset)) assert.ok(Number.isFinite(n), `${entry.id}: reset ${path} is finite`);
+
+    const kinds = mod.gauges(s, 'takeoff').map((g) => g.kind);
+    assert.ok(kinds.includes('speed'), `${entry.id}: has a speed gauge`);
+    assert.ok(kinds.includes('altitude'), `${entry.id}: has an altitude gauge`);
+
+    assert.ok(mod.guidance.mission.length > 0, `${entry.id}: mission script is not empty`);
+    for (const step of [...mod.guidance.mission, ...mod.guidance.free]) {
+      for (const key of [step.promptKey, step.hintKey]) {
+        assert.ok(Object.hasOwn(EN, key), `${entry.id}/${step.id}: '${key}' exists in EN`);
+        assert.ok(Object.hasOwn(ZH_TW, key), `${entry.id}/${step.id}: '${key}' exists in ZH_TW`);
+      }
+    }
+  }
+});
+
+test('core purity: no file under js/core, js/vehicles, js/world imports three, DOM or a path outside the core', () => {
+  const files = coreFiles();
+  assert.ok(files.length >= 10, `found the core files (${files.length})`);
+  const violations = files.flatMap((f) => purityViolations(f, read(f), files));
+  assert.deepEqual(violations, []);
+});
+
+test('no type escape hatches: no @ts-nocheck, @ts-ignore or exported any in js/', () => {
+  const js = listJs('js');
+  assert.ok(js.length > 0, 'found js files');
+  const dts = listDts('types');
+  assert.ok(dts.includes('types/contracts.d.ts'), 'found the contracts');
+  const violations = [
+    ...js.flatMap((f) => escapeHatches(f, read(f))),
+    ...dts.flatMap((f) => dtsAny(f, read(f))),
+  ];
+  assert.deepEqual(violations, []);
+});
+
+// The scanners must catch what they claim to catch, or the two tests above pass vacuously.
+const PURITY_CASES = [
+  { name: 'three import', src: "import * as THREE from 'three';", bad: true },
+  { name: 'relative import inside the core', src: "import { DT } from '../core/clock.js';", bad: false },
+  { name: 'import escaping the core', src: "import { x } from '../view/scene.js';", bad: true },
+  { name: 'dynamic import of three', src: "const t = await import('three');", bad: true },
+  { name: 're-export from outside', src: "export { y } from '../ui/hud.js';", bad: true },
+  { name: 'document use', src: 'export const a = document.title;', bad: true },
+  { name: 'window use', src: 'window.x = 1;', bad: true },
+  { name: 'localStorage use', src: "localStorage.getItem('k');", bad: true },
+  { name: 'global mentioned in a comment only', src: '// never touch document here\nexport const a = 1;', bad: false },
+  { name: 'global mentioned in a string only', src: "export const a = 'window';", bad: false },
+  { name: 'property named like a global', src: 'export const a = (o) => o.window;', bad: false },
+];
+for (const c of PURITY_CASES) {
+  test(`purity scanner: ${c.name} → ${c.bad ? 'flagged' : 'clean'}`, () => {
+    const allowed = ['js/core/clock.js', 'js/vehicles/x.js'];
+    const got = purityViolations('js/vehicles/x.js', c.src, allowed);
+    assert.equal(got.length > 0, c.bad, got.join('; '));
+  });
+}
+
+const HATCH_CASES = [
+  { name: '@ts-nocheck', src: '// @ts-nocheck\nexport const a = 1;', bad: true },
+  { name: '@ts-ignore', src: '// @ts-ignore\nconst a = b;', bad: true },
+  { name: '@ts-expect-error without reason', src: '// @ts-expect-error\nconst a = b;', bad: true },
+  { name: '@ts-expect-error with reason', src: '// @ts-expect-error -- three types lag the vendored build\nconst a = b;', bad: false },
+  { name: 'exported @type {any}', src: '/** @type {any} */\nexport const a = 1;', bad: true },
+  { name: 'exported @returns {any}', src: '/** @returns {any} */\nexport function f() {}', bad: true },
+  { name: 'exported any[] param', src: '/** @param {any[]} x */\nexport function f(x) {}', bad: true },
+  { name: 'non-exported local any', src: '/** @type {any} */\nconst a = 1;', bad: false },
+  { name: 'exported typed declaration', src: '/** @type {number} */\nexport const a = 1;', bad: false },
+  { name: 'word "any" in prose', src: '/** Returns any landmark id. @returns {string} */\nexport function f() {}', bad: false },
+];
+for (const c of HATCH_CASES) {
+  test(`escape-hatch scanner: ${c.name} → ${c.bad ? 'flagged' : 'clean'}`, () => {
+    assert.equal(escapeHatches('js/x.js', c.src).length > 0, c.bad);
+  });
+}
+
+test('escape-hatch scanner: any in a .d.ts is flagged, in a comment it is not', () => {
+  assert.equal(dtsAny('t.d.ts', 'export type X = any;').length, 1);
+  assert.equal(dtsAny('t.d.ts', '// any key\nexport type X = string;').length, 0);
+});
+
+test('import scanner: static, side-effect, dynamic and re-export forms', () => {
+  const src = [
+    "import a from './a.js';",
+    "import { b, c } from './b.js';",
+    "import './side.js';",
+    "export * from './d.js';",
+    "const e = import('./e.js');",
+    "// import x from './commented.js';",
+  ].join('\n');
+  assert.deepEqual(importSpecifiers(src), ['./a.js', './b.js', './side.js', './d.js', './e.js']);
+});
