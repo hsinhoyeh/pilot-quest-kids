@@ -1,7 +1,9 @@
 // Target card and fly-by celebration: a tiny fake DOM is enough, as for the co-pilot bubble.
-// i18n is the real stub (text = key).
+// i18n is the real English one.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+
+import { EN } from '../js/i18n/strings.js';
 
 import { clearFlyby, showFlyby } from '../js/ui/flyby.js';
 import { renderTargetCard } from '../js/ui/target-card.js';
@@ -40,8 +42,8 @@ test('target card: picture, name and arrow for a mission', () => {
   assert.equal(root.hidden, false);
   const byClass = Object.fromEntries(root.children.map((c) => [c.className, c]));
   assert.equal(byClass['target-picture']?.src, LM.icon);
-  assert.equal(byClass['target-name']?.textContent, LM.nameKey);
-  assert.equal(byClass['target-label']?.textContent, 'mission_flyTo');
+  assert.equal(byClass['target-name']?.textContent, EN[LM.nameKey]);
+  assert.equal(byClass['target-label']?.textContent, EN.mission_flyTo);
   assert.equal(byClass['target-arrow']?.style.transform, 'rotate(30deg)');
 });
 
@@ -53,7 +55,7 @@ test('target card: the arrow turns without redrawing, and home swaps the label',
   assert.equal(root.children.find((c) => c.className === 'target-arrow')?.style.transform, 'rotate(-90deg)');
   renderTargetCard(asRoot(root), LM, 0, true);
   assert.equal(root.replaced, 2);
-  assert.equal(root.children.find((c) => c.className === 'target-label')?.textContent, 'mission_flyHome');
+  assert.equal(root.children.find((c) => c.className === 'target-label')?.textContent, EN.mission_flyHome);
 });
 
 test('target card: a missing picture hides itself and leaves the rest', () => {
@@ -75,7 +77,7 @@ test('fly-by celebration: name and fact, then clears', () => {
   const root = fakeRoot();
   showFlyby(asRoot(root), LM);
   assert.equal(root.hidden, false);
-  assert.deepEqual(root.children.map((c) => c.textContent), ['flyby_title', LM.nameKey, LM.factKey]);
+  assert.deepEqual(root.children.map((c) => c.textContent), [EN.flyby_title, EN[LM.nameKey], EN[LM.factKey]]);
   clearFlyby(asRoot(root));
   assert.equal(root.hidden, true);
   assert.equal(root.children.length, 0);

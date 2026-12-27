@@ -30,3 +30,8 @@ test('deploy.yml publishes only on push to master, after the check job, from a w
   assert.match(y, /cp -r index\.html/);
   assert.doesNotMatch(y, /cp -r \.\s/);
 });
+
+test('index.html loads the zhuyin stylesheet, and the file exists', () => {
+  assert.match(read('index.html'), /<link rel="stylesheet" href="\.\/css\/zhuyin\.css">/);
+  assert.match(read('css/zhuyin.css'), /\.zy-b/);
+});
