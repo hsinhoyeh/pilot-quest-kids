@@ -3,7 +3,8 @@
 // Rules (design doc, component 3):
 //  - one step is current; it advances, one step per call, when its `done` holds
 //  - waiting past `hintAfterS` repeats the prompt with its hint; `hintLevel` caps at 2
-//  - a `wrong` detector gives a corrective hint, and never moves the step
+//  - a `wrong` detector, watched every tick, gives a corrective hint the tick it turns on (then
+//    once a second while it holds), and never moves the step
 //  - a bump rewinds to the first step of the run that shares the step's checkpoint
 //  - there is no failure transition: nothing here ends, scores or locks the machine
 //
@@ -70,14 +71,16 @@ export function copilotStep(cs, script, vehicleState, input, events, mission) {
 
   const waited = Math.max(0, tick - cs.enteredTick);
   const level = hintLevelAfter(current.hintAfterS, waited, cs.hintLevel);
-  const copilot = level === cs.hintLevel ? cs : { ...cs, hintLevel: level };
+  // `wrong` is watched every tick, so an action shorter than a refresh interval is still seen.
+  const wrongKey = current.wrong?.(vehicleState, input) ?? null;
+  const turned = wrongKey !== (cs.wrongKey ?? null);
+  const copilot = level === cs.hintLevel && !turned ? cs : { ...cs, hintLevel: level, wrongKey };
 
   if (level > cs.hintLevel) return { copilot, lines: currentLines(current, level) };
-  if (waited % REFRESH_TICKS === 0) {
-    const wrongKey = current.wrong?.(vehicleState, input) ?? null;
-    if (wrongKey !== null) return { copilot, lines: [{ key: wrongKey, kind: 'hint' }] };
-    return { copilot, lines: currentLines(current, level) };
+  if (wrongKey !== null && (turned || waited % REFRESH_TICKS === 0)) {
+    return { copilot, lines: [{ key: wrongKey, kind: 'hint' }] };
   }
+  if (waited % REFRESH_TICKS === 0) return { copilot, lines: currentLines(current, level) };
   return { copilot, lines: [] };
 }
 

@@ -85,6 +85,8 @@ export interface RegistryEntry { readonly id: VehicleId; readonly available: boo
 export interface CopilotState {
   readonly mode: 'mission' | 'free'; readonly stepIndex: number;
   readonly enteredTick: number; readonly hintLevel: 0 | 1 | 2;
+  /** The corrective hint `wrong` last gave, so the engine can tell when it turns on. */
+  readonly wrongKey?: StringKey | null;
 }
 export interface CopilotLine { readonly key: StringKey; readonly vars?: Readonly<Record<string, string>>; readonly kind: 'prompt' | 'hint' | 'praise' }
 

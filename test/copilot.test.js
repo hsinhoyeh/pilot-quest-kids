@@ -194,3 +194,34 @@ test('engine: periodic refresh re-shows the current line, wrong hint over the pr
   const refreshWrong = copilotStep(cs, FAKE, state(60, 20), INPUT, [], null);
   assert.deepEqual(keys(refreshWrong.lines), ['cp_waitForGreen']);
 });
+
+test('engine: a wrong action held for under a second still gives its hint on the first tick, then stays quiet until the refresh', () => {
+  let cs = { ...createCopilot('mission', 0), stepIndex: 2 };
+  /** @type {Record<number, string[]>} */
+  const seen = {};
+  for (let tick = 1; tick <= 180; tick++) {
+    const speed = tick >= 70 && tick <= 99 ? 20 : 28; // z is wrong below 25: held for ticks 70-99 only
+    const out = copilotStep(cs, FAKE, state(tick, speed), INPUT, [], null);
+    cs = out.copilot;
+    if (out.lines.length > 0) seen[tick] = keys(out.lines);
+  }
+  assert.deepEqual(seen[70], ['cp_waitForGreen'], 'hint on the first tick the detector turns non-null');
+  assert.equal(seen[71], undefined, 'no repeat before the refresh');
+  assert.equal(seen[99], undefined);
+  assert.deepEqual(seen[60], ['cp_pullUp'], 'refresh shows the prompt while the action is right');
+  assert.deepEqual(seen[180], ['cp_pullUp', 'cp_pullUp_hint'], 'at 180 the step is on hint level 1, shown on refresh');
+  assert.equal(cs.stepIndex, 2, 'wrong never moves the step');
+});
+
+test('engine: a wrong action that persists is refreshed once a second (before the first hint level), and re-fires when it turns again', () => {
+  let cs = { ...createCopilot('mission', 0), stepIndex: 2 };
+  /** @type {number[]} */
+  const ticks = [];
+  for (let tick = 1; tick <= 119; tick++) {
+    const speed = tick <= 100 ? 20 : tick <= 110 ? 28 : 20;
+    const out = copilotStep(cs, FAKE, state(tick, speed), INPUT, [], null);
+    cs = out.copilot;
+    if (out.lines.some((l) => l.key === 'cp_waitForGreen')) ticks.push(tick);
+  }
+  assert.deepEqual(ticks, [1, 60, 111]);
+});
