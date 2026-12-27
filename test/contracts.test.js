@@ -66,7 +66,7 @@ test('every registry vehicle with a module satisfies the VehicleModule contract'
     }
     for (const [path, n] of numbers(s)) assert.ok(Number.isFinite(n), `${entry.id}: ${path} is finite (${n})`);
 
-    for (const checkpoint of /** @type {const} */ (['runway-start', 'approach-start', 'none'])) {
+    for (const checkpoint of /** @type {const} */ (['runway-start', 'approach-start', 'dock-approach', 'none'])) {
       const reset = mod.resetAfterBump(s, checkpoint, WORLD);
       for (const [path, n] of numbers(reset)) assert.ok(Number.isFinite(n), `${entry.id}: reset at ${checkpoint} ${path} is finite`);
     }

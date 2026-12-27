@@ -33,11 +33,16 @@ export interface ShipState extends BaseVehicleState {
   readonly throttle: number; readonly rudder: number;
 }
 
-/** 'shore' (#68): a ship's hull touched land, the shore or a pier. */
-export type BumpReason = 'off-runway' | 'hard-landing' | 'gear-up' | 'terrain' | 'shore';
+/**
+ * 'shore' (#68): a ship's hull touched land, the shore or a pier.
+ * 'dock' (#70): a ship came into a berth too fast or at too steep an angle (a hard bump, gentle).
+ */
+export type BumpReason = 'off-runway' | 'hard-landing' | 'gear-up' | 'terrain' | 'shore' | 'dock';
 export type SimEvent =
   | { readonly type: 'liftoff' }
   | { readonly type: 'touchdown'; readonly soft: true }
+  /** A ship came into the berth of a ship pad softly (#70): `at` is the pad's landmark. */
+  | { readonly type: 'docked'; readonly at: LandmarkId }
   | { readonly type: 'bump'; readonly reason: BumpReason };
 
 export interface WorldQuery {
@@ -71,8 +76,11 @@ export type Zone = 'green' | 'yellow' | 'red';
 export interface GaugeReading { readonly kind: 'speed' | 'altitude'; readonly value: number; readonly max: number; readonly zone: Zone }
 
 export type Phase = 'takeoff' | 'cruise' | 'landing' | 'done';
-/** Where a bump puts the vehicle back. 'none' (cruise): it stays where it is, lifted clear. */
-export type Checkpoint = 'runway-start' | 'approach-start' | 'none';
+/**
+ * Where a bump puts the vehicle back. 'none' (cruise): it stays where it is, lifted clear.
+ * 'dock-approach' (#70): the ship's docking steps; back to the start of the nearest dock's approach.
+ */
+export type Checkpoint = 'runway-start' | 'approach-start' | 'dock-approach' | 'none';
 export interface GuidanceStep<S extends BaseVehicleState> {
   readonly id: string; readonly phase: Phase; readonly icon: string;
   readonly promptKey: StringKey; readonly hintKey: StringKey; readonly hintAfterS: number;

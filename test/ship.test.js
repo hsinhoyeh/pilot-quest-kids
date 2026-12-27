@@ -486,7 +486,7 @@ test('gauges: speed reads the ship speed against vMax; altitude is zero; both gr
   assert.deepEqual(g.map((r) => [r.kind, r.value, r.max, r.zone]), [['speed', 6, TUNING.vMax, 'green'], ['altitude', 0, 1, 'green']]);
 });
 
-test('ship: the placeholder mission script never advances on its own (until #70)', () => {
+test('ship: at the harbor spawn with no mission and the throttle idle, no step of the script is done (#70)', () => {
   const s = ship.spawn(HARBOR_SPAWN);
   assert.ok(SHIP.guidance.mission.length > 0);
   for (const step of SHIP.guidance.mission) assert.equal(step.done(s, null), false, step.id);
