@@ -30,7 +30,7 @@ const COAST_START = 9800;
 const COAST_END = 11200;
 const SEA_FLOOR = -12;
 /** Hills never rise above this, whatever the sines add up to. */
-const MAX_HILL = 380;
+export const MAX_HILL = 380;
 
 /**
  * Where a takeoff starts: the threshold end of the home runway, facing along it.
@@ -112,4 +112,4 @@ export function runwayAt(x, z) {
 }
 
 /** @type {WorldQuery} */
-export const WORLD = { heightAt, runwayAt, halfSize: HALF_SIZE };
+export const WORLD = { heightAt, runwayAt, halfSize: HALF_SIZE, maxHeight: MAX_HILL };
