@@ -1,10 +1,11 @@
 // main.js — the composition root: owns the loop and wires core, adapters and view.
 // Slice 3: keyboard in, fixed-step airplane sim, cockpit view out. Slice 8 adds the co-pilot
-// bubble, the gauges and the bump reset (stepFlight); touch controls join in a later slice.
+// bubble, the gauges and the bump reset (stepFlight). Slice 7 adds the touch controls.
 
 import { DT, accumulate } from '../core/clock.js';
-import { NEUTRAL_INPUT, mapInput } from '../core/input-map.js';
+import { NEUTRAL_MAP, mapInput, withInput } from '../core/input-map.js';
 import { attachKeyboard } from '../input/keyboard.js';
+import { attachTouch } from '../input/touch.js';
 import { attachSunButton } from '../ui/sun-button.js';
 import { tierFlag } from '../view/quality.js';
 import { createCopilot } from '../core/copilot.js';
@@ -90,7 +91,7 @@ function startFlight(doc, mode, i18n) {
   const { module } = spawned;
   let state = spawned.state;
   let prev = state;
-  let input = NEUTRAL_INPUT;
+  let controls = NEUTRAL_MAP;
   const ctx = { world: WORLD, dt: DT };
   let hours = /** @type {number} */ (SUN_PRESETS.morning); // the day clock (S4); the sun icon jumps it to presets
   const keyboard = attachKeyboard(win);
@@ -99,6 +100,8 @@ function startFlight(doc, mode, i18n) {
   const forcedTier = tierFlag(new URLSearchParams(win.location.search).get('tier'));
   if (forcedTier) view.setTier(forcedTier);
   attachSunButton(doc.body, () => { hours = nextSunPreset(hours); }, i18n);
+  const controlsRoot = doc.getElementById('controls');
+  const touch = controlsRoot ? attachTouch(controlsRoot, i18n) : null;
 
   // Free fly has no mission at all; a mission picks the first landmark without a stamp.
   /** @type {import('../../types/contracts.js').MissionState | null} */
@@ -124,12 +127,12 @@ function startFlight(doc, mode, i18n) {
     last = now;
     acc = r.acc;
     for (let i = 0; i < r.steps; i++) {
-      input = mapInput(input, { keys: keyboard.read(), buttons: [], slider: null }, DT);
+      controls = mapInput(controls, { keys: keyboard.read(), ...(touch?.read() ?? { buttons: [], slider: null }) }, DT);
       prev = state;
-      const flight = stepFlight(module, state, copilot, input, ctx, mission);
+      const flight = stepFlight(module, state, copilot, controls.input, ctx, mission);
       state = flight.state;
       copilot = flight.copilot;
-      input = flight.input;
+      if (flight.input !== controls.input) controls = withInput(controls, flight.input);
       if (flight.bumped) { prev = state; bumpLeft = BUMP_SHOW_S; } // no smear from the wreck to the reset
       if (copilotBubble) {
         if (flight.bumped) renderCopilot(copilotBubble, [{ key: 'bump_tryAgain', kind: 'hint' }, ...flight.lines], i18n);
@@ -144,6 +147,7 @@ function startFlight(doc, mode, i18n) {
         mission = next;
       }
     }
+    touch?.sync(controls.input);
     const arrow = missionArrow(mission, state);
     const phase = module.guidance[copilot.mode][copilot.stepIndex]?.phase ?? 'done';
     if (hud) renderHud(hud, module.gauges(state, phase), arrow);

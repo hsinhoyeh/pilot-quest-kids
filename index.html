@@ -21,7 +21,7 @@
     .gauge-green .gauge-fill { background: #2ecc71; }
     .gauge-yellow .gauge-fill { background: #f1c40f; }
     .gauge-red .gauge-fill { background: #e74c3c; }
-    #copilot { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); max-width: 60%; padding: 12px 20px; background: #fffe; border-radius: 16px; font: 26px sans-serif; text-align: center; }
+    #copilot { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); max-width: 50%; padding: 12px 20px; background: #fffe; border-radius: 16px; font: 26px sans-serif; text-align: center; }
     #copilot:empty { display: none; }
     .copilot-line { margin: 4px 0; }
     .copilot-praise { color: #1e8449; }
@@ -46,6 +46,21 @@
     .stamp-empty .stamp-picture { filter: grayscale(1) opacity(.35); }
     .stamp-got { border: 3px solid #1e8449; }
     #flyby { position: fixed; top: 20%; left: 50%; transform: translateX(-50%); text-align: center; padding: 16px 24px; background: #ffeb99ee; border-radius: 16px; font: 24px sans-serif; }
+    /* Cockpit controls (slice 7): every target at least 64 px, above the 48 px minimum. */
+    #controls { position: fixed; inset: 0; pointer-events: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+    #controls .control { pointer-events: auto; touch-action: none; box-sizing: border-box; min-width: 64px; min-height: 64px; margin: 0; padding: 4px;
+                         border: 0; border-radius: 16px; background: #ffffffb3; color: #222; display: flex; flex-direction: column;
+                         align-items: center; justify-content: center; gap: 2px; font: 14px sans-serif; cursor: pointer; }
+    #controls .control:active { background: #fff; }
+    #controls .control[aria-pressed="true"] { background: #f7dc6f; }
+    .control-icon { font-size: 28px; line-height: 1; }
+    .control-throttle { position: fixed; left: 16px; top: 96px; bottom: 72px; width: 80px; justify-content: flex-start !important; }
+    .throttle-track { position: relative; flex: 1; width: 24px; margin: 8px 0 12px; border-radius: 12px; background: #0003; }
+    .throttle-thumb { position: absolute; left: -16px; width: 56px; height: 20px; margin-bottom: -10px; border-radius: 10px; background: #e67e22; }
+    .control-pad { position: fixed; right: 16px; bottom: 16px; display: grid; grid-template-columns: repeat(3, 72px); grid-template-rows: repeat(3, 72px); gap: 6px; }
+    .control-up { grid-area: 1 / 2; } .control-left { grid-area: 2 / 1; } .control-right { grid-area: 2 / 3; } .control-down { grid-area: 3 / 2; }
+    .control-toggles { position: fixed; right: 16px; top: 92px; display: flex; flex-direction: column; gap: 8px; }
+    .control-toggles .control { width: 80px; height: 72px; }
   </style>
 </head>
 <body>
@@ -57,6 +72,7 @@
     <div id="copilot" aria-live="polite"></div>
     <div id="target-card" hidden></div>
     <div id="flyby" hidden></div>
+    <div id="controls"></div>
   </div>
   <script type="module">
     import { main } from './js/app/main.js';
