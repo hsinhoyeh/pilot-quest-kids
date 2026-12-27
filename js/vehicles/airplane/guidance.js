@@ -1,35 +1,20 @@
 // guidance.js — the airplane's co-pilot scripts (design doc, component 3). Pure data.
 // Step ids, phases, keys and checkpoints are final. Slice 8: the takeoff steps are real.
-// Slice 11: the landing steps are real, with go-around as their `back` hook. The cruise
-// steps are still stubs (every `done` is false) until slice 10's script lands.
+// Slice 11: the landing steps are real, with go-around as their `back` hook. #58: the cruise
+// steps are real, driven by the mission state (target, flownBy, heading home).
 
-import { approachFrame } from '../../world/approach.js';
+import { approachFrame, inApproachCorridor } from '../../world/approach.js';
+import { arrow, landmarkById, targetPos } from '../../core/mission.js';
 import { heightAt } from '../../world/terrain.js';
 import { TUNING } from './dynamics.js';
 
 /** @typedef {import('../../../types/contracts.js').PlaneState} PlaneState */
-/** @typedef {import('../../../types/contracts.js').Phase} Phase */
+/** @typedef {import('../../../types/contracts.js').MissionState} MissionState */
 /** @typedef {import('../../../types/contracts.js').StringKey} StringKey */
 /** @typedef {import('../../../types/contracts.js').GuidanceStep<PlaneState>} PlaneStep */
 /** @typedef {import('../../../types/contracts.js').GuidanceScript<PlaneState>} PlaneScript */
 
 const HINT_AFTER_S = 6;
-
-/**
- * @param {string} id
- * @param {Phase} phase
- * @param {StringKey} promptKey
- * @param {StringKey} hintKey
- * @param {PlaneStep['checkpoint']} checkpoint
- * @returns {PlaneStep}
- */
-function stub(id, phase, promptKey, hintKey, checkpoint) {
-  return {
-    id, phase, icon: id, promptKey, hintKey, hintAfterS: HINT_AFTER_S, checkpoint,
-    done: () => false,
-    wrong: () => null,
-  };
-}
 
 /**
  * Height above the ground under the plane, in metres.
@@ -66,11 +51,46 @@ const TAKEOFF = [
   takeoff('gearUp', 'cp_gearUp', 'cp_gearUp_hint', (s) => !s.onGround && !s.gear && agl(s) >= TAKEOFF_TUNING.clearHeight),
 ];
 
+/** Cruise thresholds (#58), provisional like TUNING and tuned in playtest. */
+export const CRUISE_TUNING = Object.freeze({
+  turnToTargetDeg: 20,     // turnToTarget is done with the target card's arrow within this of ahead
+  flyToTargetRadii: 3,     // flyToTarget is done within this many landmark radii of the target
+});
+
+/**
+ * @param {string} id
+ * @param {StringKey} promptKey
+ * @param {StringKey} hintKey
+ * @param {PlaneStep['done']} done
+ * @returns {PlaneStep}
+ */
+function cruise(id, promptKey, hintKey, done) {
+  return { id, phase: 'cruise', icon: id, promptKey, hintKey, hintAfterS: HINT_AFTER_S, checkpoint: 'none', done };
+}
+
+/**
+ * Horizontal distance from the plane to the mission's landmark, or Infinity without one.
+ * @param {PlaneState} s
+ * @param {MissionState} m
+ * @returns {number}
+ */
+function toLandmark(s, m) {
+  const lm = landmarkById(m.target);
+  return lm === null ? Infinity : Math.hypot(s.pos.x - lm.pos.x, s.pos.z - lm.pos.z);
+}
+
+// A null mission never advances a cruise step. Once the fly-by has fired, every earlier
+// cruise step is done, so a child who got there early is never held on a stale prompt: the
+// machine catches up one step per tick, with praise for each.
 const CRUISE = [
-  stub('turnToTarget', 'cruise', 'cp_turnToTarget', 'cp_turnToTarget_hint', 'none'),
-  stub('flyToTarget', 'cruise', 'cp_flyToTarget', 'cp_flyToTarget_hint', 'none'),
-  stub('flyby', 'cruise', 'cp_flyby', 'cp_flyby_hint', 'none'),
-  stub('headHome', 'cruise', 'cp_headHome', 'cp_headHome_hint', 'none'),
+  cruise('turnToTarget', 'cp_turnToTarget', 'cp_turnToTarget_hint', (s, m) => m !== null
+    && (m.flownBy || Math.abs(arrow(s, targetPos(m))) <= CRUISE_TUNING.turnToTargetDeg)),
+  cruise('flyToTarget', 'cp_flyToTarget', 'cp_flyToTarget_hint', (s, m) => m !== null
+    && (m.flownBy || toLandmark(s, m) <= CRUISE_TUNING.flyToTargetRadii * (landmarkById(m.target)?.radius ?? 0))),
+  cruise('flyby', 'cp_flyby', 'cp_flyby_hint', (_s, m) => m !== null && m.flownBy),
+  // Done on the approach, so the landing steps (and their approach-start checkpoint) begin on
+  // the tick the glide path marker shows: the marker and the landing phase agree.
+  cruise('headHome', 'cp_headHome', 'cp_headHome_hint', (s, m) => m !== null && m.flownBy && inApproachCorridor(s)),
 ];
 
 /** Landing thresholds, provisional like TUNING and tuned in playtest. */
