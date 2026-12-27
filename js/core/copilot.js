@@ -56,14 +56,14 @@ export function copilotStep(cs, script, vehicleState, input, events, mission) {
     const index = checkpointStart(steps, cs.stepIndex);
     const target = steps[index] ?? current;
     return {
-      copilot: { ...cs, stepIndex: index, enteredTick: tick, hintLevel: 0 },
+      copilot: { ...cs, stepIndex: index, enteredTick: tick, hintLevel: 0, wrongKey: null },
       lines: [promptLine(target)],
     };
   }
 
   if (current.done(vehicleState, mission)) {
     const next = steps[cs.stepIndex + 1];
-    const copilot = { ...cs, stepIndex: cs.stepIndex + 1, enteredTick: tick, hintLevel: /** @type {const} */ (0) };
+    const copilot = { ...cs, stepIndex: cs.stepIndex + 1, enteredTick: tick, hintLevel: /** @type {const} */ (0), wrongKey: null };
     /** @type {CopilotLine} */
     const praise = { key: 'cp_praise', kind: 'praise' };
     return { copilot, lines: next === undefined ? [praise] : [praise, promptLine(next)] };
