@@ -1,12 +1,14 @@
 // Input adapters (design doc, component 6): the press latch both adapters share, and the
 // touch controls (slider, hold buttons, flaps and gear toggles) on a tiny fake DOM. The
-// real-browser check (sizes, icons and labels) is e2e/controls.spec.js. i18n is the real stub.
+// real-browser check (sizes, icons and labels) is e2e/controls.spec.js. i18n is the real
+// one, in English (the default).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createLatch } from '../js/input/latch.js';
 import { CONTROLS, attachTouch, sliderValue } from '../js/input/touch.js';
 import { NEUTRAL_INPUT } from '../js/core/input-map.js';
+import { EN } from '../js/i18n/strings.js';
 
 test('latch: a held press is reported on every read until released', () => {
   const l = createLatch();
@@ -124,8 +126,8 @@ test('touch: draws the throttle slider, four hold buttons and the flaps and gear
     const label = all(el).find((e) => e.className === 'control-label');
     assert.ok(icon?.textContent, `${c.id} has an icon`);
     assert.equal(icon?.attrs['aria-hidden'], 'true');
-    assert.equal(label?.textContent, c.labelKey, `${c.id} label goes through i18n (stub: the key)`);
-    assert.equal(el.attrs['aria-label'], c.labelKey);
+    assert.equal(label?.textContent, EN[c.labelKey], `${c.id} label goes through i18n`);
+    assert.equal(el.attrs['aria-label'], EN[c.labelKey]);
   }
   assert.equal(control(root, 'throttle').attrs.role, 'slider');
   assert.equal(control(root, 'gear').attrs['aria-pressed'], 'true', 'gear starts down');

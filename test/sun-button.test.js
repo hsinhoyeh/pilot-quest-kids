@@ -1,9 +1,10 @@
 // Sun icon (PRD S4): a tap jumps the day clock to the next preset. A tiny fake DOM is
 // enough: the button is one element with a label and a click listener. i18n is the
-// real stub (text = key).
+// real English one.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { EN } from '../js/i18n/strings.js';
 import { attachSunButton } from '../js/ui/sun-button.js';
 
 function fakeRoot() {
@@ -35,7 +36,7 @@ test('sun button: one labelled button with a sun icon', () => {
   assert.equal(btn?.tagName, 'BUTTON');
   assert.equal(btn?.type, 'button');
   assert.equal(btn?.className, 'sun-button');
-  assert.equal(btn?.attrs['aria-label'], 'sun_button');
+  assert.equal(btn?.attrs['aria-label'], EN.sun_button);
   assert.equal(btn?.textContent, '☀️');
 });
 

@@ -13,12 +13,12 @@ const drawn = new WeakMap();
 /**
  * @param {HTMLElement} root
  * @param {readonly CopilotLine[]} lines
- * @param {Pick<ReturnType<typeof createI18n>, 'set'>} [i18n] defaults to English
+ * @param {Pick<ReturnType<typeof createI18n>, 'set' | 'lang'>} [i18n] defaults to English
  * @returns {void}
  */
 export function renderCopilot(root, lines, i18n = createI18n('en')) {
   if (lines.length === 0) return;
-  const signature = JSON.stringify(lines);
+  const signature = `${i18n.lang}|${JSON.stringify(lines)}`; // the language is part of what was drawn
   if (drawn.get(root) === signature) return;
   drawn.set(root, signature);
 
