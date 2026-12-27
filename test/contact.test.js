@@ -141,7 +141,7 @@ for (const c of RESET_CASES) {
       // was too, facing the same way, lifted back up into the air.
       assert.equal(s.pos.x, wreck.pos.x);
       assert.equal(s.pos.z, wreck.pos.z);
-      assert.equal(s.pos.y, WORLD.heightAt(wreck.pos.x, wreck.pos.z) + TUNING.recoverHeight);
+      assert.equal(s.pos.y, Math.max(WORLD.heightAt(wreck.pos.x, wreck.pos.z) + TUNING.recoverHeight, WORLD.maxHeight + TUNING.recoverMargin));
       assert.equal(s.heading, wreck.heading, 'same heading');
       assert.equal(s.onGround, false);
       assert.ok(s.speed <= TUNING.softSpeedMax && s.speed > TUNING.vMinAir, `slow but flying: ${s.speed} m/s`);
@@ -256,4 +256,28 @@ test('approach start sits on the glide path, on the extended centreline, facing 
   assert.ok(Math.abs(at.pos.y - glidePathAltitude(WORLD, APPROACH.startDistance)) < 1e-9);
   assert.ok(at.pos.y - ground > 100, `${(at.pos.y - ground).toFixed(0)} m up`);
   assert.ok(Math.abs(Math.atan2(at.pos.y - ground, APPROACH.startDistance) / DEG - APPROACH.slopeDeg) < 0.5);
+});
+
+// #40: a cruise bump resets the plane above the ground where it hit. On a ridge rising past that,
+// a reset relative to the foot of the ridge would put the plane into the slope again. A ridge
+// from 0 m at z = 0 to 400 m at z = 800, then a 400 m plateau, with the terrain cap at 400 m.
+test('cruise bump at the foot of a ridge: the reset plane clears the ridge, no second bump', () => {
+  const ridge = {
+    ...WORLD,
+    heightAt: (/** @type {number} */ _x, /** @type {number} */ z) => Math.min(400, Math.max(0, z / 2)),
+    runwayAt: () => null,
+    maxHeight: 400,
+  };
+  const wreck = { ...descending({ x: 0, z: 0, agl: 0, sink: 9, speed: 70 }), gear: true, onGround: true, tick: 7 };
+  let s = AIRPLANE.resetAfterBump(wreck, 'none', ridge);
+  assert.ok(s.pos.y > ridge.maxHeight, `reset above the highest ground: ${s.pos.y} m`);
+  /** @type {SimEvent[]} */
+  const events = [];
+  for (let i = 0; i < 90 / DT; i++) {
+    const out = AIRPLANE.step(s, { ...NEUTRAL_INPUT, throttle: 0.6, gear: true }, { world: ridge, dt: DT });
+    events.push(...out.events);
+    s = out.state;
+  }
+  assert.ok(s.pos.z > 800, `flew over the whole ridge: z = ${s.pos.z.toFixed(0)}`);
+  assert.deepEqual(events, [], 'no second bump');
 });

@@ -38,6 +38,8 @@ export interface WorldQuery {
   heightAt(x: number, z: number): number;
   runwayAt(x: number, z: number): { readonly along: number; readonly across: number } | null;
   readonly halfSize: number;
+  /** The highest ground anywhere in the world, in metres. Lets a reset clear every hill, not just the one under the plane. */
+  readonly maxHeight: number;
 }
 export interface StepContext { readonly world: WorldQuery; readonly dt: number }
 export interface SpawnPoint { readonly pos: Vec3; readonly heading: number; readonly airborne: boolean; readonly speed?: number }
