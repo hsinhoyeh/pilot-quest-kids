@@ -5,6 +5,8 @@
 import { DT, accumulate } from '../core/clock.js';
 import { NEUTRAL_INPUT, mapInput } from '../core/input-map.js';
 import { attachKeyboard } from '../input/keyboard.js';
+import { attachSunButton } from '../ui/sun-button.js';
+import { tierFlag } from '../view/quality.js';
 import { createMission, flybyLandmark, landmarkById, missionArrow, missionStep, pickTarget } from '../core/mission.js';
 import { clearFlyby, FLYBY_SHOW_S, showFlyby } from '../ui/flyby.js';
 import { renderTargetCard } from '../ui/target-card.js';
@@ -13,7 +15,7 @@ import { spawnVehicle } from '../vehicles/registry.js';
 import { ORDER } from '../world/landmarks.js';
 import { HOME_RUNWAY_START, WORLD } from '../world/terrain.js';
 import { inApproachCorridor } from '../world/approach.js';
-import { SUN_PRESETS, sunAt } from '../world/sun.js';
+import { SUN_PRESETS, advanceClock, nextSunPreset, sunAt } from '../world/sun.js';
 
 /**
  * Starts free flight from the home runway on the page's `canvas#view`.
@@ -32,10 +34,13 @@ export function main(doc) {
   let prev = state;
   let input = NEUTRAL_INPUT;
   const ctx = { world: WORLD, dt: DT };
-  const sky = sunAt(SUN_PRESETS.noon);
+  let hours = /** @type {number} */ (SUN_PRESETS.morning); // the day clock (S4); the sun icon jumps it to presets
   const keyboard = attachKeyboard(win);
   const view = createView();
   view.init(canvas, WORLD, module.modelId);
+  const forcedTier = tierFlag(new URLSearchParams(win.location.search).get('tier'));
+  if (forcedTier) view.setTier(forcedTier);
+  attachSunButton(doc.body, () => { hours = nextSunPreset(hours); });
 
   // Free fly (the default) has no mission at all; `?mode=mission` picks a landmark.
   // The start screen (slice 4) will choose the mode and pass the real stamps.
@@ -60,6 +65,7 @@ export function main(doc) {
       input = mapInput(input, { keys: keyboard.read(), buttons: [], slider: null }, DT);
       prev = state;
       state = module.step(state, input, ctx).state; // events feed the co-pilot from slice 5
+      hours = advanceClock(hours, DT);
       if (mission !== null) {
         const next = missionStep(mission, state);
         const landmark = flybyLandmark(mission, next);
@@ -70,7 +76,7 @@ export function main(doc) {
     const arrow = missionArrow(mission, state);
     if (celebration && flybyLeft > 0 && (flybyLeft -= r.steps * DT) <= 0) clearFlyby(celebration);
     if (card) renderTargetCard(card, mission === null ? null : landmarkById(mission.target), arrow, mission?.heading === 'home');
-    view.render({ vehicle: state, prev, sky, arrow, glidePath: inApproachCorridor(state) }, acc / DT);
+    view.render({ vehicle: state, prev, sky: sunAt(hours), arrow, glidePath: inApproachCorridor(state) }, acc / DT);
     raf = win.requestAnimationFrame(frame);
   };
 

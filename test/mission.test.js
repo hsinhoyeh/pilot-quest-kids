@@ -113,12 +113,13 @@ test('seeded run: the real airplane flies through a landmark and the fly-by fire
     const id = ORDER[Math.floor(rand() * ORDER.length)];
     const lm = LANDMARKS.find((l) => l.id === id);
     assert.ok(lm && id);
-    // Start 1.5-2.5 km out on a seeded bearing, aimed at a point inside the radius.
+    // Start 1.5-2.5 km out on a seeded bearing, aimed at a point inside the radius, at
+    // 270 m: above the highest hill (about 231 m) and below the fly-by ceiling (300 m).
     const out = 1500 + rand() * 1000;
     const angle = rand() * 2 * Math.PI;
     const aimX = lm.pos.x + (rand() - 0.5) * lm.radius;
     const aimZ = lm.pos.z + (rand() - 0.5) * lm.radius;
-    const start = { x: lm.pos.x + Math.sin(angle) * out, y: 150, z: lm.pos.z + Math.cos(angle) * out };
+    const start = { x: lm.pos.x + Math.sin(angle) * out, y: 270, z: lm.pos.z + Math.cos(angle) * out };
     const heading = Math.atan2(aimX - start.x, aimZ - start.z);
 
     let s = /** @type {import('../types/contracts.js').PlaneState} */ (
