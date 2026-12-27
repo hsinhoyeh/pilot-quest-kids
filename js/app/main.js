@@ -1,6 +1,8 @@
 // main.js — the composition root: owns the loop and wires core, adapters and view.
 // Slice 3: keyboard in, fixed-step airplane sim, cockpit view out. Slice 8 adds the co-pilot
 // bubble, the gauges and the bump reset (stepFlight). Slice 7 adds the touch controls.
+// Slice 12: the stamp award is saved, the passport shows it once the plane has stopped, and
+// ?test=1 runs the flight on the test hook's manual clock.
 
 import { DT, accumulate } from '../core/clock.js';
 import { NEUTRAL_MAP, mapInput, withInput } from '../core/input-map.js';
@@ -9,9 +11,11 @@ import { attachTouch } from '../input/touch.js';
 import { attachSunButton } from '../ui/sun-button.js';
 import { tierFlag } from '../view/quality.js';
 import { createCopilot } from '../core/copilot.js';
-import { createMission, flybyLandmark, landmarkById, missionArrow, missionStep, pickTarget } from '../core/mission.js';
-import { stepFlight } from './flight.js';
+import { createMission, landmarkById, missionArrow, pickTarget } from '../core/mission.js';
+import { stepFlight, stepMission } from './flight.js';
+import { saveStamp } from './stamp.js';
 import { createStorage, loadSave, writeSave } from './storage.js';
+import { installTestHook, testHookWanted } from './test-hook.js';
 import { createI18n, pickLang } from '../i18n/i18n.js';
 import { renderCopilot } from '../ui/copilot-bubble.js';
 import { renderHud } from '../ui/hud.js';
@@ -21,6 +25,7 @@ import { renderStart, showScreen } from '../ui/screens.js';
 import { renderTargetCard } from '../ui/target-card.js';
 import { createView } from '../view/scene.js';
 import { REGISTRY, spawnVehicle } from '../vehicles/registry.js';
+import { LANDING_TUNING } from '../vehicles/airplane/guidance.js';
 import { ORDER } from '../world/landmarks.js';
 import { HOME_RUNWAY_START, WORLD } from '../world/terrain.js';
 import { inApproachCorridor } from '../world/approach.js';
@@ -30,6 +35,8 @@ import { SUN_PRESETS, advanceClock, nextSunPreset, sunAt } from '../world/sun.js
 const BUMP_SHOW_S = 1.5;
 
 /** @typedef {import('../../types/contracts.js').Lang} Lang */
+/** @typedef {import('../../types/contracts.js').StoragePort} StoragePort */
+/** @typedef {import('./test-hook.js').TestPilot} TestPilot */
 
 /**
  * The app shell: the start screen picks the mode and the language, then the flight starts.
@@ -47,8 +54,28 @@ export function main(doc) {
   const startRoot = doc.getElementById('start');
   const passportRoot = doc.getElementById('passport');
   const flag = new URLSearchParams(win.location.search).get('mode');
+  /**
+   * The passport, with a way back. After a mission (`fresh` set) the new stamp is marked, and
+   * back reloads the page: a clean start screen and a fresh flight for the next mission.
+   * @param {string | null} fresh
+   */
+  const openPassport = (fresh) => {
+    if (!passportRoot) return;
+    const i18n = createI18n(lang);
+    renderPassport(passportRoot, loadSave(port).save, i18n, fresh);
+    const back = doc.createElement('button');
+    back.type = 'button';
+    back.className = 'back-button';
+    i18n.set(back, 'nav_back');
+    back.addEventListener('click', () => { if (fresh === null) showScreen(body, 'start'); else win.location.reload(); });
+    passportRoot.prepend(back);
+    showScreen(body, 'passport');
+  };
   /** @param {'mission' | 'free'} mode */
-  const begin = (mode) => { showScreen(body, 'flight'); startFlight(doc, mode, createI18n(lang)); };
+  const begin = (mode) => {
+    showScreen(body, 'flight');
+    startFlight(doc, mode, createI18n(lang), port, (id) => openPassport(id));
+  };
   if (flag === 'mission' || flag === 'free') { begin(flag); return; }
   if (!startRoot || !passportRoot) throw new Error('main: start and passport screens not found');
 
@@ -58,16 +85,7 @@ export function main(doc) {
     renderStart(startRoot, {
       registry: REGISTRY, i18n, onStart: begin,
       onLang: () => { lang = lang === 'en' ? 'zh-tw' : 'en'; save = writeSave(port, { ...save, lang }); showStart(); },
-      onPassport: () => {
-        renderPassport(passportRoot, loadSave(port).save, i18n);
-        const back = doc.createElement('button');
-        back.type = 'button';
-        back.className = 'back-button';
-        i18n.set(back, 'nav_back');
-        back.addEventListener('click', () => showScreen(body, 'start'));
-        passportRoot.prepend(back);
-        showScreen(body, 'passport');
-      },
+      onPassport: () => openPassport(null),
     });
     showScreen(body, 'start');
   };
@@ -79,9 +97,11 @@ export function main(doc) {
  * @param {Document} doc
  * @param {'mission' | 'free'} mode
  * @param {ReturnType<typeof createI18n>} i18n
+ * @param {StoragePort} port where an awarded stamp is saved
+ * @param {(stamp: string) => void} onLanded once the plane has stopped after a stamp; the flight ends
  * @returns {void}
  */
-function startFlight(doc, mode, i18n) {
+function startFlight(doc, mode, i18n, port, onLanded) {
   const win = doc.defaultView;
   const canvas = doc.querySelector('canvas#view');
   if (!win || !(canvas instanceof HTMLCanvasElement)) throw new Error('main: canvas#view not found');
@@ -99,13 +119,14 @@ function startFlight(doc, mode, i18n) {
   view.init(canvas, WORLD, module.modelId);
   const forcedTier = tierFlag(new URLSearchParams(win.location.search).get('tier'));
   if (forcedTier) view.setTier(forcedTier);
-  attachSunButton(doc.body, () => { hours = nextSunPreset(hours); }, i18n);
+  // On the flight screen, so it goes away with it (the passport after a mission has no sun).
+  attachSunButton(doc.getElementById('flight') ?? doc.body, () => { hours = nextSunPreset(hours); }, i18n);
   const controlsRoot = doc.getElementById('controls');
   const touch = controlsRoot ? attachTouch(controlsRoot, i18n) : null;
 
   // Free fly has no mission at all; a mission picks the first landmark without a stamp.
   /** @type {import('../../types/contracts.js').MissionState | null} */
-  let mission = mode === 'mission' ? createMission(pickTarget(loadSave(createStorage()).save.stamps, ORDER)) : null;
+  let mission = mode === 'mission' ? createMission(pickTarget(loadSave(port).save.stamps, ORDER)) : null;
   const copilotBubble = doc.getElementById('copilot');
   const hud = doc.getElementById('hud');
   let copilot = createCopilot(mission === null ? 'free' : 'mission', state.tick);
@@ -120,15 +141,21 @@ function startFlight(doc, mode, i18n) {
   /** @type {number | null} */
   let last = null;
   let raf = 0;
+  let ticks = 0;
+  /** @type {string | null} the stamp this flight won, once saved */
+  let stamped = null;
+  let landed = false; // the plane stopped after the stamp: the flight is over
+  /** @type {TestPilot | null} the test hook's pilot; null means the controls fly */
+  let pilot = null;
+  const stepId = () => module.guidance[copilot.mode][copilot.stepIndex]?.id ?? 'end';
 
-  /** @type {FrameRequestCallback} */
-  const frame = (now) => {
-    const r = accumulate(acc, last === null ? 0 : (now - last) / 1000);
-    last = now;
-    acc = r.acc;
-    for (let i = 0; i < r.steps; i++) {
+  /** @param {number} steps fixed steps to run (main loop steps 1 to 5) */
+  const run = (steps) => {
+    for (let i = 0; i < steps && !landed; i++) {
       controls = mapInput(controls, { keys: keyboard.read(), ...(touch?.read() ?? { buttons: [], slider: null }) }, DT);
+      if (pilot !== null) controls = withInput(controls, pilot(state, stepId(), mission));
       prev = state;
+      ticks++;
       const flight = stepFlight(module, state, copilot, controls.input, ctx, mission);
       state = flight.state;
       copilot = flight.copilot;
@@ -140,24 +167,57 @@ function startFlight(doc, mode, i18n) {
       }
       bumpLeft = Math.max(0, bumpLeft - DT);
       hours = advanceClock(hours, DT);
-      if (mission !== null) {
-        const next = missionStep(mission, state);
-        const landmark = flybyLandmark(mission, next);
-        if (landmark !== null && celebration) { showFlyby(celebration, landmark, i18n); flybyLeft = FLYBY_SHOW_S; }
-        mission = next;
-      }
+      const m = stepMission(mission, state, flight.events);
+      mission = m.mission;
+      if (m.flyby !== null && celebration) { showFlyby(celebration, m.flyby, i18n); flybyLeft = FLYBY_SHOW_S; }
+      if (m.award !== null) { saveStamp(port, m.award); stamped = m.award; } // data flow step 4
+      if (stamped !== null && state.onGround && state.speed <= LANDING_TUNING.stopSpeed) landed = true;
     }
+  };
+
+  /** @param {number} steps fixed steps run since the last draw */
+  const draw = (steps) => {
     touch?.sync(controls.input);
     const arrow = missionArrow(mission, state);
     const phase = module.guidance[copilot.mode][copilot.stepIndex]?.phase ?? 'done';
     if (hud) renderHud(hud, module.gauges(state, phase), arrow);
-    if (celebration && flybyLeft > 0 && (flybyLeft -= r.steps * DT) <= 0) clearFlyby(celebration);
+    if (celebration && flybyLeft > 0 && (flybyLeft -= steps * DT) <= 0) clearFlyby(celebration);
     if (card) renderTargetCard(card, mission === null ? null : landmarkById(mission.target), arrow, mission?.heading === 'home', i18n);
     view.render({ vehicle: state, prev, sky: sunAt(hours), arrow, glidePath: inApproachCorridor(state) }, acc / DT);
-    raf = win.requestAnimationFrame(frame);
+    if (landed && stamped !== null) { const id = stamped; stamped = null; onLanded(id); } // data flow step 5
+  };
+
+  const params = new URLSearchParams(win.location.search);
+  if (testHookWanted(params)) {
+    // Manual clock: nothing moves until the test advances it; no animation frames at all.
+    installTestHook(win, params, {
+      advance(seconds) {
+        const steps = Math.max(0, Math.round(seconds / DT));
+        run(steps);
+        draw(steps);
+      },
+      snapshot() {
+        const phase = module.guidance[copilot.mode][copilot.stepIndex]?.phase ?? 'done';
+        return { vehicle: state, stepId: stepId(), phase, mission, seconds: ticks * DT };
+      },
+      setPilot(fn) { pilot = fn; },
+    });
+    draw(0);
+    return;
+  }
+
+  /** @type {FrameRequestCallback} */
+  const frame = (now) => {
+    const r = accumulate(acc, last === null ? 0 : (now - last) / 1000);
+    last = now;
+    acc = r.acc;
+    run(r.steps);
+    draw(r.steps);
+    raf = landed ? 0 : win.requestAnimationFrame(frame);
   };
 
   doc.addEventListener('visibilitychange', () => {
+    if (landed) return;
     if (doc.hidden) {
       win.cancelAnimationFrame(raf);
       raf = 0;

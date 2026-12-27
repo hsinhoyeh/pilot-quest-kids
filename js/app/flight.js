@@ -1,15 +1,20 @@
 // flight.js — one fixed step of the flight: the vehicle, then the co-pilot, then the bump
 // reset (design doc, main loop steps 3 and 4). Pure: the composition root owns the loop and
 // the DOM, this owns the order, so the plane and the co-pilot cannot disagree on a bump.
+// Slice 12: stepMission is the mission's part of the same step (fly-by, then stamp award).
 
 import { bumpCheckpoint, copilotStep } from '../core/copilot.js';
 import { NEUTRAL_INPUT } from '../core/input-map.js';
+import { flybyLandmark, missionStep, stampAward } from '../core/mission.js';
 
 /** @typedef {import('../../types/contracts.js').BaseVehicleState} BaseVehicleState */
 /** @typedef {import('../../types/contracts.js').ControlInput} ControlInput */
 /** @typedef {import('../../types/contracts.js').CopilotLine} CopilotLine */
 /** @typedef {import('../../types/contracts.js').CopilotState} CopilotState */
+/** @typedef {import('../../types/contracts.js').Landmark} Landmark */
+/** @typedef {import('../../types/contracts.js').LandmarkId} LandmarkId */
 /** @typedef {import('../../types/contracts.js').MissionState} MissionState */
+/** @typedef {import('../../types/contracts.js').SimEvent} SimEvent */
 /** @typedef {import('../../types/contracts.js').StepContext} StepContext */
 /** @typedef {import('../../types/contracts.js').VehicleModule} VehicleModule */
 
@@ -22,14 +27,14 @@ import { NEUTRAL_INPUT } from '../core/input-map.js';
  * @param {MissionState | null} mission
  * @returns {{
  *   readonly state: BaseVehicleState; readonly copilot: CopilotState; readonly input: ControlInput;
- *   readonly lines: readonly CopilotLine[]; readonly bumped: boolean;
- * }} on a bump the vehicle is reset to the co-pilot's checkpoint and the held input is let go
+ *   readonly lines: readonly CopilotLine[]; readonly bumped: boolean; readonly events: readonly SimEvent[];
+ * }} `events` are the vehicle's events for this step; on a bump the vehicle is reset to the co-pilot's checkpoint and the held input is let go
  */
 export function stepFlight(module, state, copilot, input, ctx, mission) {
   const out = module.step(state, input, ctx);
   const co = copilotStep(copilot, module.guidance, out.state, input, out.events, mission);
   if (!out.events.some((e) => e.type === 'bump')) {
-    return { state: out.state, copilot: co.copilot, input, lines: co.lines, bumped: false };
+    return { state: out.state, copilot: co.copilot, input, lines: co.lines, bumped: false, events: out.events };
   }
   const checkpoint = bumpCheckpoint(co.copilot, module.guidance);
   return {
@@ -38,5 +43,23 @@ export function stepFlight(module, state, copilot, input, ctx, mission) {
     input: NEUTRAL_INPUT,
     lines: co.lines,
     bumped: true,
+    events: out.events,
   };
+}
+
+/**
+ * The mission's part of one fixed step, after `stepFlight` (design doc, main loop steps 3
+ * and 5): the fly-by, then the stamp, awarded once on a soft touchdown after the fly-by.
+ * Free fly (a null mission) does nothing. Saving the award is the caller's (it is IO).
+ * @param {MissionState | null} mission
+ * @param {BaseVehicleState} state the vehicle after the step
+ * @param {readonly SimEvent[]} events the vehicle's events in the step
+ * @returns {{ readonly mission: MissionState | null; readonly flyby: Landmark | null; readonly award: LandmarkId | null }}
+ *   `flyby` the landmark just flown by, `award` the landmark just stamped
+ */
+export function stepMission(mission, state, events) {
+  if (mission === null) return { mission, flyby: null, award: null };
+  const next = missionStep(mission, state);
+  const award = stampAward(next, events);
+  return { mission: award === null ? next : { ...next, awarded: award }, flyby: flybyLandmark(mission, next), award };
 }

@@ -12,9 +12,10 @@ import { LANDMARKS } from '../world/landmarks.js';
  * @param {HTMLElement} root
  * @param {SaveV1} save
  * @param {Setter} [i18n] defaults to English
+ * @param {string | null} [fresh] the stamp just won at the end of a mission, marked new
  * @returns {void}
  */
-export function renderPassport(root, save, i18n = createI18n('en')) {
+export function renderPassport(root, save, i18n = createI18n('en'), fresh = null) {
   const doc = root.ownerDocument;
   const stamped = LANDMARKS.filter((l) => save.stamps.includes(l.id));
 
@@ -25,7 +26,7 @@ export function renderPassport(root, save, i18n = createI18n('en')) {
   const slots = LANDMARKS.map((landmark) => {
     const got = stamped.includes(landmark);
     const slot = doc.createElement('li');
-    slot.className = `stamp ${got ? 'stamp-got' : 'stamp-empty'}`;
+    slot.className = `stamp ${got ? 'stamp-got' : 'stamp-empty'}${got && landmark.id === fresh ? ' stamp-new' : ''}`;
     slot.setAttribute('data-landmark', landmark.id);
 
     const picture = doc.createElement('img');

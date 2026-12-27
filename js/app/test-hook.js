@@ -1,11 +1,52 @@
-// test-hook.js — the e2e hook, installed only with ?test=1 (manual clock, snapshot, setPilot).
-// STUB (slice 1): installs nothing. Slice 12 implements it.
+// test-hook.js — the e2e hook, installed only with ?test=1 (design doc, component 9): the
+// flight runs on a manual clock (`advance(seconds)` runs fixed steps and renders once), and
+// `snapshot()` and `setPilot(fn)` let a test read the sim and hand the stick to a pilot
+// function (the golden pilot). A child never sees it; without the flag nothing is installed.
+
+/** @typedef {import('../../types/contracts.js').BaseVehicleState} BaseVehicleState */
+/** @typedef {import('../../types/contracts.js').ControlInput} ControlInput */
+/** @typedef {import('../../types/contracts.js').MissionState} MissionState */
 
 /**
+ * A pilot: the input for the next fixed step, from the vehicle, the co-pilot's current step
+ * id ('end' once the script is finished) and the mission (null in free fly).
+ * @typedef {(s: BaseVehicleState, stepId: string, mission: MissionState | null) => ControlInput} TestPilot
+ */
+
+/**
+ * @typedef {object} TestSnapshot
+ * @property {BaseVehicleState} vehicle
+ * @property {string} stepId the co-pilot's current step ('end' once finished)
+ * @property {string} phase the current step's phase ('done' once finished)
+ * @property {MissionState | null} mission
+ * @property {number} seconds simulated seconds since the flight started
+ */
+
+/**
+ * @typedef {object} TestApi
+ * @property {(seconds: number) => void} advance runs `seconds` of fixed steps, then renders once
+ * @property {() => TestSnapshot} snapshot
+ * @property {(pilot: TestPilot | null) => void} setPilot null hands the stick back to the controls
+ */
+
+/**
+ * Whether this page asked for the hook (`?test=1`).
  * @param {URLSearchParams} params
+ * @returns {boolean}
+ */
+export function testHookWanted(params) {
+  return params.get('test') === '1';
+}
+
+/**
+ * Puts `api` on `win.pqk` when the page asked for it.
+ * @param {Window} win
+ * @param {URLSearchParams} params
+ * @param {TestApi} api
  * @returns {boolean} whether the hook was installed
  */
-export function installTestHook(params) {
-  void params;
-  return false;
+export function installTestHook(win, params, api) {
+  if (!testHookWanted(params)) return false;
+  /** @type {Window & { pqk?: TestApi }} */ (win).pqk = api;
+  return true;
 }
