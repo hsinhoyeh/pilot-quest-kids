@@ -1,5 +1,5 @@
 {
-  // Everything: core, adapters (DOM + three types), tests and tools (Node types).
+  // Everything: core, adapters (DOM + three types), tests, e2e and tools (Node types).
   // The core is also checked on its own by tsconfig.core.json, without DOM.
   "compilerOptions": {
     "target": "ES2022",
@@ -22,6 +22,8 @@
     "types/**/*.d.ts",
     "js/**/*.js",
     "test/**/*.js",
-    "tools/**/*.mjs"
+    "tools/**/*.mjs",
+    "e2e/**/*.js",
+    "playwright.config.js"
   ]
 }

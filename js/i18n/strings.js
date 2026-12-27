@@ -89,6 +89,15 @@ export const EN = /** @type {const} */ ({
 
   // no WebGL
   webgl_unavailable: "😢 This device can't show the 3D sky.",
+
+  // cockpit controls (slice 7): short labels under each control's icon
+  ctl_throttle: 'Throttle',
+  ctl_up: 'Up',
+  ctl_down: 'Down',
+  ctl_left: 'Left',
+  ctl_right: 'Right',
+  ctl_flaps: 'Flaps',
+  ctl_gear: 'Gear',
 });
 
 /** @type {Readonly<Record<keyof typeof EN, string>>} */
@@ -166,4 +175,12 @@ export const ZH_TW = {
   passport_slot_empty: '還沒去過',
 
   webgl_unavailable: '😢 這個裝置沒辦法顯示 3D 天空。',
+
+  ctl_throttle: '油門',
+  ctl_up: '上',
+  ctl_down: '下',
+  ctl_left: '左',
+  ctl_right: '右',
+  ctl_flaps: '襟翼',
+  ctl_gear: '輪子',
 };
