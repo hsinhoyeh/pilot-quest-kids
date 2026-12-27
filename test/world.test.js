@@ -127,8 +127,18 @@ for (const c of SUN_CASES) {
 test('sunAt: 12:00 is the highest sun of the day', () => {
   const noon = sunAt(12).sunDir.y;
   for (let h = 6; h <= 18.5; h += 0.25) assert.ok(sunAt(h).sunDir.y <= noon + 1e-12, `${h}h`);
-  assert.ok(noon > 0.7, `noon is high (y=${noon.toFixed(2)})`);
 });
+
+// The cockpit camera has a 60° vertical FOV and no tilt, so in level flight the view
+// reaches 30° above the nose. With the sun disc's ~3° radius and a little margin, a
+// preset sun must sit at most 25° up to be in view when the plane heads toward it.
+for (const [name, hours] of Object.entries(SUN_PRESETS)) {
+  test(`sunAt: the ${name} preset sun is in the level-flight view (0 < elevation <= 25°)`, () => {
+    const { sunDir } = sunAt(hours);
+    const elevation = (Math.asin(sunDir.y) * 180) / Math.PI;
+    assert.ok(elevation > 0 && elevation <= 25, `${hours}:00 elevation ${elevation.toFixed(1)}°`);
+  });
+}
 
 test('advanceClock: about a 6-minute day from 06:00 to 18:30, then wraps back to 06:00', () => {
   assert.equal(DAY_SECONDS, 360);
