@@ -138,10 +138,12 @@ export function isWater(x, z) {
 const SHORE_GRID = 50;
 /**
  * distanceToShore is within this many metres of the true distance to the waterline. The
- * sampled shore is straight within each grid cell, so it is closest to exact along a
- * gently curving coast and furthest at the four sharp corners of the square sea.
+ * sampled shore is straight within each grid cell, so it is within a couple of metres along a
+ * gently curving coast and furthest off where the square sea meets flat land in a sharp corner
+ * (the (+x, -z) corner): there the cell cuts the corner off, up to SHORE_GRID / sqrt(2) ≈ 35.4 m
+ * (34.2 m measured). 40 m covers that with room for the bisection.
  */
-export const SHORE_TOLERANCE = 20;
+export const SHORE_TOLERANCE = 40;
 
 /**
  * The point on the segment from (x0, z0) (water state `w0`) to (x1, z1) where the water

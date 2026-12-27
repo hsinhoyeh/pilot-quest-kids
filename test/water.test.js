@@ -90,9 +90,13 @@ test('distanceToShore is finite, non-negative and deterministic', () => {
 
 // The reported distance is the real one: nothing on the other side of the shore lies closer
 // (within the tolerance), and the other side is reached just past it in some direction.
-test('distanceToShore agrees with isWater: no crossing inside it, a crossing just past it', () => {
+/**
+ * Assert distanceToShore at each point agrees with isWater within SHORE_TOLERANCE.
+ * @param {Array<readonly [number, number]>} points
+ */
+function assertAgreesWithIsWater(points) {
   const DIRS = 64;
-  for (const [x, z] of PROBES) {
+  for (const [x, z] of points) {
     const d = distanceToShore(x, z);
     if (d > 3000) continue; // far inland or far out: the near-shore band is what a ship uses
     const here = isWater(x, z);
@@ -113,7 +117,27 @@ test('distanceToShore agrees with isWater: no crossing inside it, a crossing jus
     }
     assert.ok(crossed, `(${x}, ${z}): a shore within ${d.toFixed(0)} + ${SHORE_TOLERANCE} m`);
   }
+}
+
+test('distanceToShore agrees with isWater: no crossing inside it, a crossing just past it', () => {
+  assertAgreesWithIsWater(PROBES);
 });
+
+// The sea is square, so the coast has a sharp corner where it is flat land (the (+x, -z)
+// corner) and the sampled shore, straight within each grid cell, cuts it off: that is where the
+// answer is furthest from the truth. Probe each corner's diagonal from a little landward to
+// about 560 m out to sea, on the diagonal and about 40 m either side of it.
+const CORNER = 10048.5; // where the straight west coast's x meets its mirror on the diagonal
+for (const [sx, sz] of /** @type {const} */ ([[1, -1], [1, 1], [-1, 1], [-1, -1]])) {
+  test(`distanceToShore agrees with isWater around the (${sx > 0 ? '+' : '-'}x, ${sz > 0 ? '+' : '-'}z) corner`, () => {
+    /** @type {Array<readonly [number, number]>} */
+    const points = [];
+    for (let o = -60; o <= 400; o += 20) {
+      for (const lane of [-30, 0, 30]) points.push([sx * (CORNER + o + lane), sz * (CORNER + o - lane)]);
+    }
+    assertAgreesWithIsWater(points);
+  });
+}
 
 // ---- harbor -------------------------------------------------------------------
 
@@ -140,6 +164,17 @@ test('harbor spawn: open water ahead, 1.5 km straight out to sea', () => {
     const z = pos.z + Math.cos(heading) * r;
     assert.equal(isWater(x, z), true, `water ${r} m ahead`);
     assert.ok(distanceToShore(x, z) >= atSpawn - SHORE_TOLERANCE, `no closer to the shore ${r} m ahead`);
+  }
+});
+
+// Bow out to sea, not along the coast: sailing straight ahead from the spawn, the shore falls
+// behind about as fast as the ship moves (off a straight coast, sailing square to it).
+test('harbor spawn: the bow points out to sea (the shore falls behind along the heading)', () => {
+  const { pos, heading } = HARBOR_SPAWN;
+  const atSpawn = distanceToShore(pos.x, pos.z);
+  for (let r = 250; r <= 1500; r += 250) {
+    const d = distanceToShore(pos.x + Math.sin(heading) * r, pos.z + Math.cos(heading) * r);
+    assert.ok(d >= atSpawn + r - 2 * SHORE_TOLERANCE, `${d.toFixed(0)} m from the shore ${r} m ahead (spawn ${atSpawn.toFixed(0)} m)`);
   }
 });
 
