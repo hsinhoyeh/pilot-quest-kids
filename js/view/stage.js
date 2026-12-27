@@ -1,0 +1,55 @@
+// stage.js — everything the scene draws for one vehicle, built without a renderer so the
+// triangle budget test counts exactly what the scene adds (#69). View code; may import three.
+// The world (terrain, water, runway, landmarks, clouds) is shared by every vehicle; the
+// vehicle's modelId picks its mesh and camera (vehicle-models.js), and the ship's stage adds
+// the harbor and the ship pads' landmark models.
+
+import { LANDMARKS } from '../world/landmarks.js';
+import { SHIP_PADS } from '../world/ship-pads.js';
+import { HARBOR, RUNWAY } from '../world/terrain.js';
+import { buildHarbor } from './harbor.js';
+import { buildGlidePathMarker, buildRunwayOutline } from './landing-aids.js';
+import { buildLandmarks, buildShipPadLandmarks } from './landmark-models.js';
+import { TIERS } from './quality.js';
+import { buildClouds } from './sky.js';
+import { buildRunwayMesh, buildTerrainMesh } from './terrain-mesh.js';
+import { vehicleModel } from './vehicle-models.js';
+import { buildWater } from './water.js';
+
+/** @typedef {import('../../types/contracts.js').Tier} Tier */
+/** @typedef {import('../../types/contracts.js').WorldQuery} WorldQuery */
+
+/**
+ * @typedef {object} Stage
+ * @property {readonly import('three').Object3D[]} objects the world scenery, added to the scene as is
+ * @property {import('three').Object3D} vehicle the vehicle mesh, nose along local -z
+ * @property {Readonly<{ x: number; y: number; z: number }>} eye the camera in the vehicle's frame
+ * @property {import('three').InstancedMesh} clouds
+ * @property {import('three').Object3D} glidePath
+ * @property {import('./water.js').Water} water
+ * @property {(tier: Tier) => void} setTier the tier's cloud count and water
+ */
+
+/**
+ * @param {WorldQuery} world
+ * @param {string} modelId the vehicle module's modelId
+ * @returns {Stage}
+ */
+export function buildStage(world, modelId) {
+  const model = vehicleModel(modelId);
+  const clouds = buildClouds(world);
+  const glidePath = buildGlidePathMarker(world);
+  const water = buildWater(world);
+  const objects = [
+    buildTerrainMesh(world), water.object, buildRunwayMesh(RUNWAY), buildRunwayOutline(RUNWAY),
+    glidePath, buildLandmarks(LANDMARKS, world), clouds,
+  ];
+  if (model.harbor) objects.push(buildHarbor(HARBOR, SHIP_PADS), buildShipPadLandmarks(SHIP_PADS, world));
+  return {
+    objects, vehicle: model.build(), eye: model.eye, clouds, glidePath, water,
+    setTier(tier) {
+      clouds.count = TIERS[tier].clouds;
+      water.setWaves(TIERS[tier].waves);
+    },
+  };
+}

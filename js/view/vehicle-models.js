@@ -1,0 +1,31 @@
+// vehicle-models.js — the view's mesh builder per vehicle modelId (contracts: VehicleModule.
+// modelId, "view picks the mesh builder by this id"). View code. Each entry gives the mesh, the
+// camera's place in it, and whether its scenery includes the harbor and the ship pads (#69).
+
+import { COCKPIT_EYE, buildAircraftMesh } from './aircraft-mesh.js';
+import { BRIDGE_EYE, buildShipMesh } from './ship-mesh.js';
+
+/**
+ * @typedef {object} VehicleModel
+ * @property {() => import('three').Object3D} build the vehicle mesh, nose along local -z
+ * @property {Readonly<{ x: number; y: number; z: number }>} eye the camera, in the mesh's local frame
+ * @property {boolean} harbor whether the stage adds the harbor and the ship pads' landmarks
+ */
+
+/** @type {Readonly<Record<string, Readonly<VehicleModel>>>} */
+export const VEHICLE_MODELS = Object.freeze({
+  airplane: Object.freeze({ build: buildAircraftMesh, eye: COCKPIT_EYE, harbor: false }),
+  ship: Object.freeze({ build: buildShipMesh, eye: BRIDGE_EYE, harbor: true }),
+});
+
+/**
+ * The model for a vehicle's modelId. An unknown id is a programming error: it throws rather
+ * than drawing some other vehicle.
+ * @param {string} modelId
+ * @returns {Readonly<VehicleModel>}
+ */
+export function vehicleModel(modelId) {
+  const model = Object.hasOwn(VEHICLE_MODELS, modelId) ? VEHICLE_MODELS[modelId] : undefined;
+  if (!model) throw new Error(`view: no mesh for modelId "${modelId}"`);
+  return model;
+}

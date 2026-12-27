@@ -226,3 +226,24 @@ export function buildLandmarks(landmarks, world) {
   }
   return group;
 }
+
+/**
+ * The ship pads' landmark models (#69): the same models, standing on the ship-only coastal
+ * pads beside the harbor. One shared material, like buildLandmarks.
+ * @param {readonly import('../world/ship-pads.js').ShipPad[]} pads
+ * @param {WorldQuery} world
+ * @returns {THREE.Group} named 'ship-pads', a `shippad-<id>` node per pad
+ */
+export function buildShipPadLandmarks(pads, world) {
+  const group = new THREE.Group();
+  group.name = 'ship-pads';
+  const material = landmarkMaterial();
+  for (const p of pads) {
+    const node = new THREE.Group();
+    node.name = `shippad-${p.landmarkId}`;
+    node.position.set(p.pos.x, world.heightAt(p.pos.x, p.pos.z), -p.pos.z);
+    node.add(buildLandmarkModel(p.landmarkId, material));
+    group.add(node);
+  }
+  return group;
+}
