@@ -62,6 +62,12 @@ export interface GuidanceStep<S extends BaseVehicleState> {
   readonly promptKey: StringKey; readonly hintKey: StringKey; readonly hintAfterS: number;
   done(s: S, m: MissionState | null): boolean;
   wrong?(s: S, input: ControlInput): StringKey | null;
+  /**
+   * Backward-transition hook (go-around, #23): the id of an earlier step to go back to, or
+   * null to stay. Checked after a bump and before `done`. An id that is not an earlier step
+   * in the same script is ignored, so the hook can never move the machine forward or fail it.
+   */
+  back?(s: S, input: ControlInput): string | null;
   readonly checkpoint: 'runway-start' | 'approach-start' | 'none';
 }
 export interface GuidanceScript<S extends BaseVehicleState> {
