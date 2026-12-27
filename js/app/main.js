@@ -93,6 +93,7 @@ export function main(doc) {
     doc.documentElement.lang = lang === 'en' ? 'en' : 'zh-Hant-TW';
     renderStart(startRoot, {
       registry, i18n, ...(chosen ? { selected: chosen } : {}),
+      onSelect: (vehicle) => { chosen = vehicle; },
       onStart: (mode, vehicle) => { chosen = vehicle; begin(mode, vehicle); },
       onLang: () => { lang = lang === 'en' ? 'zh-tw' : 'en'; save = writeSave(port, { ...save, lang }); showStart(); },
       onPassport: () => openPassport(null),

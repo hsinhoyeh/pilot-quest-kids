@@ -13,6 +13,7 @@ import { createI18n } from '../i18n/i18n.js';
  * @property {readonly RegistryEntry[]} registry every vehicle; the unavailable ones show "coming soon"
  * @property {VehicleId} [selected] the vehicle selected on first draw; defaults to the first available one
  * @property {Setter} [i18n] defaults to English
+ * @property {(vehicle: VehicleId) => void} [onSelect] a vehicle card was tapped; lets the caller keep the choice across a redraw
  * @property {(mode: Mode, vehicle: VehicleId) => void} onStart one tap on a mode button
  * @property {() => void} onLang the language toggle was tapped
  * @property {() => void} onPassport the passport button was tapped
@@ -68,6 +69,7 @@ export function renderStart(root, opts) {
     const card = button('vehicle-card', `vehicle_${entry.id}`, () => {
       if (!entry.available) return;
       selected = entry.id;
+      opts.onSelect?.(entry.id);
       for (const c of cards) c.setAttribute('aria-pressed', String(c.getAttribute('data-vehicle') === selected));
     });
     card.setAttribute('data-vehicle', entry.id);

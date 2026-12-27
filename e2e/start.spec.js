@@ -75,6 +75,11 @@ test('the ship card starts a ship flight with throttle and rudder only (test ove
   await expect(page.locator('.vehicle-card[data-vehicle="airplane"]')).toHaveAttribute('aria-pressed', 'false');
   await page.screenshot({ path: info.outputPath('ship-1-card.png') });
 
+  // A language toggle redraws the start screen: the chosen vehicle must survive it.
+  await page.locator('.lang-toggle').click();
+  await expect(page.locator('.vehicle-card[data-vehicle="ship"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.vehicle-card[data-vehicle="airplane"]')).toHaveAttribute('aria-pressed', 'false');
+
   await page.locator('.mode-free').click(); // the one tap that starts the flight
   await expect(page.locator('#start')).toBeHidden();
   await expect(page.locator('#flight')).toHaveAttribute('data-vehicle', 'ship');

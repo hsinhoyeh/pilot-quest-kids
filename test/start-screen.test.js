@@ -158,11 +158,24 @@ test('start: with the real registry the ship card stays disabled and coming soon
   assert.equal(byClass(/** @type {Fake} */ (ship), 'coming-soon')[0]?.textContent, EN.comingSoon);
 });
 
-test('start: the initially selected vehicle can be passed in, so a language toggle keeps the choice', () => {
+test('start: an initially selected vehicle passed in is the pressed card on first draw', () => {
   const root = makeRoot();
   renderStart(/** @type {any} */ (root), {
     registry: SHIP_ON, selected: 'ship', onStart: () => {}, onLang: () => {}, onPassport: () => {},
   });
   const ship = byClass(root, 'vehicle-card').find((c) => c.attrs['data-vehicle'] === 'ship');
   assert.equal(ship?.attrs['aria-pressed'], 'true');
+});
+
+test('start: a card tap reports the vehicle through onSelect, so the caller can keep it across a redraw', () => {
+  const root = makeRoot();
+  /** @type {string[]} */
+  const picked = [];
+  renderStart(/** @type {any} */ (root), {
+    registry: SHIP_ON, onSelect: (v) => picked.push(v), onStart: () => {}, onLang: () => {}, onPassport: () => {},
+  });
+  const cards = byClass(root, 'vehicle-card');
+  cards.find((c) => c.attrs['data-vehicle'] === 'ship')?.click();
+  cards.find((c) => c.attrs['data-vehicle'] === 'rocket')?.click(); // disabled: not reported
+  assert.deepEqual(picked, ['ship']);
 });
