@@ -1,0 +1,552 @@
+# Design: Pilot Quest Kids 小小飛行員 (kid pilot simulator)
+
+**Date:** 2026-12-27
+**Status:** proposed
+**Stack:** static ES modules on GitHub Pages, no build step. JavaScript (ES2022) typed with JSDoc and `.d.ts` contracts, checked by TypeScript 5.x `tsc --noEmit` in strict `checkJs` mode. Three.js (one pinned, vendored release) for 3D, plain CSS, Node 22 LTS `node --test`, Playwright for e2e. Docker for dev and CI only.
+**PRD:** [`docs/product/kid-pilot-sim.md`](../product/kid-pilot-sim.md). Stories S1–S7, the Decided table and the Open questions are binding.
+**Sibling reference:** `cube-quest-kids`: static, no build, `i18n.js` + `zhuyin.js`, `node --test`, deployed to Pages from `master`.
+
+## Problem
+
+Kids aged 6–9 want to fly a plane themselves: take off, see the world and the sun out of the window, find a famous place, and land. Real simulators are too complex and too easy to crash. The PRD fixes the product shape: one airplane (with the vehicle pluggable), arcade handling with a co-pilot, a stylized 3D world with 6–8 landmarks and a moving sun, zh-TW (with zhuyin) and English, and stamps kept in `localStorage`. It all runs as a static site with no network after first load. The design has to hit 30 fps on a 3-year-old tablet, keep the flight model testable without a browser, and leave room for ship and rocket as their own modules later.
+
+## Requirements the design is held to
+
+| Source | Requirement | Where it lands |
+|--------|-------------|----------------|
+| Q4, S1, S4 | Static, no build step, no accounts, no tracking, no network after first load, no API keys | Pages serves the source files as they are. Every asset loads at start. Persistence uses `localStorage` only |
+| Q4 | Three.js vendored locally, the **only** runtime library | `vendor/three/`, imported only from `js/view/**` |
+| Q1 | Vehicle is a pluggable module | `VehicleModule` contract plus a registry. Airplane is the only module that can spawn |
+| Q2, S2, S3, S6 | Arcade model with assist, no stall or spin, releasing controls levels the plane, "bump, try again" instead of game over | Pure `airplane.step`, which emits `bump` events. The app answers a bump with `resetAfterBump` |
+| S3, S5, S6 | Step-by-step co-pilot that repeats with a hint and never fails | A generic co-pilot state machine running a script that each vehicle supplies |
+| S4 | Sky, terrain, clouds, sun with a day cycle and presets, 6–8 landmarks | `world/` (pure: terrain heights, landmark data, sun math) plus `view/` (Three.js meshes) |
+| S7 | Passport stamps that a child can never lose; zh-TW with zhuyin plus English | `save.js` (parse, merge only, back up before overwrite); i18n ported from the sibling |
+| Metric | ≥ 30 fps sustained on a mid-range tablet | Spike first (Slice 0), triangle budgets tested in CI, automatic quality tier |
+
+## Design
+
+A modular monolith in the browser with three rings. The **pure core** has no DOM, no Three.js, no clock and no randomness without a seed. Around it sit the **adapters**: input, view, storage and DOM UI. The **composition root** owns the loop and wires everything together. Everything in the core runs under `node --test` unchanged.
+
+```mermaid
+flowchart TB
+  subgraph Shell["App shell (DOM, composition root)"]
+    MAIN["app/main.js<br/>loop + fixed-step accumulator"]
+    UI["ui/ screens, HUD, passport, co-pilot bubble"]
+    HOOK["app/test-hook.js<br/>(?test=1 only)"]
+  end
+
+  subgraph Adapters["Adapters (side effects at the edge)"]
+    IN["input/ keyboard.js, touch.js"]
+    VIEW["view/ Three.js scene, sky, terrain mesh,<br/>landmark models, aircraft mesh, quality tier"]
+    STORE["app/storage.js<br/>localStorage port"]
+    I18N["i18n/ i18n.js (DOM binding)"]
+  end
+
+  subgraph Core["Pure core (no DOM, no three; node --test)"]
+    CONTRACTS["types/contracts.d.ts"]
+    REG["vehicles/registry.js"]
+    AIR["vehicles/airplane/<br/>dynamics + guidance script + gauges"]
+    COP["core/copilot.js<br/>guidance state machine"]
+    MIS["core/mission.js<br/>target, arrow, fly-by, stamp award"]
+    WORLD["world/ terrain.js, landmarks.js, sun.js"]
+    STEP["core/clock.js<br/>accumulate, lerpState"]
+    SAVE["core/save.js<br/>parseSave, addStamp"]
+    MAP["core/input-map.js<br/>keys/buttons to ControlInput"]
+    STR["i18n/strings.js, zhuyin.js"]
+  end
+
+  VENDOR[("vendor/three<br/>three.module.min.js")]
+
+  MAIN --> IN --> MAP
+  MAIN --> STEP
+  MAIN --> REG --> AIR
+  AIR --> WORLD
+  MAIN --> COP --> AIR
+  MAIN --> MIS --> WORLD
+  MAIN --> SAVE
+  MAIN --> STORE
+  MAIN --> VIEW --> VENDOR
+  VIEW --> WORLD
+  MAIN --> UI --> I18N --> STR
+  HOOK -.-> MAIN
+  CONTRACTS -. types .- Core
+```
+
+### Components
+
+There are nine components. They are listed in dependency order.
+
+1. **Contracts** (`types/contracts.d.ts`). These are TypeScript interfaces and string-literal unions for every seam: `VehicleModule`, `ControlInput`, `SimEvent`, `WorldQuery`, `GuidanceScript`, `MissionState`, `SaveV1`, `StringKey`, `FrameModel` and `View`. The browser never loads this file. It exists only for `tsc`, so it costs nothing at runtime and needs no build.
+2. **Flight core + vehicles** (`js/vehicles/registry.js`, `js/vehicles/airplane/{dynamics,guidance,gauges,index}.js`, `js/core/clock.js`).
+   - Arcade dynamics run on a fixed timestep (`DT = 1/60 s`).
+   - `step(state, input, ctx) → { state, events }` is pure and never mutates its arguments. It is deterministic bit for bit (no `Math.random`, no `Date`).
+   - **Model** (provisional numbers, all in one `TUNING` table and tuned in playtest):
+     - Speed moves toward `throttle × vMax`, minus drag, minus `g·sin(pitch)`.
+     - Climb rate is `speed·sin(pitch)`.
+     - Yaw rate is `kTurn·g·tan(bank)/speed`. There is no sideslip.
+     - Pitch is limited to ±15° and bank to ±30°.
+     - Liftoff happens only when `speed ≥ vRotate` (40 m/s) and pitch input is up.
+   - **No stall:** in the air, speed never falls below `vMinAir` (32 m/s). If speed nears that floor, the nose lowers gently by itself. There is no spin state at all.
+   - **Level assist:** when pitch or bank input is near zero, that angle decays to 0 with a time constant of about 0.8 s (S2: releasing the controls levels the plane).
+   - **Soft limits:**
+     - Above the 1,500 m ceiling, the nose lowers.
+     - Within 1 km of the world edge, assist banks the plane back toward the center. There is no wall and no failure.
+   - **Ground contact** is classified in one pure function, `classifyContact`:
+
+     | Contact | Result |
+     |---------|--------|
+     | On the runway, gear down, sink rate ≤ 3 m/s, speed ≤ 55 m/s | `touchdown{soft}` |
+     | Sink rate too high | `bump{hard-landing}` |
+     | Gear up | `bump{gear-up}` |
+     | Off the runway or terrain | `bump{off-runway \| terrain}` |
+
+   - `resetAfterBump(state, bump, world)` returns a calm checkpoint state. A takeoff bump returns to the runway start. A landing bump returns to the start of the approach. The plane is level, gear down and slow.
+   - **Vehicle registry:** `[{ id: 'airplane', available: true }, { id: 'ship', available: false }, { id: 'rocket', available: false }]`. Only available modules can spawn. The start screen reads `available` to show "coming soon" (S1).
+3. **Co-pilot** (`js/core/copilot.js`). A generic, data-driven state machine with no airplane knowledge.
+   - Each vehicle supplies a `GuidanceScript`: an ordered list of steps. Each step has `id`, `phase`, `promptKey`, `hintKey`, `icon`, a `done(state, mission)` predicate, an optional `wrong(state, input)` detector, `hintAfterS`, and a `checkpoint`.
+   - `copilotStep(cs, vehicleState, input, events, mission) → { copilot, lines }`.
+   - **Waiting:** past `hintAfterS`, the prompt repeats with its hint. `hintLevel` is capped at 2. There is no failure transition anywhere in the machine; a test checks this property.
+   - **Wrong action:** the `wrong` detector gives a corrective hint, for example pulling up before the green zone.
+   - **Bump:** the machine rewinds to the step's checkpoint and repeats the prompt.
+   - **Go-around (S6):** throttle above 0.8 while climbing in the landing phase goes back to `lineUp`.
+   - **Airplane scripts:**
+
+     | Mode | Steps |
+     |------|-------|
+     | Mission | takeoff: `throttleUp → reachGreen → pullUp → gearUp`; cruise: `turnToTarget → flyToTarget → flyby → headHome`; landing: `slowDown → gearDown → flaps → lineUp → descend → touchdown → stop` |
+     | Free fly | takeoff steps only, then silent |
+
+4. **Mission** (`js/core/mission.js`). Pure functions:
+   - `pickTarget(stamps, ORDER)` returns the first landmark without a stamp. If every landmark has a stamp, it returns the next one in a loop; that still celebrates but adds no new stamp.
+   - `arrow(state, targetPos)` returns the bearing relative to the heading.
+   - `missionStep` emits `flyby` once, inside the landmark's radius and below `flybyAltMax`, then switches the target to the home runway.
+   - `stampAward(mission, events)` returns a `LandmarkId` only after a soft touchdown that follows a fly-by.
+   - Free fly creates no `MissionState` at all, so it has no goal and no failure (S5).
+5. **World model** (`js/world/terrain.js`, `landmarks.js`, `sun.js`). All pure, and used by both the core and the view, so the physics ground and the drawn ground cannot disagree.
+   - **Terrain** (`terrain.js`):
+     - `heightAt(x, z)` is an analytic sum of sines, flattened on the runway and the landmark pads, with ocean at the edges.
+     - `runwayAt(x, z)` reports whether a point is on the runway.
+     - The world is a 24 km square. The home runway sits in the center: 1,200 m × 45 m.
+   - **Landmarks** (`landmarks.js`) are data: `id`, `nameKey`, `factKey`, `pos`, `radius`, `flybyAltMax`, and `icon` (a hand-made SVG under `assets/landmarks/`). There are 8 entries by default; see the open decisions.
+   - **Sun** (`sun.js`):
+     - `sunAt(hours)` returns the sun direction, the sky top and horizon colors, the light color and intensity, and the ambient light.
+     - `advanceClock(hours, dt)` runs about a 6-minute day, from 06:00 to 18:30. It then wraps through a 10 s twilight cross-fade, so the sky never gets darker than dusk; night is P1.
+     - The sun icon jumps to presets: morning 07:00, noon 12:00, sunset 18:00 (S4).
+6. **Input** (`js/core/input-map.js` pure, `js/input/{keyboard,touch}.js` DOM adapters). The adapters only record raw pressed state. The pure map turns it into `ControlInput { throttle 0..1, pitch -1..1, bank -1..1, flaps, gear }`.
+   - **Touch:** a vertical throttle slider (absolute), four big hold buttons (up, down, left, right), and flaps and gear toggles. Every target is at least 64 px, above the 48 px minimum. "Up" means nose up; nothing is inverted for kids. A held button ramps to ±1 over 0.3 s and returns to 0 on release.
+   - **Keyboard fallback:** arrows or WASD for pitch and bank, `+`/`-` or PageUp/PageDown for throttle, `F` for flaps, `G` for gear.
+   - **Merging:** the larger magnitude wins per axis.
+7. **Persistence** (`js/core/save.js` pure, `js/app/storage.js` port).
+   - **Key and shape:** the key `pqk_save` holds `SaveV1 { v: 1, lang: Lang | null, stamps: string[] }`.
+   - **Parsing:** `parseSave(raw: string | null) → { save, recovered }` never throws.
+   - **Unknown stamp ids are kept.** This is the "can't lose a stamp" rule: a renamed landmark never erases a stamp.
+   - **Backup:** if the raw value is corrupt, the storage port copies it to `pqk_save_bak` before the first write.
+   - **Adding stamps:** `addStamp` is a set union. It is idempotent and never removes anything.
+   - **Blocked storage:** if `localStorage` throws, the port falls back to memory and the game keeps working, the same way as the sibling.
+8. **i18n** (`js/i18n/strings.js`, `zhuyin.js` pure; `js/i18n/i18n.js` DOM binding). This is the sibling's approach ported to ES modules:
+   - It keeps the same `t(key, vars)`, `{var}` interpolation, fallback to `en`, and `set(el, key)` adding zhuyin ruby in zh-TW.
+   - `zhuyin.js` copies the sibling's engine and extends the `CHARS` dictionary with flight words (飛, 機, 跑, 道, 降, 落, 油, 門…).
+   - **Key parity is checked at compile time:** `EN` is declared `/** @satisfies {Record<string,string>} */`. `ZH_TW` is typed `Record<keyof typeof EN, string>`, so a missing zh-TW key fails `tsc`, not only a test. `StringKey = keyof typeof EN` types every `promptKey` in the guidance scripts.
+   - Language is stored inside `SaveV1`, not under its own key.
+9. **View and app shell** (`js/view/**`, `js/ui/**`, `js/app/main.js`).
+   - **View:** `view/` is the only code that imports `three`. It implements `View { init(canvas, world, vehicleId), render(frame, alpha), setTier(tier), dispose() }`.
+   - **Scene contents:**
+     - Low-poly flat-shaded terrain mesh built from `heightAt`.
+     - About 30 instanced cloud puffs, fog, a sky dome with the sun disc, and a hemisphere plus directional light. There are no shadows in the low tier.
+     - Procedural landmark models built from Three.js primitives, hand-made and license-free per the PRD. Each model has a budget of ≤ 2,000 triangles and the whole scene ≤ 60,000.
+     - An aircraft mesh, a runway outline, and a glide path marker (S6).
+   - **Camera:** a cockpit view with the window frame as a DOM overlay. An optional chase view is a later idea, not MVP.
+   - **Quality tiers:** `quality.js` has a pure `chooseTier(frameTimesMs)` that measures the first 3 s. The low tier caps pixel ratio at 1, halves the clouds and brings the fog closer.
+   - **UI:** `ui/` holds the start screen, the flight HUD (speed and altitude gauges with green, yellow and red zones, the target card with picture and arrow, the co-pilot bubble, the sun icon), the fly-by celebration and the passport.
+   - **Main loop** (`app/main.js`), on each `requestAnimationFrame`:
+     1. Read the input.
+     2. `accumulate(acc, frameDt)` gives N fixed steps, capped at 5 per frame so a slow tablet slows down instead of spiralling.
+     3. For each step, run `vehicle.step`, then `copilotStep`, then `missionStep`.
+     4. Apply any bump reset.
+     5. On a stamp award, save.
+     6. Build the `FrameModel`, call `view.render`, and render the HUD.
+
+     The loop pauses on `visibilitychange` and clamps `frameDt` to 0.1 s.
+   - **Test hook:** `app/test-hook.js` is installed only with `?test=1`. It switches the clock to manual (`advance(seconds)` runs fixed steps and renders once) and exposes `snapshot()` and `setPilot(fn)` for e2e. A child never sees it, and it has no effect without the flag.
+
+### Data flow and failure paths
+
+- **Happy path:**
+  1. The start screen leads to `registry.spawn('airplane', HOME_RUNWAY)` and the copilot and mission states are created.
+  2. The loop runs (as above).
+  3. `touchdown{soft}` arrives after `flyby`, so `stampAward` returns an id.
+  4. `addStamp` updates the save and `storage.write` persists it.
+  5. The celebration plays, then the passport shows the new stamp.
+- **Bump** (hard landing, gear up, off runway, terrain): the core emits `bump`. Then `resetAfterBump`, the co-pilot rewinds to the checkpoint, and the UI shows a 1.5 s "bump, try again" with a hint. There is no game-over state in any machine, and tests check this.
+- **WebGL unavailable:** a friendly bilingual "this device can't show the 3D sky" screen with the passport still reachable. There is no alternative renderer in MVP unless the spike's decision rule (Slice 0) selects one.
+- **WebGL context lost:** pause, rebuild the scene on `webglcontextrestored`, and keep the sim state.
+- **Storage blocked or corrupt:** use memory, or back up and recover (component 7).
+- **No network after first load:** every module, the vendored Three.js, the SVG icons and the CSS are same-origin and requested at startup. Nothing loads lazily. An e2e test blocks the network after load and asserts that no request is attempted. A service worker for offline *reload* is not required by the PRD and is left out.
+
+### Deployment shape
+
+- **Production:** GitHub Pages, deployed from `master` by `.github/workflows/deploy.yml`. It copies the whitelist `index.html css js vendor assets .nojekyll` into `_site`, the same pattern as the sibling. `node_modules`, `types/`, `test/`, `e2e/`, `spike/` and `tools/` never ship.
+- **Modules:** native ES modules. An import map in `index.html` maps `"three"` to `./vendor/three/three.module.min.js`. The pinned release is recorded in `vendor/three/VERSION`, with its MIT `LICENSE` next to it.
+- **Payload budget:** ≤ 400 KB gzipped in total. Three.js is about 170 KB of that.
+- **Docker** is for dev and CI parity only. It is not a deployable. There is one image and three compose services:
+  - `Dockerfile` is `FROM mcr.microsoft.com/playwright:<pinned tag matching @playwright/test>`, which includes Node and headless browsers, followed by `npm ci`.
+  - `compose.yaml` defines the services:
+
+    | Service | Command | Purpose |
+    |---------|---------|---------|
+    | `serve` | `node tools/serve.mjs` | port 8000, source mounted read-only; ~30 lines of Node built-ins, no `http-server` dependency |
+    | `check` | `npm run check` | `tsc -p tsconfig.core.json && tsc -p tsconfig.json && node --test test/` |
+    | `e2e` | `npx playwright test` | depends on `serve` |
+
+  - There are no secrets and no env config: the app has none. `python3 -m http.server` still works without Docker, as in the sibling README.
+- **Dev-only npm dependencies:** `typescript`, `@types/three` (pinned to the vendored release) and `@playwright/test`. `package.json` is `"private": true, "type": "module"`, with a committed `package-lock.json`. There are no runtime dependencies in it, because Three.js is vendored, not installed.
+
+### Repository layout
+
+```
+index.html                 import map, screens, <canvas>
+css/style.css, css/zhuyin.css
+vendor/three/              three.module.min.js, LICENSE, VERSION
+assets/landmarks/*.svg     hand-made target pictures
+js/core/                   clock.js copilot.js mission.js save.js input-map.js
+js/vehicles/               registry.js airplane/{dynamics,guidance,gauges,index}.js
+js/world/                  terrain.js landmarks.js sun.js
+js/i18n/                   strings.js zhuyin.js i18n.js
+js/input/                  keyboard.js touch.js
+js/view/                   scene.js sky.js terrain-mesh.js landmark-models.js aircraft-mesh.js quality.js
+js/ui/                     screens.js hud.js passport.js copilot-bubble.js
+js/app/                    main.js storage.js test-hook.js
+types/contracts.d.ts       interfaces only; tsc-only
+test/*.test.js             node --test (pure core + view budgets)
+e2e/*.spec.js              Playwright
+spike/                     Slice 0 perf spike (not deployed)
+tools/serve.mjs
+tsconfig.json, tsconfig.core.json, package.json, Dockerfile, compose.yaml
+```
+
+### Decision: no-build JavaScript checked by `tsc`, not TypeScript with a build step
+
+**Chosen: plain ES-module JavaScript with JSDoc types and `.d.ts` contracts, checked by `tsc --noEmit` with `strict`, `checkJs`, `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes`.**
+
+- PRD Q4 is binding and says "no build step". Pages serves exactly the files in the repo, which matches the sibling. The code a parent or maintainer debugs in devtools is the code that was written.
+- The skill's real bar is "CI can reject a wrong type before it ships". `tsc` checking JSDoc meets that bar with the same compiler and the same strict flags. The type check is a CI gate that fails like a red test.
+- **Purity is enforced by types, not by convention.** `tsconfig.core.json` covers `js/core`, `js/vehicles`, `js/world`, and `js/i18n/{strings,zhuyin}.js`. It has `"lib": ["ES2022"]` (no `DOM`) and `"types": []` (no `three`). Any `document`, `window` or `three` use in the core fails to compile. `tsconfig.json` adds `DOM` and `@types/three` for the adapters.
+- **Containment against type erosion:** a test greps `js/**` and fails on `@ts-nocheck`, `@ts-ignore`, or `@type {any}` in exported declarations. `@ts-expect-error` is allowed only with a reason comment.
+- **Cost accepted:** JSDoc is wordier than `.ts`. At the expected 3–4k lines this is acceptable. Contracts live in a real `.d.ts`, so the interfaces themselves are plain TypeScript.
+- **What would flip it:** see the 10x section. If the owner later drops Q4, renaming `.js` to `.ts` and adding esbuild is a mechanical change, because the strict config is already in place.
+
+### Decision: Three.js perf spike and fallback rule (Slice 0)
+
+Q4 already accepts the trade: breaking the sibling's "no third-party library" rule for one vendored library. The open risk is **frame rate**, not policy. The cheapest spike that answers it is one throwaway page, `spike/three.html`, timeboxed to one day:
+
+- **Contents:** the pinned vendored Three.js.
+  - A 128×128-segment flat-shaded height-field terrain.
+  - 8 placeholder landmark meshes of about 2,000 triangles each.
+  - 30 instanced clouds, fog, a sky dome, hemisphere and directional light.
+  - The `sunAt` color animation.
+  - A scripted camera flying a 60 s loop at cruise speed with bank and pitch.
+- **Measurement:** an in-page meter logs median fps and the 5th-percentile fps over the 60 s loop. It shows them on screen, so a photo of the device screen is the evidence. It runs twice: in the `high` config (pixel ratio min(devicePixelRatio, 1.5)) and in the `low` config (pixel ratio 1, 15 clouds, nearer fog).
+- **Device:** a physical mid-range tablet about 3 years old, for example an iPad 9th gen or an equivalent Android tablet, in Safari or Chrome. The spike page is served over the LAN with `tools/serve.mjs` or from a Pages preview.
+- **Decision rule**, recorded in this doc's status when known:
+  1. If `high` reaches median ≥ 30 and p5 ≥ 24, adopt Three.js with `high` as the default and keep `chooseTier` as insurance.
+  2. Otherwise, if `low` passes the same thresholds, adopt Three.js with automatic tiering, `low` by default on touch devices, and tighten the triangle budget test to the measured headroom.
+  3. Otherwise, build `spike/canvas2d.html`, a pseudo-3D horizon: rotated sky and ground gradient, sun disc, landmark billboards scaled by distance, half a day of work. If it passes, re-scope S4 to billboard landmarks and take that back to the owner as a PRD change, because the "3D world" value is reduced. If it also fails, the device class is out of reach and the owner chooses a newer target device.
+- **Why the fallback is built only if needed:** the PRD suggests prototyping a CSS or Canvas fallback alongside Three.js. A fallback that meets 30 fps does not tell us whether Three.js does, so building both up front only adds work. The fallback is built only if the decision rule calls for it.
+
+## Language choices
+
+| Component | Language | Why this one | Type gate in CI |
+|-----------|----------|--------------|-----------------|
+| Contracts (`types/*.d.ts`) | TypeScript (declarations only) | Interfaces are the single source of truth for every seam; no emit | `tsc -p tsconfig.core.json --noEmit` |
+| Flight core, vehicles, co-pilot, mission, world, save, input-map, i18n data | JavaScript ES2022 + JSDoc, checked as TypeScript | Browser-only code under binding Q4 "no build step"; pure and loaded by both the browser and `node --test` with no transform | `tsc -p tsconfig.core.json --noEmit` (strict, `checkJs`, no DOM lib) |
+| View, input adapters, UI, app shell | JavaScript ES2022 + JSDoc, checked as TypeScript | Same reason; Three.js types come from pinned `@types/three` | `tsc -p tsconfig.json --noEmit` (strict, `checkJs`, DOM + three) |
+| Tests, e2e, `tools/serve.mjs` | JavaScript ESM + JSDoc on Node 22 LTS | Same toolchain as the code under test; `node --test` keeps the sibling convention with zero dependencies | included in `tsconfig.json` |
+| Dockerfile / compose / workflows | YAML / Dockerfile | Infrastructure, not code | `docker compose config` in CI |
+
+There is one programming language and checker: TypeScript's compiler over JS and `.d.ts`. There is no Go and no Python, because there is no service and no data pipeline.
+
+## Contracts
+
+There are no network or service boundaries, so there is no protobuf, gRPC or OpenAPI. The boundaries that exist are in-process module seams plus two runtime inputs, `localStorage` and the URL query. The single source of truth is `types/contracts.d.ts`. Nothing is generated and nothing is hand-copied: implementations annotate `/** @type {import('../types/contracts').VehicleModule<PlaneState>} */`, so drift fails `tsc`.
+
+```ts
+// types/contracts.d.ts — v1 (excerpt; the file is the source of truth)
+export type Vec3 = { readonly x: number; readonly y: number; readonly z: number };
+export type VehicleId = 'airplane' | 'ship' | 'rocket';
+export type Lang = 'zh-tw' | 'en';
+export type LandmarkId = 'taipei101' | 'eiffel' | 'pyramids' | 'liberty'
+                       | 'fuji' | 'greatwall' | 'sydney' | 'bigben';      // final list: open decision
+export type StringKey = keyof typeof import('../js/i18n/strings.js').EN;
+
+export type ControlKind = 'throttle' | 'pitch' | 'bank' | 'flaps' | 'gear';
+export interface ControlInput {
+  readonly throttle: number;  // 0..1, absolute (slider)
+  readonly pitch: number;     // -1..1, + = nose up
+  readonly bank: number;      // -1..1, + = right
+  readonly flaps: boolean;
+  readonly gear: boolean;     // true = down
+}
+
+/** What every vehicle exposes to mission, view and HUD. */
+export interface BaseVehicleState {
+  readonly pos: Vec3; readonly heading: number; readonly pitch: number; readonly bank: number;
+  readonly speed: number; readonly onGround: boolean; readonly tick: number;
+}
+export interface PlaneState extends BaseVehicleState {
+  readonly vs: number; readonly throttle: number; readonly flaps: boolean; readonly gear: boolean;
+}
+
+export type BumpReason = 'off-runway' | 'hard-landing' | 'gear-up' | 'terrain';
+export type SimEvent =
+  | { readonly type: 'liftoff' }
+  | { readonly type: 'touchdown'; readonly soft: true }
+  | { readonly type: 'bump'; readonly reason: BumpReason };
+
+export interface WorldQuery {
+  heightAt(x: number, z: number): number;
+  runwayAt(x: number, z: number): { readonly along: number; readonly across: number } | null;
+  readonly halfSize: number;
+}
+export interface StepContext { readonly world: WorldQuery; readonly dt: number }
+export interface SpawnPoint { readonly pos: Vec3; readonly heading: number; readonly airborne: boolean; readonly speed?: number }
+
+export type Zone = 'green' | 'yellow' | 'red';
+export interface GaugeReading { readonly kind: 'speed' | 'altitude'; readonly value: number; readonly max: number; readonly zone: Zone }
+
+export type Phase = 'takeoff' | 'cruise' | 'landing' | 'done';
+export interface GuidanceStep<S extends BaseVehicleState> {
+  readonly id: string; readonly phase: Phase; readonly icon: string;
+  readonly promptKey: StringKey; readonly hintKey: StringKey; readonly hintAfterS: number;
+  done(s: S, m: MissionState | null): boolean;
+  wrong?(s: S, input: ControlInput): StringKey | null;
+  readonly checkpoint: 'runway-start' | 'approach-start' | 'none';
+}
+export interface GuidanceScript<S extends BaseVehicleState> {
+  readonly mission: readonly GuidanceStep<S>[];
+  readonly free: readonly GuidanceStep<S>[];
+}
+
+/** The pluggable vehicle. Ship and rocket implement this in P1. */
+export interface VehicleModule<S extends BaseVehicleState = BaseVehicleState> {
+  readonly id: VehicleId;
+  readonly controls: readonly ControlKind[];
+  spawn(at: SpawnPoint): S;
+  step(s: S, input: ControlInput, ctx: StepContext): { readonly state: S; readonly events: readonly SimEvent[] };
+  resetAfterBump(s: S, reason: BumpReason, world: WorldQuery): S;
+  gauges(s: S, phase: Phase): readonly GaugeReading[];
+  readonly guidance: GuidanceScript<S>;
+  readonly modelId: string;           // view picks the mesh builder by this id
+}
+export interface RegistryEntry { readonly id: VehicleId; readonly available: boolean; readonly module?: VehicleModule }
+
+export interface CopilotState {
+  readonly mode: 'mission' | 'free'; readonly stepIndex: number;
+  readonly enteredTick: number; readonly hintLevel: 0 | 1 | 2;
+}
+export interface CopilotLine { readonly key: StringKey; readonly vars?: Readonly<Record<string, string>>; readonly kind: 'prompt' | 'hint' | 'praise' }
+
+export interface MissionState {
+  readonly target: LandmarkId; readonly flownBy: boolean;
+  readonly heading: 'landmark' | 'home'; readonly awarded: LandmarkId | null;
+}
+
+export interface SaveV1 { readonly v: 1; readonly lang: Lang | null; readonly stamps: readonly string[] }
+export interface StoragePort { read(key: string): string | null; write(key: string, value: string): void }
+
+export interface SkyState { readonly sunDir: Vec3; readonly skyTop: number; readonly skyHorizon: number; readonly sunColor: number; readonly sunIntensity: number; readonly ambient: number }
+export interface FrameModel {
+  readonly vehicle: BaseVehicleState; readonly prev: BaseVehicleState;
+  readonly sky: SkyState; readonly arrow: number | null; readonly glidePath: boolean;
+}
+export type Tier = 'high' | 'low';
+export interface View {
+  init(canvas: HTMLCanvasElement, world: WorldQuery, modelId: string): void;
+  render(frame: FrameModel, alpha: number): void;
+  setTier(t: Tier): void;
+  dispose(): void;
+}
+```
+
+| Boundary | Contract | Runtime check |
+|----------|----------|---------------|
+| Core and every vehicle | `VehicleModule<S>` | compile time, plus a contract-conformance test that runs over **every** registry entry, so a future ship or rocket is checked automatically |
+| Core and view | `FrameModel`, `View` | compile time only; the view never writes core state |
+| Input adapters and core | `ControlInput` (values clamped by `input-map`) | compile time plus unit tests |
+| `localStorage` and app | `SaveV1`, key `pqk_save`, versioned by the `v` field | **parsed, not cast**: hand-written `parseSave(unknown)` with JSDoc type predicates (`@returns {x is ...}`); see Deviations for why not zod |
+| URL query and app | allowlist `test`, `lang`, `tier` | `parseFlags(URLSearchParams)` keeps known keys and values and ignores the rest |
+| i18n data and UI | `StringKey`, key parity `Record<keyof typeof EN, string>` | compile time plus tests (zhuyin coverage, reading length). This is first-party code, so it is not parsed at runtime |
+
+Versioning: a breaking change to `SaveV1` adds `SaveV2` and a pure migrator `v1 → v2` with a table test. `parseSave` never drops `stamps`.
+
+## Test strategy
+
+Runner: **`node --test`**, the sibling convention, with zero dependencies, ESM, Node 22. Tests are table driven: `for (const c of CASES) test(c.name, () => …)`. There are no mocks inside the pure core; real modules call real modules. Randomness comes only from a seeded LCG copied from the sibling's `rng(seed)`. **CI gate**, in order: `tsc -p tsconfig.core.json` → `tsc -p tsconfig.json` → `node --test test/` → Playwright e2e. Any red step blocks merge and deploy.
+
+### Per component
+
+**1. Contracts** (`test/contracts.test.js`)
+- `registry: airplane is available, ship and rocket are listed and not spawnable`
+- `every available vehicle satisfies the VehicleModule contract`: runs over the registry. Spawn then 600 steps of neutral input gives finite state. `gauges` returns speed and altitude. The guidance script has a non-empty `mission` list and every `promptKey` exists in the strings.
+- `core purity: no file under js/core, js/vehicles, js/world imports three, DOM or a path outside the core`: an import-scan test, in addition to the `tsconfig.core` lib gate.
+- `no type escape hatches: no @ts-nocheck, @ts-ignore or exported any in js/`
+
+**2. Flight core** (`test/airplane.test.js`, `test/clock.test.js`)
+- `full throttle on the runway reaches rotate speed within 20 s`
+- `liftoff table`: (speed, pitch input) → liftoff or not. Rows: 30/up = no, 40/neutral = no, 40/up = yes, 60/up = yes.
+- `releasing the controls levels the plane within 3 s`: table of initial pitch +15, -15 and bank +30, -30.
+- `no stall: idle throttle and full nose-up for 60 s keeps speed ≥ vMinAir and lowers the nose`
+- `bank turns the heading the same way, and the turn rate grows with bank`: table.
+- `classifyContact table`: (sink rate, gear, on runway, speed) → `touchdown{soft}`, `bump{hard-landing}`, `bump{gear-up}`, `bump{off-runway}` or `bump{terrain}`.
+- `rolling off the runway edge emits bump off-runway`
+- `resetAfterBump returns a level, slow, gear-down plane at the right checkpoint`: table by reason.
+- `world edge: holding a heading outward turns the plane back inside the bounds, with no event`
+- `ceiling: full climb never exceeds ceiling + 50 m`
+- `deterministic: the same seeded input stream gives identical state after 36,000 steps` (10 simulated minutes)
+- `step does not mutate its arguments` (`Object.freeze` deep on the inputs)
+- `fuzz: 500 seeded random input sequences stay finite and inside the pitch, bank, altitude and speed limits`
+- `accumulate: floor(frame/DT) steps, the remainder carried, capped at 5 steps, a long frame clamped`
+- `lerpState interpolates heading across ±π`
+
+**3. Co-pilot** (`test/copilot.test.js`). It is tested with **both** a fake 3-step script (engine behavior) and the real airplane script.
+- `engine: a step advances only when its done predicate holds`
+- `engine: waiting past hintAfterS repeats the prompt as a hint and caps hintLevel at 2`
+- `engine: no transition anywhere leads to failure`: enumerates every step × every event.
+- `engine: bump rewinds to the step's checkpoint and repeats its prompt`
+- `takeoff script: throttleUp → reachGreen → pullUp → gearUp over scripted states`: table of state snapshots → expected step ids.
+- `takeoff script: pulling up before the green zone gives the wait-for-green hint`
+- `landing script: slowDown → gearDown → flaps → lineUp → descend → touchdown`
+- `go-around: throttle up while climbing in the landing phase returns to lineUp`
+- `free mode: after gearUp there are no more prompts and no failure`
+
+**4. Mission** (`test/mission.test.js`)
+- `pickTarget: the first unstamped landmark in ORDER, looping when all are stamped`
+- `arrow bearing table: target ahead, left, right, behind → 0, -90, +90, 180 (±1°)`
+- `fly-by fires once inside the radius and below the max altitude, then targets home`
+- `stampAward only after a soft touchdown that follows a fly-by, and null in free mode`
+
+**5. World** (`test/world.test.js`)
+- `terrain: the runway and every landmark pad are flat (±0.1 m)`
+- `terrain: heightAt is deterministic, finite and within [-20, 400] m over a 1 km grid`
+- `runwayAt: true on the centerline and inside the edges, null 1 m outside`
+- `landmarks: 6–8 entries, unique ids, inside the bounds, at least 2 km apart and from home, each with a name and a fact in both languages`
+- `sunAt table: 07:00 low in the east, 12:00 highest, 18:00 low in the west`
+- `sky colors are continuous across the day wrap (no channel jumps more than 8/255 per second)`
+- `sky never darker than the dusk floor`
+- `sun presets jump to 07:00, 12:00 and 18:00`
+
+**6. Input** (`test/input-map.test.js`)
+- `keyboard map table: keys → ControlInput`
+- `a held button ramps to ±1 over 0.3 s and returns to 0 on release`
+- `merge: the larger magnitude wins per axis; the throttle slider is absolute; output is clamped`
+- `toggles: flaps and gear flip once per press, not per frame held`
+
+**7. Persistence** (`test/save.test.js`, with a fake `StoragePort` as an in-memory Map)
+- `parseSave table`: null, `""`, `"{garbage"`, `{}`, valid v1, v1 with unknown stamp ids, `{v: 2}` from the future, stamps not an array → a safe `SaveV1` and the right `recovered` flag. Unknown ids are kept.
+- `addStamp is idempotent and never removes a stamp` (property: for any sequence, the stamps only grow)
+- `a corrupt raw save is copied to pqk_save_bak before the first write`
+- `storage that throws on read or write → an in-memory save, and the game continues`
+
+**8. i18n** (`test/i18n.test.js`). The first two are ported from the sibling's test.
+- `both languages have the same keys` (the runtime check, in addition to compile time)
+- `every Chinese character in the strings has zhuyin`
+- `reading level: co-pilot prompts are ≤ 8 words in English and ≤ 12 Han characters in zh-TW`. The PRD assumption is made executable. An explicit allowlist covers the landmark facts.
+- `t() interpolates {vars} and falls back to en, then to the key`
+
+**9. View and shell**
+- *Unit tests* (`test/view-budget.test.js`): these import the real vendored Three.js in Node, which works for geometry without a DOM. There is no mock.
+  - `each landmark model ≤ 2,000 triangles, and terrain + landmarks + clouds ≤ 60,000`
+  - `every LandmarkId has a model builder and an SVG icon`
+  - `chooseTier: high at a 20 ms median, low above 33 ms`
+- *E2E* (`e2e/*.spec.js`, Playwright, headless Chromium with SwiftShader WebGL, against `tools/serve.mjs`). Every step takes a screenshot, in the shape `/qa-e2e-test` reuses.
+  - **`happy path mission: start → airplane → mission → touch takeoff → cruise → fly-by → landing → stamp on passport after reload`**. Real taps on the start screen (zh-TW default). Takeoff uses the **real touch controls**: drag the throttle slider, hold the up button, tap gear, with the manual clock moved forward via the hook. This proves the input → sim → co-pilot → HUD wiring. Cruise and landing hand over to the **golden pilot** (`test/support/golden-pilot.js`, the same closed-loop controller the Node mission test uses) through `setPilot`. Then the test checks the fly-by celebration text, the soft touchdown and the stamp screen, reloads the page, and checks the stamp on the passport (real `localStorage`).
+  - `free fly starts in one tap and shows no target arrow`
+  - `no network after first load`: block all routes after `load`, run for 30 simulated seconds, assert zero attempted requests (S1, S4).
+  - `touch targets ≥ 48 px and every control has an icon and a label` (bounding boxes)
+  - `language toggle: English text, and zhuyin ruby present in zh-TW`
+- *Cross-core integration in Node* (`test/mission-golden.test.js`): `golden pilot completes takeoff → fly-by → soft landing → stamp award within 10 simulated minutes, deterministic across 3 seeds`. This test proves "finishable" before any browser runs.
+
+### Mocked vs real
+
+| Thing | In unit tests | In e2e |
+|-------|---------------|--------|
+| Flight core, co-pilot, mission, world, i18n | real | real |
+| Three.js | real (geometry in Node) | real, WebGL via SwiftShader |
+| Clock | fixed `DT` steps | manual clock via `?test=1` hook (deterministic, no wall-clock sleeps) |
+| Pilot input | scripted `ControlInput` streams | real touch/keyboard events for start and takeoff; golden pilot for cruise and landing |
+| `localStorage` | fake `StoragePort` (Map) | real browser storage, including a reload |
+| Network | n/a | real server, then blocked after load |
+| Frame rate | not testable in CI; triangle budgets are the proxy | not asserted (SwiftShader is not a tablet); proven on a device in Slice 0 and in playtest |
+
+## Delivery slices
+
+Each slice is one future issue and one green PR. "After" lists only real dependencies.
+
+| # | Slice | Story | After | Acceptance criterion |
+|---|-------|-------|-------|----------------------|
+| 0 | **Perf spike**: `spike/three.html`, fps meter, run on the target tablet, decision recorded in this doc | perf metric | none (parallel to 1) | Median and p5 fps for `high` and `low` recorded with a photo of the device screen; decision rule applied |
+| 1 | **Contracts** *(contract-first)*: `types/contracts.d.ts`, both tsconfigs, `package.json` with lockfile, stubs for every module returning neutral values, registry, `strings.js` key skeleton with zhuyin port, `landmarks.js` data (ids and positions), `Dockerfile` and `compose.yaml`, `test.yml` running `tsc`×2 and `node --test` | all | none | `docker compose run check` and CI are green; contract-conformance, core-purity and no-escape-hatch tests pass against the stubs |
+| 2 | **Pages deploy pipeline**: `deploy.yml` (whitelist copy, gated on the check job), `.nojekyll`, placeholder `index.html` with the import map loading vendored Three.js; one-time repo-scoped API call to enable Pages with the workflow build type (a new repo's first deploy fails without it) | S1 (static, no accounts) | 1 | Push to `master` publishes; the Pages URL loads with no console errors and no non-same-origin request |
+| 3 | **Walking skeleton**: flat terrain, runway, box plane, cockpit camera, keyboard throttle and pitch, real `airplane.step` ground roll and liftoff, fixed-step loop | S3 core, S4 minimal | 1 | Locally and on Pages: throttle up, pull up, and the ground falls away; `airplane.test.js` liftoff and determinism tests pass |
+| 4 | **Start screen**: vehicle cards (ship and rocket "coming soon", disabled), Mission and Free fly buttons, language toggle saved in `SaveV1` | S1 | 1 | One tap from mode to flight screen (stub flight OK); e2e `free fly starts in one tap` passes with a stub |
+| 5 | **Co-pilot engine**: generic state machine, hints, checkpoints, no-failure property, co-pilot bubble UI | S3, S6 engine | 1 | Engine tests pass with a fake 3-step script |
+| 6 | **Persistence + passport + full bilingual strings**: `save.js`, `storage.js`, passport screen, all zh-TW and English strings with zhuyin coverage | S7 | 1 | `save.test.js` and `i18n.test.js` pass; passport renders stamps from a seeded save |
+| 7 | **Cockpit controls**: touch slider, hold buttons, flaps and gear toggles, keyboard fallback, level assist, no stall, ceiling and world-edge assist | S2 | 3 | Input-map and no-stall/level tests pass; e2e touch-target test passes |
+| 8 | **Guided takeoff**: airplane takeoff script, gauges with zones, bump on going off the runway with reset | S3 | 3, 5 | Takeoff script and bump tests pass; a child-path manual check on Pages |
+| 9 | **World and sun**: height-field terrain, 8 landmark models, clouds, sky dome, `sunAt` day cycle, sun-icon presets, quality tiers | S4 | 3 | World, sun and view-budget tests pass; spike thresholds hold on the device with the real scene |
+| 10 | **Cruise and landmark**: mission module, target card with picture and arrow, fly-by celebration and fact, free fly without a mission | S5 | 3 | Mission tests pass; fly-by fires in a seeded Node run |
+| 11 | **Guided landing**: landing script, glide path marker and runway outline, `classifyContact`, soft and hard touchdown, go-around, landing golden pilot (spawned on approach) | S6 | 3, 5 | Landing-script, contact-table and go-around tests pass; the golden pilot lands softly from approach in 3 seeds |
+| 12 | **Happy-path mission e2e + full-mission golden test**: stamp award wiring and `e2e/mission.spec.js` with screenshots | S1–S7 | 4, 6, 7, 8, 9, 10, 11 | The `happy path mission` e2e and `mission-golden.test.js` pass in CI, and the e2e job gates `deploy.yml` |
+
+**Parallelism.** After Slice 1 merges, slices 2, 3, 4, 5 and 6 can all start at once, and Slice 0 runs from day one. After Slice 3, slices 7, 9 and 10 run in parallel, and 8 and 11 also need 5 (already in flight).
+
+**Longest remaining chain: `1 Contracts → 3 Walking skeleton → 11 Guided landing → 12 Happy-path e2e`** (3 links). Each edge is real:
+- **1 → 3:** the skeleton implements `VehicleModule` and `StepContext` and runs inside the type gate the contract slice sets up. Without them, it would invent its own shapes.
+- **3 → 11:** touchdown classification and approach spawns extend the same `dynamics.js` state model and ground-contact code that the skeleton creates (ground roll, `onGround`, terrain query). Landing cannot be written before an airborne plane exists.
+- **11 → 12:** the happy path ends in a soft landing, which awards the stamp. The e2e and the full-mission golden test cannot pass until landing works. Slice 12 is a fan-in of every story, but only this edge sits on the critical path, because 11 is the longest predecessor.
+
+Slice 0 is not on the chain. Only its outcome can change Slice 9 (tier defaults or billboard landmarks), and it finishes long before Slice 9 starts.
+
+## Deviations from the default stack
+
+| # | Deviation | Justification | Containment |
+|---|-----------|---------------|-------------|
+| D1 | **No backend, so no protobuf/gRPC/grpc-gateway** | Client-only static app: no accounts, no network after load, no tracking (PRD Q4, out of scope). There is no service boundary to describe | Seams are typed by `types/contracts.d.ts` and checked by `tsc`. If a backend ever appears (P2 parent view with cloud sync is explicitly out of scope today), it starts with a `.proto` per the default stack |
+| D2 | **Plain JS (ESM) + JSDoc instead of `.ts` source** | Binding Q4 "no build step"; matches the sibling; Pages serves the source as-is | The same `tsc` strict gate in CI (`checkJs`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`); contracts in real `.d.ts`; a test bans `@ts-nocheck`, `@ts-ignore` and exported `any` |
+| D3 | **No Next.js/React/Tailwind**: vanilla DOM UI, plain CSS, Three.js canvas | No server rendering or routing to use; a canvas game loop gains nothing from React reconciliation; Tailwind needs a build or a CDN (network) | UI is limited to `js/ui/**` and fewer than 6 screens; `css/style.css` plus the sibling's `zhuyin.css` |
+| D4 | **Docker for dev and CI only, not the deployable** | The deployable is static files on GitHub Pages; a container adds nothing in production | One dev `Dockerfile` (Playwright base) and three compose services; the deploy workflow does not use Docker |
+| D5 | **No zod: hand-written typed parsers** | Q4 allows exactly one vendored runtime library (Three.js), and there is no build step to bundle zod from npm | Only two runtime inputs (`localStorage` and the URL query), each with one parser, a JSDoc type predicate, and a table test of malformed inputs. i18n data is first-party code, checked at compile time and in tests. See the open decisions |
+| D6 | **A third-party runtime library (Three.js), against the sibling's "none" rule** | Owner-accepted in Q4: a convincing 3D world is the core value | Vendored and pinned with its license; `import 'three'` is allowed only in `js/view/**`, enforced by `tsconfig.core` (no three types) and the import-scan test |
+| D7 | **ES modules + import map instead of the sibling's IIFE globals** | Current Three.js releases ship as ES modules only; ESM also lets `node --test` import core files directly | Everything is ESM, so module styles are not mixed; the `zhuyin.js` engine is ported unchanged except for its export line |
+| D8 | **Playwright e2e in CI** | No equivalent exists in the sibling; needed to prove the happy path with screenshots | A dev dependency only, run in the pinned Playwright image |
+
+## Rejected alternatives
+
+- **Plain Canvas 2D or CSS 3D, no library.**
+  - CSS 3D works in the sibling for one cube of 162 squares. A world needs a depth-buffered, perspective-correct ground plane, lighting that changes with the sun, and hundreds of polygons. Hundreds of transformed DOM nodes stutter on iPad Safari.
+  - A hand-written WebGL or Canvas rasterizer would be more code to own than vendoring Three.js, and slower to make look good.
+  - It stays as the measured fallback in Slice 0's decision rule, not the plan.
+- **Babylon.js, PlayCanvas, or Cesium/real-map globes.**
+  - Babylon.js is several times larger than Three.js and brings engine features (physics, GUI, inspector) we don't use. PlayCanvas is built around its hosted editor.
+  - Cesium and other real-map approaches need streamed tiles, network and API tokens. The PRD rules them out (S4, out of scope: no real map data) and they break "no network after first load".
+- **Next.js (or a Vite) SPA with TypeScript.** It needs a build step (against Q4) and a Node deploy toolchain. Next.js server features would go unused on Pages. React adds a second rendering model next to the Three.js frame loop, with no benefit for a handful of screens.
+- **TypeScript source plus esbuild.** It gives the same type safety as D2, but adds a build to deploy and diverges from the sibling. It is the planned move at 10x (below), not now.
+- **A physics engine (cannon-es, Rapier).** Our "no stall, gentle bump, level when released" rules are easier to guarantee in a ~200-line arcade model than by taming a rigid-body solver. It would also be a second runtime library.
+- **Vitest instead of `node --test`.** It adds a dependency and its config for features we don't need. Table-driven tests are a plain `for` loop.
+
+## What would change at 10x
+
+- **10x landmarks and regions (P1):** the analytic terrain and procedural models stop scaling. We would need chunked terrain with LOD, modeled assets (glTF plus the vendored `GLTFLoader`, a second file of the same library) and on-demand loading. That conflicts with "everything at startup", so we would need a service worker to keep the offline promise.
+- **10x code size (about 30k lines) or more contributors:** JSDoc becomes the bottleneck. Move to `.ts` source with esbuild in the deploy workflow; the strict `tsc` gate carries over unchanged. Reopen Q4 with the owner first.
+- **More vehicles:** no structural change. Ship and rocket add a module, a guidance script and a mesh builder; the registry conformance test covers them automatically. A rocket "orbit" may need a different `WorldQuery` (a sphere). The contract allows that because `step` receives `ctx.world`.
+- **10x players:** no change. The site is static on a CDN, and there is no server, state or cost that grows with users.
+- **Voice co-pilot (P1):** `speechSynthesis` behind a `Speaker` port next to `CopilotLine`. Each line already carries a `StringKey`, so it needs no new data.
+
+## Open decisions for the owner
+
+Each decision has a default. The default applies unless the owner says otherwise before Slice 1 merges.
+
+1. **zod vs hand-written parsers (D5).** Default: hand-written parsers, keeping Three.js as the only library. Alternative: also vendor `zod/mini` (one ESM file, a few KB) for the two runtime inputs.
+2. **Spike device and who runs it (Slice 0).** Default: a 3-year-old iPad (9th gen class) in Safari, run by the owner. This needs a physical device; CI cannot measure it.
+3. **Free fly start.** Default: start on the runway with takeoff prompts only, then silent. A soft landing there gives praise but no stamp. Alternative: start in the air over home.
+4. **Final landmark list (PRD open question).** Default: Taipei 101, Eiffel Tower, Pyramids, Statue of Liberty, Mt. Fuji, Great Wall, Sydney Opera House, Big Ben. All are procedural low-poly with hand-made SVG icons.
+5. **Day cycle.** Default: a 6-minute day that loops through a short twilight and never reaches night. Night stays P1 with weather.
