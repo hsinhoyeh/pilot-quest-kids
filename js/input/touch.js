@@ -8,6 +8,7 @@ import { createI18n } from '../i18n/i18n.js';
 import { createLatch } from './latch.js';
 
 /** @typedef {import('../../types/contracts.js').ControlInput} ControlInput */
+/** @typedef {import('../../types/contracts.js').ControlKind} ControlKind */
 /** @typedef {import('../../types/contracts.js').StringKey} StringKey */
 /** @typedef {import('../core/input-map.js').TouchButton} TouchButton */
 
@@ -26,6 +27,30 @@ export const CONTROLS = [
 ];
 
 /**
+ * The ship's rudder buttons: the same left and right hold buttons, labelled as a rudder.
+ * @type {readonly { readonly id: TouchButton; readonly icon: string; readonly labelKey: StringKey }[]}
+ */
+const RUDDER = [
+  { id: 'left', icon: '◀', labelKey: 'ctl_rudder_left' },
+  { id: 'right', icon: '▶', labelKey: 'ctl_rudder_right' },
+];
+
+/**
+ * The controls a vehicle offers, in drawing order; nothing it does not offer is drawn.
+ * @param {readonly ControlKind[]} kinds the vehicle module's `controls`
+ * @returns {typeof CONTROLS}
+ */
+export function controlsFor(kinds) {
+  const steer = kinds.includes('rudder') && !kinds.includes('bank') ? RUDDER : null;
+  return CONTROLS.filter((c) => {
+    if (c.id === 'throttle') return kinds.includes('throttle');
+    if (c.id === 'up' || c.id === 'down') return kinds.includes('pitch');
+    if (c.id === 'left' || c.id === 'right') return kinds.includes('bank') || steer !== null;
+    return kinds.includes(c.id);
+  }).map((c) => steer?.find((r) => r.id === c.id) ?? c);
+}
+
+/**
  * Throttle for a pointer at `clientY` on a vertical track: full at the top, idle at the bottom.
  * @param {number} clientY
  * @param {{ readonly top: number; readonly height: number }} track
@@ -40,6 +65,7 @@ export function sliderValue(clientY, track) {
  * Draws the controls into `root` and records what is held.
  * @param {HTMLElement} root the cockpit controls container
  * @param {Pick<ReturnType<typeof createI18n>, 't' | 'set'>} [i18n] defaults to English
+ * @param {readonly ControlKind[]} [kinds] the active vehicle's controls; defaults to the airplane's
  * @returns {{
  *   read(): { readonly buttons: readonly TouchButton[]; readonly slider: number | null };
  *   sync(input: ControlInput): void;
@@ -47,7 +73,8 @@ export function sliderValue(clientY, track) {
  * }} `read` reports buttons held (or tapped) and a slider position set since the last read;
  *   `sync` shows the current throttle and toggles, so a bump reset moves the slider back too
  */
-export function attachTouch(root, i18n = createI18n('en')) {
+export function attachTouch(root, i18n = createI18n('en'), kinds = ['throttle', 'pitch', 'bank', 'flaps', 'gear']) {
+  const shown = controlsFor(kinds);
   const doc = root.ownerDocument;
   /** @type {ReturnType<typeof createLatch<number, TouchButton>>} pointer id → button */
   const held = createLatch();
@@ -88,7 +115,8 @@ export function attachTouch(root, i18n = createI18n('en')) {
   };
 
   // Throttle slider: absolute, the thumb follows the finger on the track.
-  const throttle = draw(/** @type {(typeof CONTROLS)[number]} */ (CONTROLS[0]));
+  const throttleSpec = shown.find((c) => c.id === 'throttle');
+  const throttle = draw(throttleSpec ?? /** @type {(typeof CONTROLS)[number]} */ (CONTROLS[0]));
   throttle.setAttribute('role', 'slider');
   throttle.setAttribute('aria-orientation', 'vertical');
   throttle.setAttribute('aria-valuemin', '0');
@@ -117,7 +145,7 @@ export function attachTouch(root, i18n = createI18n('en')) {
   // Hold buttons and toggles: held while a pointer is down on them.
   /** @type {Map<TouchButton, HTMLElement>} */
   const buttons = new Map();
-  for (const c of CONTROLS) {
+  for (const c of shown) {
     if (c.id === 'throttle') continue;
     const id = c.id;
     const el = draw(c);
@@ -144,10 +172,10 @@ export function attachTouch(root, i18n = createI18n('en')) {
     const el = buttons.get(id);
     if (el) toggles.append(el);
   }
-  root.append(throttle, pad, toggles);
+  root.append(...(throttleSpec ? [throttle] : []), pad, toggles);
 
   /** @type {string} last drawn state, so an unchanged input costs no DOM work */
-  let shown = '';
+  let drawn = '';
   return {
     read() {
       const out = { buttons: held.read(), slider };
@@ -157,8 +185,8 @@ export function attachTouch(root, i18n = createI18n('en')) {
     sync(input) {
       const pct = Math.round(input.throttle * 100);
       const now = `${pct}|${input.flaps}|${input.gear}`;
-      if (now === shown) return;
-      shown = now;
+      if (now === drawn) return;
+      drawn = now;
       throttle.setAttribute('aria-valuenow', String(pct));
       thumb.style.bottom = `${pct}%`;
       buttons.get('flaps')?.setAttribute('aria-pressed', String(input.flaps));

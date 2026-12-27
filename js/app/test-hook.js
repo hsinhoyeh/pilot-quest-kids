@@ -50,3 +50,16 @@ export function installTestHook(win, params, api) {
   /** @type {Window & { pqk?: TestApi }} */ (win).pqk = api;
   return true;
 }
+
+/**
+ * The registry for this page: with `?test=1&ship=1` the ship is switched on, so a test can
+ * reach the ship card and flight before the real registry offers it (#71). Without the test
+ * flag the registry is returned untouched, so normal play never sees the override.
+ * @param {URLSearchParams} params
+ * @param {readonly import('../../types/contracts.js').RegistryEntry[]} registry
+ * @returns {readonly import('../../types/contracts.js').RegistryEntry[]}
+ */
+export function testRegistry(params, registry) {
+  if (!testHookWanted(params) || params.get('ship') !== '1') return registry;
+  return registry.map((e) => (e.id === 'ship' ? { ...e, available: true } : e));
+}

@@ -11,6 +11,7 @@ import { createI18n } from '../i18n/i18n.js';
 /**
  * @typedef {object} StartOptions
  * @property {readonly RegistryEntry[]} registry every vehicle; the unavailable ones show "coming soon"
+ * @property {VehicleId} [selected] the vehicle selected on first draw; defaults to the first available one
  * @property {Setter} [i18n] defaults to English
  * @property {(mode: Mode, vehicle: VehicleId) => void} onStart one tap on a mode button
  * @property {() => void} onLang the language toggle was tapped
@@ -38,7 +39,10 @@ export function showScreen(root, screen) {
 export function renderStart(root, opts) {
   const doc = root.ownerDocument;
   const i18n = opts.i18n ?? createI18n('en');
-  const selected = opts.registry.find((r) => r.available)?.id;
+  /** @type {VehicleId | undefined} */
+  let selected = opts.selected !== undefined && opts.registry.some((r) => r.id === opts.selected && r.available)
+    ? opts.selected
+    : opts.registry.find((r) => r.available)?.id;
 
   /**
    * @param {string} className
@@ -59,8 +63,13 @@ export function renderStart(root, opts) {
   title.className = 'start-title';
   i18n.set(title, 'appTitle');
 
+  /** @type {HTMLButtonElement[]} */
   const cards = opts.registry.map((entry) => {
-    const card = button('vehicle-card', `vehicle_${entry.id}`, () => {});
+    const card = button('vehicle-card', `vehicle_${entry.id}`, () => {
+      if (!entry.available) return;
+      selected = entry.id;
+      for (const c of cards) c.setAttribute('aria-pressed', String(c.getAttribute('data-vehicle') === selected));
+    });
     card.setAttribute('data-vehicle', entry.id);
     card.setAttribute('aria-pressed', String(entry.id === selected));
     if (!entry.available) {

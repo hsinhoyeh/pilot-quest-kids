@@ -61,3 +61,34 @@ test('?mode=mission skips the start screen and shows the target card', async ({ 
   await expect(page.locator('#start')).toBeHidden();
   await expect(page.locator('#target-card')).toBeVisible();
 });
+
+// The ship is not offered in normal play (the registry keeps it unavailable until #72); the
+// test-only flag ?test=1&ship=1 switches it on so the card and the flight can be proven.
+test('the ship card starts a ship flight with throttle and rudder only (test override)', async ({ page }, info) => {
+  await page.goto('/?test=1&ship=1');
+  const ship = page.locator('.vehicle-card[data-vehicle="ship"]');
+  await expect(ship).toBeEnabled();
+  await expect(ship.locator('.coming-soon')).toHaveCount(0);
+  await expect(page.locator('.vehicle-card[data-vehicle="rocket"]')).toBeDisabled();
+  await ship.click();
+  await expect(ship).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.vehicle-card[data-vehicle="airplane"]')).toHaveAttribute('aria-pressed', 'false');
+  await page.screenshot({ path: info.outputPath('ship-1-card.png') });
+
+  await page.locator('.mode-free').click(); // the one tap that starts the flight
+  await expect(page.locator('#start')).toBeHidden();
+  await expect(page.locator('#flight')).toHaveAttribute('data-vehicle', 'ship');
+  await expect(page.locator('canvas#view')).toBeVisible();
+  const spawn = await page.evaluate(() => /** @type {any} */ (window).pqk.snapshot().vehicle.pos);
+  expect(spawn.x).toBeLessThan(0); // the harbor is on the west coast
+  // Only the ship's controls: no pitch buttons, no flaps, no gear.
+  await expect(page.locator('#controls [data-control="throttle"]')).toBeVisible();
+  for (const id of ['up', 'down', 'flaps', 'gear']) await expect(page.locator(`#controls [data-control="${id}"]`)).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('ship-2-flight.png') });
+});
+
+test('without the test flag the ship card stays "coming soon", even with ?ship=1', async ({ page }) => {
+  await page.goto('/?ship=1');
+  await expect(page.locator('.vehicle-card[data-vehicle="ship"]')).toBeDisabled();
+  await expect(page.locator('.vehicle-card[data-vehicle="ship"] .coming-soon')).toHaveCount(1);
+});

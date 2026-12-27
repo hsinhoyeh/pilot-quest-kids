@@ -100,6 +100,8 @@ export const EN = /** @type {const} */ ({
   ctl_right: 'Right',
   ctl_flaps: 'Flaps',
   ctl_gear: 'Gear',
+  ctl_rudder_left: 'Rudder left',
+  ctl_rudder_right: 'Rudder right',
 });
 
 /** @type {Readonly<Record<keyof typeof EN, string>>} */
@@ -187,4 +189,6 @@ export const ZH_TW = {
   ctl_right: '右',
   ctl_flaps: '襟翼',
   ctl_gear: '輪子',
+  ctl_rudder_left: '舵向左',
+  ctl_rudder_right: '舵向右',
 };

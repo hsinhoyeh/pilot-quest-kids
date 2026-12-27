@@ -210,3 +210,49 @@ test('mapInput does not mutate the previous state', () => {
   assert.notEqual(got, prev);
   assert.equal(JSON.stringify(prev), before);
 });
+
+// ---- the ship's controls: throttle and rudder only (#71) ----------------------------------
+// The rudder is the left/right axis, carried in ControlInput.bank (-1 left .. +1 right).
+
+/** @type {readonly import('../types/contracts.js').ControlKind[]} */
+const SHIP_CONTROLS = ['throttle', 'rudder'];
+
+test('rudder: left and right keys (arrows and A/D) steer the ship instantly to -1 and +1', () => {
+  for (const [key, want] of [['ArrowLeft', -1], ['a', -1], ['A', -1], ['ArrowRight', 1], ['d', 1]]) {
+    assert.equal(mapInput(NEUTRAL_MAP, held([String(key)]), DT, SHIP_CONTROLS).input.bank, want, `${key}`);
+  }
+  assert.equal(mapInput(NEUTRAL_MAP, held(['a', 'd']), DT, SHIP_CONTROLS).input.bank, 0, 'both cancel');
+});
+
+test('rudder: a held touch button ramps like the bank buttons and drops to 0 on release', () => {
+  let s = NEUTRAL_MAP;
+  s = mapInput(s, touch(['right']), RAMP_S / 2, SHIP_CONTROLS);
+  assert.ok(Math.abs(s.input.bank - 0.5) < 1e-9, 'half way after half the ramp');
+  s = mapInput(s, touch(['right']), RAMP_S, SHIP_CONTROLS);
+  assert.equal(s.input.bank, 1);
+  s = mapInput(s, touch([]), DT, SHIP_CONTROLS);
+  assert.equal(s.input.bank, 0);
+});
+
+test('ship controls: pitch keys and buttons, flaps and gear do nothing', () => {
+  let s = mapInput(NEUTRAL_MAP, held(['w', 'ArrowUp']), DT, SHIP_CONTROLS);
+  assert.equal(s.input.pitch, 0);
+  s = mapInput(s, touch(['up', 'down']), 1, SHIP_CONTROLS);
+  assert.equal(s.input.pitch, 0);
+  const before = mapInput(NEUTRAL_MAP, held([]), DT, SHIP_CONTROLS).input;
+  s = mapInput(NEUTRAL_MAP, { keys: ['f', 'g'], buttons: ['flaps', 'gear'], slider: null }, DT, SHIP_CONTROLS);
+  assert.equal(s.input.flaps, before.flaps);
+  assert.equal(s.input.gear, before.gear);
+});
+
+test('ship controls: the throttle slider and the throttle keys still work', () => {
+  assert.equal(mapInput(NEUTRAL_MAP, touch([], 0.7), DT, SHIP_CONTROLS).input.throttle, 0.7);
+  assert.ok(Math.abs(mapInput(NEUTRAL_MAP, held(['+']), 1, SHIP_CONTROLS).input.throttle - THROTTLE_RATE) < 1e-9);
+});
+
+test('airplane controls (the default) are unchanged: bank, pitch, flaps and gear all work', () => {
+  const all = ['throttle', 'pitch', 'bank', 'flaps', 'gear'];
+  assert.equal(mapInput(NEUTRAL_MAP, held(['d', 'w']), DT, /** @type {any} */ (all)).input.bank, 1);
+  assert.equal(mapInput(NEUTRAL_MAP, held(['d', 'w']), DT).input.pitch, 1);
+  assert.equal(mapInput(NEUTRAL_MAP, held(['f']), DT).input.flaps, true);
+});

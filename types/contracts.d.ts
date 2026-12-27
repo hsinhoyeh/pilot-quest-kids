@@ -10,7 +10,8 @@ export type LandmarkId = 'taipei101' | 'eiffel' | 'pyramids' | 'liberty'
                        | 'fuji' | 'greatwall' | 'sydney' | 'bigben';
 export type StringKey = keyof typeof import('../js/i18n/strings.js').EN;
 
-export type ControlKind = 'throttle' | 'pitch' | 'bank' | 'flaps' | 'gear';
+// 'rudder' is the ship's left/right axis; it travels in ControlInput.bank (-1 left .. +1 right).
+export type ControlKind = 'throttle' | 'pitch' | 'bank' | 'rudder' | 'flaps' | 'gear';
 export interface ControlInput {
   readonly throttle: number;  // 0..1, absolute (slider)
   readonly pitch: number;     // -1..1, + = nose up
