@@ -1,10 +1,11 @@
 // guidance.js — the airplane's co-pilot scripts (design doc, component 3). Pure data.
-// STUB (slice 1): step ids, phases, keys and checkpoints are final; every `done`
-// predicate is false and `wrong` detects nothing. Slices 8 and 10 fill in takeoff and
-// cruise. Slice 11: the landing steps are real, with go-around as their `back` hook.
+// Step ids, phases, keys and checkpoints are final. Slice 8: the takeoff steps are real.
+// Slice 11: the landing steps are real, with go-around as their `back` hook. The cruise
+// steps are still stubs (every `done` is false) until slice 10's script lands.
 
 import { approachFrame } from '../../world/approach.js';
 import { heightAt } from '../../world/terrain.js';
+import { TUNING } from './dynamics.js';
 
 /** @typedef {import('../../../types/contracts.js').PlaneState} PlaneState */
 /** @typedef {import('../../../types/contracts.js').Phase} Phase */
@@ -30,11 +31,39 @@ function stub(id, phase, promptKey, hintKey, checkpoint) {
   };
 }
 
+/**
+ * Height above the ground under the plane, in metres.
+ * @param {PlaneState} s
+ * @returns {number}
+ */
+const agl = (s) => s.pos.y - heightAt(s.pos.x, s.pos.z);
+
+/** Takeoff thresholds, provisional like TUNING and tuned in playtest. */
+export const TAKEOFF_TUNING = Object.freeze({
+  throttleFull: 0.9,   // throttleUp is done at or above this throttle
+  clearHeight: 25,     // m above the ground: gearUp is done with the gear up and this high
+});
+
+/**
+ * @param {string} id
+ * @param {StringKey} promptKey
+ * @param {StringKey} hintKey
+ * @param {PlaneStep['done']} done
+ * @param {PlaneStep['wrong']} [wrong]
+ * @returns {PlaneStep}
+ */
+function takeoff(id, promptKey, hintKey, done, wrong) {
+  const step = { id, phase: /** @type {const} */ ('takeoff'), icon: id, promptKey, hintKey, hintAfterS: HINT_AFTER_S, checkpoint: /** @type {const} */ ('runway-start'), done };
+  return wrong ? { ...step, wrong } : step;
+}
+
 const TAKEOFF = [
-  stub('throttleUp', 'takeoff', 'cp_throttleUp', 'cp_throttleUp_hint', 'runway-start'),
-  stub('reachGreen', 'takeoff', 'cp_reachGreen', 'cp_reachGreen_hint', 'runway-start'),
-  stub('pullUp', 'takeoff', 'cp_pullUp', 'cp_pullUp_hint', 'runway-start'),
-  stub('gearUp', 'takeoff', 'cp_gearUp', 'cp_gearUp_hint', 'runway-start'),
+  takeoff('throttleUp', 'cp_throttleUp', 'cp_throttleUp_hint', (s) => s.throttle >= TAKEOFF_TUNING.throttleFull),
+  // Pulling up before the speed gauge is green does nothing yet: say so, never fail.
+  takeoff('reachGreen', 'cp_reachGreen', 'cp_reachGreen_hint', (s) => s.speed >= TUNING.vRotate,
+    (s, input) => (input.pitch > TUNING.pitchInputMin && s.speed < TUNING.vRotate ? 'cp_waitForGreen' : null)),
+  takeoff('pullUp', 'cp_pullUp', 'cp_pullUp_hint', (s) => !s.onGround),
+  takeoff('gearUp', 'cp_gearUp', 'cp_gearUp_hint', (s) => !s.onGround && !s.gear && agl(s) >= TAKEOFF_TUNING.clearHeight),
 ];
 
 const CRUISE = [
@@ -86,13 +115,6 @@ function landing(id, promptKey, hintKey, done, back) {
   const step = { id, phase: /** @type {const} */ ('landing'), icon: id, promptKey, hintKey, hintAfterS: HINT_AFTER_S, checkpoint: /** @type {const} */ ('approach-start'), done };
   return back ? { ...step, back } : step;
 }
-
-/**
- * Height above the ground under the plane, in metres.
- * @param {PlaneState} s
- * @returns {number}
- */
-const agl = (s) => s.pos.y - heightAt(s.pos.x, s.pos.z);
 
 const LANDING = [
   landing('slowDown', 'cp_slowDown', 'cp_slowDown_hint', (s) => s.speed <= LANDING_TUNING.approachSpeedMax),
