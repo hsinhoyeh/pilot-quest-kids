@@ -45,13 +45,20 @@ export function createStorage(backing = pageStorage()) {
       if (backing !== null && !unreadable.has(key)) {
         try {
           backing.setItem(key, value);
-          return;
+          return true;
         } catch { /* blocked or full: keep it in memory below */ }
       }
       memory.set(key, value);
+      return false;
+    },
+    hold(key) {
+      unreadable.add(key);
     },
   };
 }
+
+/** @type {WeakMap<StoragePort, Set<string>>} unreadable values whose backup never reached storage, per port */
+const unbacked = new WeakMap();
 
 /**
  * Reads the save. A corrupt (or future-version) raw value is copied into the rolling
@@ -65,14 +72,23 @@ export function loadSave(port) {
   const raw = port.read(SAVE_KEY);
   const parsed = parseSave(raw);
   if (parsed.recovered && raw !== null) {
-    const kept = BACKUP_KEYS.map((key) => port.read(key)).filter((v) => v !== null);
+    // Distinct copies only, so an interrupted write that left a duplicate cannot cost another copy.
+    const kept = [...new Set(BACKUP_KEYS.map((key) => port.read(key)).filter((v) => v !== null))];
     if (!kept.includes(raw)) {
       const next = [raw, ...kept].slice(0, BACKUP_KEYS.length);
       // Oldest slot first: an interrupted run leaves a duplicate, never a lost newer copy.
+      // The first write that only reached memory stops the run (disk keeps what it has) and
+      // marks this value as not backed up, so writeSave will leave the save itself in place.
       for (let i = next.length - 1; i >= 0; i--) {
         const value = next[i];
         const key = BACKUP_KEYS[i];
-        if (value !== undefined && key !== undefined && port.read(key) !== value) port.write(key, value);
+        if (value === undefined || key === undefined || port.read(key) === value) continue;
+        if (!port.write(key, value)) {
+          const set = unbacked.get(port) ?? new Set();
+          set.add(raw);
+          unbacked.set(port, set);
+          break;
+        }
       }
     }
   }
@@ -86,8 +102,12 @@ export function loadSave(port) {
  * @returns {SaveV1} what was written
  */
 export function writeSave(port, save) {
-  const { save: stored } = loadSave(port);
+  const { save: stored, recovered } = loadSave(port);
   const merged = mergeSaves(stored, save);
+  const raw = port.read(SAVE_KEY);
+  // The unreadable value has no copy on disk (the backup write fell back to memory): leave
+  // it where it is and serve the session from memory, so the newest copy is never lost.
+  if (recovered && raw !== null && unbacked.get(port)?.has(raw)) port.hold(SAVE_KEY);
   port.write(SAVE_KEY, serializeSave(merged));
   return merged;
 }

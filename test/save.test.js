@@ -10,7 +10,7 @@ import { createStorage, loadSave, writeSave } from '../js/app/storage.js';
 /** @returns {import('../types/contracts.js').StoragePort & { readonly map: Map<string, string> }} */
 function fakePort() {
   const map = new Map();
-  return { map, read: (k) => map.get(k) ?? null, write: (k, v) => { map.set(k, v); } };
+  return { map, read: (k) => map.get(k) ?? null, write: (k, v) => { map.set(k, v); return true; }, hold: () => {} };
 }
 
 /** @type {ReadonlyArray<readonly [string, string | null, { lang: string | null; stamps: string[] }, boolean]>} */
@@ -87,7 +87,7 @@ test('storage: a corrupt raw save is copied to pqk_save_bak before the first wri
   const port = fakePort();
   port.map.set(SAVE_KEY, '{"v":1,"stamps":["eiffel"');
   const log = /** @type {string[]} */ ([]);
-  const logged = { read: port.read, write: (/** @type {string} */ k, /** @type {string} */ v) => { log.push(k); port.write(k, v); } };
+  const logged = { read: port.read, hold: port.hold, write: (/** @type {string} */ k, /** @type {string} */ v) => { log.push(k); return port.write(k, v); } };
   const { save, recovered } = loadSave(logged);
   assert.equal(recovered, true);
   assert.deepEqual(save.stamps, []);
@@ -148,6 +148,47 @@ test('storage: an unreadable value is backed up even when the first slot already
   loadSave(port);
   assert.equal(port.map.get(BACKUP_KEY), '{"v":2,"stamps":["a"]}');
   assert.equal(port.map.get(BACKUP_KEYS[1] ?? ''), 'older');
+});
+
+test('storage: the backups are written oldest slot first, so a run cut short never loses a newer copy', () => {
+  const port = fakePort();
+  port.map.set(BACKUP_KEYS[0] ?? '', 'A');
+  port.map.set(BACKUP_KEYS[1] ?? '', 'B');
+  port.map.set(BACKUP_KEYS[2] ?? '', 'C');
+  port.map.set(SAVE_KEY, 'D');
+  /** @type {string[]} */
+  const order = [];
+  loadSave({ read: port.read, hold: port.hold, write: (k, v) => { order.push(k); return port.write(k, v); } });
+  assert.deepEqual(order, [...BACKUP_KEYS].reverse(), 'bak3, then bak2, then bak');
+});
+
+test('storage: a write cut short after two copies leaves every kept copy on disk, and the next load keeps them', () => {
+  const port = fakePort();
+  port.map.set(BACKUP_KEYS[0] ?? '', 'A');
+  port.map.set(BACKUP_KEYS[1] ?? '', 'B');
+  port.map.set(BACKUP_KEYS[2] ?? '', 'C');
+  port.map.set(SAVE_KEY, 'D');
+  let writes = 0;
+  loadSave({ read: port.read, hold: port.hold, write: (k, v) => { if (++writes > 2) return false; return port.write(k, v); } });
+  assert.deepEqual(backups(port), ['A', 'A', 'B'], 'cut after two: a duplicate, nothing newer lost');
+  loadSave(port);
+  assert.deepEqual(backups(port), ['D', 'A', 'B'], 'the duplicate is collapsed, so B is not pushed out');
+});
+
+test('storage: when the backup only reached memory, the unreadable save stays on disk across a reload', () => {
+  /** @type {Map<string, string>} */
+  const disk = new Map([[SAVE_KEY, '{"v":1,"stamps":["eiffel"']]);
+  const backing = {
+    getItem: (/** @type {string} */ k) => disk.get(k) ?? null,
+    setItem: (/** @type {string} */ k, /** @type {string} */ v) => { if (k === BACKUP_KEY) throw new Error('quota'); disk.set(k, v); },
+  };
+  const port = createStorage(backing);
+  const { save } = loadSave(port);
+  const next = writeSave(port, addStamp(save, 'fuji'));
+  assert.equal(disk.get(SAVE_KEY), '{"v":1,"stamps":["eiffel"', 'the unreadable value was not overwritten');
+  assert.deepEqual(loadSave(port).save, next, 'the session is served from memory');
+  const reloaded = loadSave(createStorage(backing));
+  assert.equal(reloaded.recovered, true, 'after a reload the original is still there to recover');
 });
 
 test('storage: a key whose read threw is kept in memory, so a later write cannot overwrite what was unreadable', () => {

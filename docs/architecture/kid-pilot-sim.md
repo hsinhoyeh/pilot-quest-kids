@@ -140,7 +140,7 @@ There are nine components. They are listed in dependency order.
    - **Key and shape:** the key `pqk_save` holds `SaveV1 { v: 1, lang: Lang | null, stamps: string[] }`.
    - **Parsing:** `parseSave(raw: string | null) → { save, recovered }` never throws.
    - **Unknown stamp ids are kept.** This is the "can't lose a stamp" rule: a renamed landmark never erases a stamp.
-   - **Backups:** if the raw value is unreadable (corrupt, a future version, bad fields), `loadSave` copies it into a rolling set of 3 backup keys, newest first (`pqk_save_bak`, `pqk_save_bak2`, `pqk_save_bak3`), before the first write. A value already in the set is not added again, so reloading never pushes copies out. The newest unreadable copy is always kept; when all 3 slots are full the oldest copy is the one dropped, so a child's stamps survive up to 3 distinct corruptions in a row.
+   - **Backups:** if the raw value is unreadable (corrupt, a future version, bad fields), `loadSave` copies it into a rolling set of 3 backup keys, newest first (`pqk_save_bak`, `pqk_save_bak2`, `pqk_save_bak3`), before the first write. A value already in the set is not added again, so reloading never pushes copies out. The newest unreadable copy is always kept; when all 3 slots are full the oldest copy is the one dropped, so a child's stamps survive up to 3 distinct corruptions in a row. If a backup write only reaches memory (storage full or blocked), the unreadable `pqk_save` is not overwritten on disk and the session is served from memory, so that sentence holds across a reload.
    - **Failed reads:** if reading a key throws, it is unreadable, not empty. For the rest of the session that key is held in memory and never written to storage, so a later `writeSave` cannot overwrite stamps that could not be read.
    - **Adding stamps:** `addStamp` is a set union. It is idempotent and never removes anything.
    - **Blocked storage:** if `localStorage` throws, the port falls back to memory and the game keeps working, the same way as the sibling.
@@ -460,6 +460,7 @@ Runner: **`node --test`**, the sibling convention, with zero dependencies, ESM, 
 - `parseSave table`: null, `""`, `"{garbage"`, `{}`, valid v1, v1 with unknown stamp ids, `{v: 2}` from the future, stamps not an array → a safe `SaveV1` and the right `recovered` flag. Unknown ids are kept.
 - `addStamp is idempotent and never removes a stamp` (property: for any sequence, the stamps only grow)
 - `a corrupt raw save is copied to pqk_save_bak before the first write`
+- `the backups are a rolling set of 3`, `backups are written oldest slot first`, `a write cut short after two copies keeps every copy and the next load collapses the duplicate`, `when the backup only reached memory the unreadable save stays on disk across a reload`
 - `storage that throws on read or write → an in-memory save, and the game continues`
 
 **8. i18n** (`test/i18n.test.js`). The first two are ported from the sibling's test.
