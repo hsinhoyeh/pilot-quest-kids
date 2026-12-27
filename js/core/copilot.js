@@ -96,6 +96,20 @@ export function copilotStep(cs, script, vehicleState, input, events, mission) {
 }
 
 /**
+ * The checkpoint a bump resets the vehicle to: the checkpoint of the step the machine is on
+ * (call it after `copilotStep` has rewound on the bump; the run it rewinds within shares one
+ * checkpoint). A finished script, or a step with none, gives 'none'. The composition root
+ * passes this to `VehicleModule.resetAfterBump`, so the plane and the co-pilot cannot disagree.
+ * @template {BaseVehicleState} S
+ * @param {CopilotState} cs
+ * @param {import('../../types/contracts.js').GuidanceScript<S>} script
+ * @returns {import('../../types/contracts.js').Checkpoint}
+ */
+export function bumpCheckpoint(cs, script) {
+  return script[cs.mode][cs.stepIndex]?.checkpoint ?? 'none';
+}
+
+/**
  * Index of the first step in the contiguous run, ending at `index`, that shares the step's
  * checkpoint. A step with no checkpoint stays where it is.
  * @param {readonly import('../../types/contracts.js').GuidanceStep<any>[]} steps

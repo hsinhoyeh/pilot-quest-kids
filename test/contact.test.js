@@ -9,6 +9,7 @@ import { APPROACH, approachStart, glidePathAltitude } from '../js/world/approach
 import { HOME_RUNWAY_START, RUNWAY, WORLD } from '../js/world/terrain.js';
 import { DT } from '../js/core/clock.js';
 import { NEUTRAL_INPUT } from '../js/core/input-map.js';
+import { bumpCheckpoint, copilotStep, createCopilot } from '../js/core/copilot.js';
 
 /** @typedef {import('../types/contracts.js').PlaneState} PlaneState */
 /** @typedef {import('../types/contracts.js').SimEvent} SimEvent */
@@ -108,35 +109,142 @@ test('airplane.step: a takeoff emits no contact event', () => {
   assert.deepEqual(events, [{ type: 'liftoff' }]);
 });
 
+// The reset is keyed by the checkpoint the co-pilot rewound to (#34), not by the bump reason:
+// the same gear-up bump is a takeoff bump on a takeoff step and a landing bump on a landing step.
 const RESET_CASES = [
-  { reason: /** @type {const} */ ('off-runway'), where: 'runway start' },
-  { reason: /** @type {const} */ ('hard-landing'), where: 'approach start' },
-  { reason: /** @type {const} */ ('gear-up'), where: 'approach start' },
-  { reason: /** @type {const} */ ('terrain'), where: 'approach start' },
+  { checkpoint: /** @type {const} */ ('runway-start'), where: 'runway start' },
+  { checkpoint: /** @type {const} */ ('approach-start'), where: 'approach start' },
+  { checkpoint: /** @type {const} */ ('none'), where: 'same place, lifted clear of the ground' },
 ];
 for (const c of RESET_CASES) {
-  test(`resetAfterBump: ${c.reason} → a level, slow, gear-down plane at the ${c.where}`, () => {
-    const wreck = { ...descending({ x: 80, sink: 9, speed: 70 }), bank: 0.3, gear: false, flaps: true, tick: 4321, onGround: true };
-    const s = AIRPLANE.resetAfterBump(wreck, c.reason, WORLD);
+  test(`resetAfterBump: checkpoint ${c.checkpoint} → a level, slow, gear-down plane at the ${c.where}`, () => {
+    const wreck = { ...descending({ x: 80, sink: 9, speed: 70 }), heading: 0.7, bank: 0.3, gear: false, flaps: true, tick: 4321, onGround: true };
+    const s = AIRPLANE.resetAfterBump(wreck, c.checkpoint, WORLD);
     assert.equal(s.pitch, 0, 'level pitch');
     assert.equal(s.bank, 0, 'level bank');
     assert.equal(s.vs, 0);
     assert.equal(s.gear, true, 'gear down');
     assert.equal(s.tick, 4321, 'ticks keep counting, so the co-pilot timing stays monotonic');
-    if (c.where === 'runway start') {
+    if (c.checkpoint === 'runway-start') {
       assert.deepEqual(s.pos, HOME_RUNWAY_START.pos);
       assert.equal(s.heading, HOME_RUNWAY_START.heading);
       assert.equal(s.onGround, true);
       assert.equal(s.speed, 0);
-    } else {
+    } else if (c.checkpoint === 'approach-start') {
       const at = approachStart(WORLD);
       assert.deepEqual(s.pos, at.pos);
       assert.equal(s.heading, at.heading);
       assert.equal(s.onGround, false);
       assert.ok(s.speed <= TUNING.softSpeedMax && s.speed > TUNING.vMinAir, `slow but flying: ${s.speed} m/s`);
+    } else {
+      // A cruise step has no checkpoint, so the co-pilot stays on it: the plane stays where it
+      // was too, facing the same way, lifted back up into the air.
+      assert.equal(s.pos.x, wreck.pos.x);
+      assert.equal(s.pos.z, wreck.pos.z);
+      assert.equal(s.pos.y, WORLD.heightAt(wreck.pos.x, wreck.pos.z) + TUNING.recoverHeight);
+      assert.equal(s.heading, wreck.heading, 'same heading');
+      assert.equal(s.onGround, false);
+      assert.ok(s.speed <= TUNING.softSpeedMax && s.speed > TUNING.vMinAir, `slow but flying: ${s.speed} m/s`);
     }
   });
 }
+
+/**
+ * Flies the sim and the co-pilot together until the first bump, then resets the way the main
+ * loop does: step, co-pilot, then `resetAfterBump` at the checkpoint the co-pilot rewound to.
+ * @param {PlaneState} s
+ * @param {import('../types/contracts.js').CopilotState} cs
+ * @param {(s: PlaneState) => import('../types/contracts.js').ControlInput} pilot
+ */
+function flyUntilBump(s, cs, pilot, max = 120 / DT) {
+  for (let i = 0; i < max; i++) {
+    const input = pilot(s);
+    const out = AIRPLANE.step(s, input, CTX);
+    cs = copilotStep(cs, SCRIPT, out.state, input, out.events, null).copilot;
+    const hit = out.events.find((e) => e.type === 'bump');
+    if (hit?.type === 'bump') {
+      return { reason: hit.reason, wreck: out.state, cs, s: AIRPLANE.resetAfterBump(out.state, bumpCheckpoint(cs, SCRIPT), WORLD) };
+    }
+    s = out.state;
+  }
+  assert.fail('no bump');
+}
+
+const SCRIPT = AIRPLANE.guidance;
+/** @param {import('../types/contracts.js').CopilotState} cs */
+const stepId = (cs) => SCRIPT.mission[cs.stepIndex]?.id ?? 'end';
+/** @param {string} id */
+const copilotAt = (id) => ({ ...createCopilot('mission', 0), stepIndex: SCRIPT.mission.findIndex((st) => st.id === id) });
+
+/**
+ * Holds the nose at `deg` (negative = down) with a fixed throttle and gear.
+ * @param {number} deg
+ * @param {number} throttle
+ * @param {boolean} gear
+ * @returns {(s: PlaneState) => import('../types/contracts.js').ControlInput}
+ */
+const holdPitch = (deg, throttle, gear) => (s) => ({ ...NEUTRAL_INPUT, throttle, gear, pitch: Math.min(1, Math.max(-1, (deg * DEG - s.pitch) * 20)) });
+
+/**
+ * Takes off at full throttle, climbs to `agl` metres, then flies back down into the ground
+ * holding the nose at `deg` with the gear as given (raised only once airborne).
+ * @param {number} agl
+ * @param {number} deg
+ * @param {number} throttle
+ * @param {boolean} gear
+ * @returns {(s: PlaneState) => import('../types/contracts.js').ControlInput}
+ */
+function takeoffThenDown(agl, deg, throttle, gear) {
+  let down = false;
+  return (s) => {
+    if (!s.onGround && s.pos.y - WORLD.heightAt(s.pos.x, s.pos.z) >= agl) down = true;
+    return down ? holdPitch(deg, throttle, gear)(s) : { ...NEUTRAL_INPUT, throttle: 1, pitch: 1, gear: true };
+  };
+}
+
+const PHASE_CASES = [
+  { name: 'takeoff gear-up bump (gear raised after liftoff, nose pushed down)', start: () => AIRPLANE.spawn(HOME_RUNWAY_START), from: 'gearUp', pilot: takeoffThenDown(10, -1.5, 0.5, false), reason: 'gear-up', back: 'throttleUp', where: 'runway start' },
+  { name: 'takeoff hard-landing bump (nose pushed down at full speed after liftoff)', start: () => AIRPLANE.spawn(HOME_RUNWAY_START), from: 'gearUp', pilot: takeoffThenDown(30, -15, 1, true), reason: 'hard-landing', back: 'throttleUp', where: 'runway start' },
+  { name: 'landing gear-up bump (gear left up on final)', start: () => ({ ...AIRPLANE.spawn(approachStart(WORLD)), tick: 50 }), from: 'descend', pilot: holdPitch(-APPROACH.slopeDeg, 0.4, false), reason: 'gear-up', back: 'slowDown', where: 'approach start' },
+  { name: 'landing hard-landing bump (diving at the runway)', start: () => ({ ...AIRPLANE.spawn(approachStart(WORLD)), tick: 50 }), from: 'descend', pilot: holdPitch(-15, 1, true), reason: 'hard-landing', back: 'slowDown', where: 'approach start' },
+];
+for (const c of PHASE_CASES) {
+  test(`bump reset by checkpoint: ${c.name} → co-pilot back on ${c.back}, plane at the ${c.where}`, () => {
+    const run = flyUntilBump(c.start(), copilotAt(c.from), c.pilot);
+    assert.equal(run.reason, c.reason, 'the bump this case is about');
+    assert.equal(stepId(run.cs), c.back, 'the co-pilot rewound to its checkpoint');
+    if (c.where === 'runway start') {
+      assert.equal(run.wreck.onGround, true);
+      assert.ok(run.wreck.pos.z > HOME_RUNWAY_START.pos.z + 100, 'the bump happened away from the runway start');
+      assert.deepEqual(run.s.pos, HOME_RUNWAY_START.pos);
+      assert.equal(run.s.onGround, true);
+      assert.equal(run.s.speed, 0);
+    } else {
+      assert.deepEqual(run.s.pos, approachStart(WORLD).pos);
+      assert.equal(run.s.onGround, false);
+    }
+  });
+}
+
+test('bump reset by checkpoint: a cruise terrain bump leaves the co-pilot on its step and lifts the plane in place', () => {
+  const cruise = { ...AIRPLANE.spawn({ pos: { x: 3000, y: 40, z: 4000 }, heading: 1.2, airborne: true, speed: 45 }), tick: 50 };
+  const run = flyUntilBump(cruise, copilotAt('flyToTarget'), holdPitch(-2, 0.5, true));
+  assert.equal(run.reason, 'terrain', 'a gentle contact away from the runway');
+  assert.equal(stepId(run.cs), 'flyToTarget', 'a step with no checkpoint stays');
+  assert.equal(run.s.onGround, false);
+  assert.equal(run.s.pos.x, run.wreck.pos.x);
+  assert.equal(run.s.pos.z, run.wreck.pos.z);
+  assert.equal(run.s.heading, 1.2);
+  assert.ok(run.s.pos.y - WORLD.heightAt(run.s.pos.x, run.s.pos.z) >= 100, 'well clear of the ground');
+});
+
+test('bumpCheckpoint: the checkpoint of the step the co-pilot is on, none once a script has finished', () => {
+  assert.equal(bumpCheckpoint(copilotAt('pullUp'), SCRIPT), 'runway-start');
+  assert.equal(bumpCheckpoint(copilotAt('headHome'), SCRIPT), 'none');
+  assert.equal(bumpCheckpoint(copilotAt('touchdown'), SCRIPT), 'approach-start');
+  assert.equal(bumpCheckpoint({ ...createCopilot('mission', 0), stepIndex: SCRIPT.mission.length }, SCRIPT), 'none');
+  assert.equal(bumpCheckpoint({ ...createCopilot('free', 0), stepIndex: SCRIPT.free.length }, SCRIPT), 'none');
+});
 
 test('approach start sits on the glide path, on the extended centreline, facing the runway', () => {
   const at = approachStart(WORLD);

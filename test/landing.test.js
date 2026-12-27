@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { AIRPLANE } from '../js/vehicles/airplane/index.js';
 import { LANDING_TUNING } from '../js/vehicles/airplane/guidance.js';
 import { TUNING } from '../js/vehicles/airplane/dynamics.js';
-import { copilotStep, createCopilot } from '../js/core/copilot.js';
+import { bumpCheckpoint, copilotStep, createCopilot } from '../js/core/copilot.js';
 import { DT } from '../js/core/clock.js';
 import { NEUTRAL_INPUT } from '../js/core/input-map.js';
 import { APPROACH, approachFrame, approachStart, glidePathAltitude, glidePathMarkers, inApproachCorridor } from '../js/world/approach.js';
@@ -142,7 +142,7 @@ function fly(s, cs, pilot, maxSteps) {
     cs = copilotStep(cs, SCRIPT, out.state, input, out.events, null).copilot;
     s = out.state;
     const bump = out.events.find((e) => e.type === 'bump');
-    if (bump?.type === 'bump') s = AIRPLANE.resetAfterBump(s, bump.reason, WORLD);
+    if (bump?.type === 'bump') s = AIRPLANE.resetAfterBump(s, bumpCheckpoint(cs, SCRIPT), WORLD);
     if (!s.onGround) minAirSpeed = Math.min(minAirSpeed, s.speed);
     if (visited[visited.length - 1] !== stepId(cs)) visited.push(stepId(cs));
   }
