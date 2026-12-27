@@ -1,0 +1,30 @@
+{
+  // Pure core: no DOM lib and no ambient types, so any use of document, window,
+  // localStorage or three in these files fails to compile. See the design doc,
+  // "Decision: no-build JavaScript checked by tsc".
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "types": [],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": false
+  },
+  "include": [
+    "types/contracts.d.ts",
+    "js/core/**/*.js",
+    "js/vehicles/**/*.js",
+    "js/world/**/*.js",
+    "js/i18n/strings.js",
+    "js/i18n/zhuyin.js"
+  ]
+}
