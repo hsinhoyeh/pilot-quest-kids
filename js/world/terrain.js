@@ -1,6 +1,6 @@
 // terrain.js — the world's ground, shared by the flight core and the view so the
 // physics ground and the drawn ground cannot disagree. Pure.
-// STUB (slice 1): flat ground and no runway. Slice 3 adds the runway, slice 9 the hills.
+// Axes: x east, y up, z north (metres). Flat ground for now; slice 9 adds the hills.
 
 /** @typedef {import('../../types/contracts.js').WorldQuery} WorldQuery */
 /** @typedef {import('../../types/contracts.js').SpawnPoint} SpawnPoint */
@@ -8,7 +8,7 @@
 /** Half the side of the 24 km square world, in metres. */
 export const HALF_SIZE = 12000;
 
-/** The home runway, centred on the origin, running along +z. */
+/** The home runway, centred on the origin, running north along +z. */
 export const RUNWAY = /** @type {const} */ ({ length: 1200, width: 45 });
 
 /**
@@ -33,14 +33,17 @@ export function heightAt(x, z) {
 }
 
 /**
- * Position on the runway (metres along and across its centreline), or null off it.
+ * Position on the runway, or null off it: `along` is metres from the start threshold
+ * (the south end, z = -length/2) and `across` metres east of the centreline.
+ * Edges and thresholds count as on the runway.
  * @param {number} x
  * @param {number} z
  * @returns {{ readonly along: number; readonly across: number } | null}
  */
 export function runwayAt(x, z) {
-  void x; void z;
-  return null;
+  const along = z + RUNWAY.length / 2;
+  if (along < 0 || along > RUNWAY.length || Math.abs(x) > RUNWAY.width / 2) return null;
+  return { along, across: x };
 }
 
 /** @type {WorldQuery} */
