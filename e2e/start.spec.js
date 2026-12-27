@@ -49,3 +49,15 @@ test('the passport opens from the start screen and comes back', async ({ page })
   await page.locator('.back-button').click();
   await expect(page.locator('#start')).toBeVisible();
 });
+
+test('?mode=free skips the start screen and goes straight to the flight', async ({ page }) => {
+  await page.goto('/?mode=free');
+  await expect(page.locator('#start')).toBeHidden();
+  await expect(page.locator('#flight')).toBeVisible();
+});
+
+test('?mode=mission skips the start screen and shows the target card', async ({ page }) => {
+  await page.goto('/?mode=mission');
+  await expect(page.locator('#start')).toBeHidden();
+  await expect(page.locator('#target-card')).toBeVisible();
+});
