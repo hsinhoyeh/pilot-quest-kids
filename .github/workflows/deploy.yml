@@ -12,6 +12,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The whole test workflow: its check job (tsc x2, node --test) AND its e2e job (Playwright,
+  # every spec in e2e/). A reusable-workflow call succeeds only when all of its jobs do, so
+  # `needs: check` below gates the deploy on both.
   check:
     uses: ./.github/workflows/test.yml
 
