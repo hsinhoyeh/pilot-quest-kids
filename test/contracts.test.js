@@ -34,21 +34,31 @@ test('registry: airplane is available, ship and rocket are listed and not spawna
   for (const id of /** @type {const} */ (['ship', 'rocket'])) {
     assert.equal(byId.get(id)?.available, false, `${id} is not available`);
     assert.equal(spawnVehicle(id, HOME_RUNWAY_START), null, `${id} cannot spawn`);
+    assert.equal(spawnVehicle(id, WORLD.harborSpawn), null, `${id} cannot spawn at the harbor either`);
   }
   assert.ok(spawnVehicle('airplane', HOME_RUNWAY_START), 'airplane spawns');
+  // #67: the ship's contract slice registers a stub module, still unavailable.
+  assert.ok(byId.get('ship')?.module, 'ship carries a (stub) module');
 });
 
-test('every available vehicle satisfies the VehicleModule contract', () => {
-  const available = REGISTRY.filter((e) => e.available);
-  assert.ok(available.length > 0, 'at least one vehicle is available');
-  for (const entry of available) {
+/** Where each vehicle starts in the conformance run: its own home in the world. */
+const HOME = /** @type {const} */ ({ airplane: HOME_RUNWAY_START, ship: WORLD.harborSpawn, rocket: HOME_RUNWAY_START });
+
+test('every registry vehicle with a module satisfies the VehicleModule contract', () => {
+  for (const entry of REGISTRY.filter((e) => e.available)) {
+    assert.ok(entry.module, `${entry.id}: available entry carries a module`);
+  }
+  const covered = REGISTRY.filter((e) => e.module);
+  assert.ok(covered.some((e) => e.available), 'at least one vehicle is available');
+  assert.ok(covered.some((e) => e.id === 'ship'), 'the ship stub is covered (#67)');
+  for (const entry of covered) {
     const mod = entry.module;
-    assert.ok(mod, `${entry.id}: available entry carries a module`);
+    assert.ok(mod, `${entry.id}: entry carries a module`);
     assert.equal(mod.id, entry.id, `${entry.id}: module id matches its registry id`);
     assert.ok(mod.controls.length > 0, `${entry.id}: declares its controls`);
     assert.ok(mod.modelId.length > 0, `${entry.id}: names a model for the view`);
 
-    let s = mod.spawn(HOME_RUNWAY_START);
+    let s = mod.spawn(HOME[entry.id]);
     for (let i = 0; i < 600; i++) {
       const out = mod.step(s, NEUTRAL_INPUT, { world: WORLD, dt: DT });
       assert.ok(Array.isArray(out.events), `${entry.id}: step returns an events array`);

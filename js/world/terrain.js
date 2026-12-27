@@ -5,6 +5,10 @@
 // heightAt is an analytic sum of sines (design doc, component 5): rolling hills inland,
 // flat meadows where the sum dips below zero, the home field and every landmark pad
 // flattened to y = 0, and ocean at the edges of the 24 km square.
+//
+// Water (#67, ship slice 1): the sea is wherever the ground lies below WATER_LEVEL, the
+// shore is that contour, and the harbor is a quay on the straight meadow coast in the west.
+// None of it changes heightAt, so the airplane's world is the same ground as before.
 
 import { LANDMARKS } from './landmarks.js';
 
@@ -111,5 +115,167 @@ export function runwayAt(x, z) {
   return { along, across: x };
 }
 
+// ---- water, shore and harbor (#67) -------------------------------------------
+
+/**
+ * The water surface, in metres. Ground below it is sea. It is the height below which the
+ * terrain mesh already colours a cell as sea (js/view/terrain-mesh.js), so the shore the
+ * ship meets is the coast the plane sees: land at y = 0 (meadows, runway, pads) stays dry.
+ */
+export const WATER_LEVEL = -1;
+
+/**
+ * True where the ground is below the water surface: open sea a ship can sail on.
+ * @param {number} x
+ * @param {number} z
+ * @returns {boolean}
+ */
+export function isWater(x, z) {
+  return heightAt(x, z) < WATER_LEVEL;
+}
+
+/** Grid step, in metres, of the shoreline sampling behind distanceToShore. */
+const SHORE_GRID = 50;
+/**
+ * distanceToShore is within this many metres of the true distance to the waterline. The
+ * sampled shore is straight within each grid cell, so it is within a couple of metres along a
+ * gently curving coast and furthest off where the square sea meets flat land in a sharp corner
+ * (the (+x, -z) corner): there the cell cuts the corner off, up to SHORE_GRID / sqrt(2) ≈ 35.4 m
+ * (34.2 m measured). 40 m covers that with room for the bisection.
+ */
+export const SHORE_TOLERANCE = 40;
+
+/**
+ * The point on the segment from (x0, z0) (water state `w0`) to (x1, z1) where the water
+ * state flips, by bisection to well under a metre.
+ * @param {number} x0
+ * @param {number} z0
+ * @param {number} x1
+ * @param {number} z1
+ * @param {boolean} w0
+ * @returns {readonly [number, number]}
+ */
+function crossing(x0, z0, x1, z1, w0) {
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0; i < 7; i++) {
+    const m = (lo + hi) / 2;
+    if (isWater(x0 + (x1 - x0) * m, z0 + (z1 - z0) * m) === w0) lo = m; else hi = m;
+  }
+  const m = (lo + hi) / 2;
+  return [x0 + (x1 - x0) * m, z0 + (z1 - z0) * m];
+}
+
+/**
+ * The shoreline as straight segments, flat [ax, az, bx, bz, ...]: marching squares over a
+ * SHORE_GRID grid, each cell's segment joining the points where its edges cross the
+ * waterline. Only the coastal band where the answer can go either way is evaluated.
+ * @returns {Float64Array}
+ */
+function sampleShore() {
+  const n = Math.ceil(COAST_END / SHORE_GRID) + 1;
+  const g = SHORE_GRID;
+  // Hills are never below 0, so ground is under water only where the sea blend alone pulls
+  // it below the water level: past `dry`. Past COAST_END it is all sea floor.
+  let lo = COAST_START;
+  let hi = COAST_END;
+  for (let i = 0; i < 40; i++) {
+    const m = (lo + hi) / 2;
+    if (SEA_FLOOR * smoothstep(COAST_START, COAST_END, m) < WATER_LEVEL) hi = m; else lo = m;
+  }
+  const dry = lo - g;
+  /** @type {(j: number) => boolean[]} */
+  const waterRow = (j) => {
+    /** @type {boolean[]} */
+    const row = [];
+    for (let i = -n; i <= n; i++) {
+      const x = i * g;
+      const z = j * g;
+      const r = Math.max(Math.abs(x), Math.abs(z));
+      row.push(r >= COAST_END || (r > dry && isWater(x, z)));
+    }
+    return row;
+  };
+  /** @typedef {readonly [number, number] | null} Cross */
+  /** @type {(row: boolean[], j: number) => Cross[]} edges along a row, i to i + 1 */
+  const rowCrossings = (row, j) => row.slice(0, -1).map((w, k) => (
+    w === row[k + 1] ? null : crossing((k - n) * g, j * g, (k - n + 1) * g, j * g, w)));
+
+  /** @type {number[]} */
+  const out = [];
+  let lower = waterRow(-n);
+  let lowerX = rowCrossings(lower, -n);
+  for (let j = -n; j < n; j++) {
+    const upper = waterRow(j + 1);
+    const upperX = rowCrossings(upper, j + 1);
+    /** @type {Cross[]} edges between the rows, column by column */
+    const colX = lower.map((w, k) => (
+      w === upper[k] ? null : crossing((k - n) * g, j * g, (k - n) * g, (j + 1) * g, w)));
+    for (let k = 0; k < 2 * n; k++) {
+      const pts = [lowerX[k], colX[k + 1], upperX[k], colX[k]].filter((p) => p != null);
+      for (let q = 0; q + 1 < pts.length; q += 2) {
+        const a = /** @type {readonly [number, number]} */ (pts[q]);
+        const b = /** @type {readonly [number, number]} */ (pts[q + 1]);
+        out.push(a[0], a[1], b[0], b[1]);
+      }
+    }
+    lower = upper;
+    lowerX = upperX;
+  }
+  return Float64Array.from(out);
+}
+
+/** @type {Float64Array | null} */
+let shore = null;
+
+/**
+ * Metres from (x, z) to the nearest shore (the waterline), from the water or from land,
+ * within SHORE_TOLERANCE. The shoreline is sampled once, on first use, so the airplane,
+ * which never asks, never pays for it.
+ * @param {number} x
+ * @param {number} z
+ * @returns {number}
+ */
+export function distanceToShore(x, z) {
+  shore ??= sampleShore();
+  let best = Infinity;
+  for (let k = 0; k < shore.length; k += 4) {
+    const ax = /** @type {number} */ (shore[k]);
+    const az = /** @type {number} */ (shore[k + 1]);
+    const ux = /** @type {number} */ (shore[k + 2]) - ax;
+    const uz = /** @type {number} */ (shore[k + 3]) - az;
+    const len2 = ux * ux + uz * uz;
+    const t = len2 > 0 ? Math.min(1, Math.max(0, ((x - ax) * ux + (z - az) * uz) / len2)) : 0;
+    const dx = ax + ux * t - x;
+    const dz = az + uz * t - z;
+    best = Math.min(best, dx * dx + dz * dz);
+  }
+  return Math.sqrt(best);
+}
+
+/**
+ * The harbor: a quay on the west coast, where a flat meadow meets the sea in a straight
+ * north-south shoreline (x = -10048.5 m for z from -6500 to -4000), far from the home runway
+ * and every landmark pad. `heading` points out to sea (west).
+ */
+export const HARBOR = /** @type {const} */ ({
+  quay: { x: -10048.5, y: 0, z: -5500 },
+  heading: -Math.PI / 2,
+});
+
+/**
+ * Where a ship starts: afloat on the water surface 150 m off the quay, stopped, bow out to sea.
+ * @type {SpawnPoint}
+ */
+export const HARBOR_SPAWN = {
+  pos: { x: HARBOR.quay.x - 150, y: WATER_LEVEL, z: HARBOR.quay.z },
+  heading: HARBOR.heading,
+  airborne: false,
+  speed: 0,
+};
+
 /** @type {WorldQuery} */
-export const WORLD = { heightAt, runwayAt, halfSize: HALF_SIZE, maxHeight: MAX_HILL };
+export const WORLD = {
+  heightAt, runwayAt, halfSize: HALF_SIZE, maxHeight: MAX_HILL,
+  isWater, distanceToShore, harborSpawn: HARBOR_SPAWN,
+};

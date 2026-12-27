@@ -101,7 +101,7 @@ There are nine components. They are listed in dependency order.
      | Off the runway or terrain | `bump{off-runway \| terrain}` |
 
    - `resetAfterBump(state, checkpoint, world)` returns a calm checkpoint state. It is keyed by the checkpoint of the step the co-pilot rewound to (`bumpCheckpoint` in `copilot.js`), not by the bump reason, so the plane and the co-pilot always agree (#34). A takeoff bump (`runway-start`) returns to the runway start, whatever its reason: a gear-up or hard contact right after liftoff included. A landing bump (`approach-start`) returns to the start of the approach. A bump on a step with no checkpoint (`none`: the cruise steps, or a finished script) leaves the co-pilot on its step, so the plane stays where it was, facing the same way, airborne again at `max(heightAt + recoverHeight, world.maxHeight + recoverMargin)`: 300 m above the ground there, but never below the highest ground in the world plus 50 m, so a level plane reset at the foot of a ridge cannot fly into the slope and bump twice (#40). `WorldQuery.maxHeight` carries that cap. The plane is level, gear down and slow.
-   - **Vehicle registry:** `[{ id: 'airplane', available: true }, { id: 'ship', available: false }, { id: 'rocket', available: false }]`. Only available modules can spawn. The start screen reads `available` to show "coming soon" (S1).
+   - **Vehicle registry:** `[{ id: 'airplane', available: true }, { id: 'ship', available: false }, { id: 'rocket', available: false }]`. Only available modules can spawn. The start screen reads `available` to show "coming soon" (S1). An unavailable entry may already carry a module: the ship carries a stub (`js/vehicles/ship/index.js`, #67) that returns neutral values, so the conformance test checks it before it can spawn.
 3. **Co-pilot** (`js/core/copilot.js`). A generic, data-driven state machine with no airplane knowledge.
    - Each vehicle supplies a `GuidanceScript`: an ordered list of steps. Each step has `id`, `phase`, `promptKey`, `hintKey`, `icon`, a `done(state, mission)` predicate, an optional `wrong(state, input)` detector, an optional `back(state, input)` hook, `hintAfterS`, and a `checkpoint`.
    - `copilotStep(cs, vehicleState, input, events, mission) → { copilot, lines }`.
@@ -127,6 +127,7 @@ There are nine components. They are listed in dependency order.
      - `heightAt(x, z)` is an analytic sum of sines, flattened on the runway and the landmark pads, with ocean at the edges.
      - `runwayAt(x, z)` reports whether a point is on the runway.
      - The world is a 24 km square. The home runway sits in the center: 1,200 m × 45 m.
+     - Water (#67): `isWater(x, z)` is `heightAt < WATER_LEVEL` (−1 m, the height below which the terrain mesh already colours sea), so dry land at 0 m stays dry and the airplane's ground is unchanged. `distanceToShore(x, z)` is the distance to that waterline, from water or land, within `SHORE_TOLERANCE` (40 m; a couple of metres along curving coast, up to about 35 m where the square sea's (+x, −z) corner meets flat land and a 50 m cell cuts the corner off): marching squares over a 50 m grid of the coastal band, sampled once on first use so the airplane never pays for it. The harbor (`HARBOR`) is a quay on the straight meadow coast in the west (x ≈ −10,048 m, z = −5,500 m); `HARBOR_SPAWN` (also `WORLD.harborSpawn`) is 150 m off it, on the water surface, stopped, bow west to the open sea.
    - **Landmarks** (`landmarks.js`) are data: `id`, `nameKey`, `factKey`, `pos`, `radius`, `flybyAltMax`, and `icon` (a hand-made SVG under `assets/landmarks/`). There are 8 entries by default; see the open decisions.
    - **Sun** (`sun.js`):
      - `sunAt(hours)` returns the sun direction, the sky top and horizon colors, the light color and intensity, and the ambient light.
@@ -308,6 +309,9 @@ export interface WorldQuery {
   runwayAt(x: number, z: number): { readonly along: number; readonly across: number } | null;
   readonly halfSize: number;
   readonly maxHeight: number; // highest ground anywhere; a cruise reset clears it (#40)
+  isWater(x: number, z: number): boolean;          // ground below the water level (#67)
+  distanceToShore(x: number, z: number): number;   // metres to the waterline, from water or land (#67)
+  readonly harborSpawn: SpawnPoint;                // where a ship starts: afloat off the quay (#67)
 }
 export interface StepContext { readonly world: WorldQuery; readonly dt: number }
 export interface SpawnPoint { readonly pos: Vec3; readonly heading: number; readonly airborne: boolean; readonly speed?: number }
@@ -401,7 +405,7 @@ Runner: **`node --test`**, the sibling convention, with zero dependencies, ESM, 
 
 **1. Contracts** (`test/contracts.test.js`)
 - `registry: airplane is available, ship and rocket are listed and not spawnable`
-- `every available vehicle satisfies the VehicleModule contract`: runs over the registry. Spawn then 600 steps of neutral input gives finite state. `gauges` returns speed and altitude. The guidance script has a non-empty `mission` list and every `promptKey` exists in the strings.
+- `every registry vehicle with a module satisfies the VehicleModule contract`: runs over every registry entry that carries a module, available or not (the ship stub, #67), each spawned at its own home (the runway start, the harbor spawn). Spawn then 600 steps of neutral input gives finite state. `gauges` returns speed and altitude. The guidance script has a non-empty `mission` list and every `promptKey` exists in the strings.
 - `core purity: no file under js/core, js/vehicles, js/world imports three, DOM or a path outside the core`: an import-scan test, in addition to the `tsconfig.core` lib gate.
 - `no type escape hatches: no @ts-nocheck, @ts-ignore or exported any in js/`
 
@@ -449,6 +453,8 @@ Runner: **`node --test`**, the sibling convention, with zero dependencies, ESM, 
 - `sky colors are continuous across the day wrap (no channel jumps more than 8/255 per second)`
 - `sky never darker than the dusk floor`
 - `sun presets jump to 07:00, 12:00 and 18:00`
+- Water, shore and harbor (`test/water.test.js`, #67): `isWater` table and `isWater is exactly "ground below the water level"`; `distanceToShore` table across the straight harbor coast, and `distanceToShore agrees with isWater` (no crossing inside it, a crossing just past it); the harbor spawn is afloat, stopped, near the quay, with 1.5 km of open water ahead, far from the runway and every pad
+- Ship stub (`test/ship.test.js`, #67): registered and unavailable; spawn, step, reset, gauges and script are neutral
 
 **6. Input** (`test/input-map.test.js`)
 - `keyboard map table: keys → ControlInput`
