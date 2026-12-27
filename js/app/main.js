@@ -8,6 +8,7 @@ import { attachKeyboard } from '../input/keyboard.js';
 import { createView } from '../view/scene.js';
 import { spawnVehicle } from '../vehicles/registry.js';
 import { HOME_RUNWAY_START, WORLD } from '../world/terrain.js';
+import { inApproachCorridor } from '../world/approach.js';
 import { SUN_PRESETS, sunAt } from '../world/sun.js';
 
 /**
@@ -47,7 +48,7 @@ export function main(doc) {
       prev = state;
       state = module.step(state, input, ctx).state; // events feed the co-pilot from slice 5
     }
-    view.render({ vehicle: state, prev, sky, arrow: null, glidePath: false }, acc / DT);
+    view.render({ vehicle: state, prev, sky, arrow: null, glidePath: inApproachCorridor(state) }, acc / DT);
     raf = win.requestAnimationFrame(frame);
   };
 

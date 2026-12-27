@@ -1,10 +1,14 @@
 // dynamics.js — arcade flight model for the airplane. Pure and deterministic.
 // Slice 3: throttle, ground roll, liftoff and pitch-driven climb. Slice 7 adds bank
-// and the assists (level, no stall, ceiling, world edge); slice 11 classifies ground
-// contact (touchdown and bumps). resetAfterBump is still a stub until then.
+// and the assists (level, no stall, ceiling, world edge). Slice 11: classifyContact
+// turns a landing contact into touchdown{soft} or a bump, and resetAfterBump returns
+// the calm checkpoint state. Rolling off the runway on the ground is slice 8's to wire.
 //
 // Axes: x east, y up, z north (metres). Heading is radians clockwise from north,
 // so heading 0 rolls along +z and heading π/2 along +x. Pitch is radians, + = nose up.
+
+import { approachStart } from '../../world/approach.js';
+import { HOME_RUNWAY_START } from '../../world/terrain.js';
 
 /** @typedef {import('../../../types/contracts.js').BumpReason} BumpReason */
 /** @typedef {import('../../../types/contracts.js').ControlInput} ControlInput */
@@ -101,7 +105,11 @@ export function stepPlane(s, input, ctx) {
   let vs = onGround ? 0 : speed * Math.sin(pitch);
   let y = onGround ? floor : s.pos.y + vs * dt;
   if (!onGround && y <= floor) {
-    // Back on the ground. Slice 11 classifies this contact (touchdown or bump).
+    // Back on the ground: a touchdown or a bump, judged on the sink rate before the contact.
+    const contact = classifyContact({
+      airborne: true, sink: Math.max(0, -vs), gear: input.gear, onRunway: world.runwayAt(x, z) !== null, speed,
+    });
+    if (contact) events.push(contact);
     y = floor;
     vs = 0;
     pitch = 0;
@@ -126,13 +134,41 @@ export function stepPlane(s, input, ctx) {
 }
 
 /**
- * A calm checkpoint state after a bump.
+ * Ground contact, classified (design doc, component 2). The first matching row wins:
+ *
+ * | Contact                                                        | Result               |
+ * |----------------------------------------------------------------|----------------------|
+ * | landing on the runway, gear down, sink ≤ 3 m/s, speed ≤ 55 m/s | `touchdown{soft}`    |
+ * | landing with the sink rate (or the speed) too high             | `bump{hard-landing}` |
+ * | landing with the gear up                                       | `bump{gear-up}`      |
+ * | landing off the runway                                         | `bump{terrain}`      |
+ * | rolling off the runway on the ground                           | `bump{off-runway}`   |
+ * | rolling on the runway                                          | no event             |
+ *
+ * @param {{ readonly airborne: boolean; readonly sink: number; readonly gear: boolean; readonly onRunway: boolean; readonly speed: number }} c
+ *   `airborne`: the wheels were off the ground before this contact; `sink` m/s downward.
+ * @returns {SimEvent | null}
+ */
+export function classifyContact(c) {
+  if (!c.airborne) return c.onRunway ? null : { type: 'bump', reason: 'off-runway' };
+  if (c.sink > TUNING.softSinkMax || c.speed > TUNING.softSpeedMax) return { type: 'bump', reason: 'hard-landing' };
+  if (!c.gear) return { type: 'bump', reason: 'gear-up' };
+  if (!c.onRunway) return { type: 'bump', reason: 'terrain' };
+  return { type: 'touchdown', soft: true };
+}
+
+/**
+ * A calm checkpoint state after a bump: level, gear down and slow. Rolling off the runway
+ * is a takeoff bump and returns to the runway start; every landing bump (hard, gear up,
+ * terrain) returns to the start of the approach. Ticks keep counting.
  * @param {PlaneState} s
  * @param {BumpReason} reason
  * @param {WorldQuery} world
  * @returns {PlaneState}
  */
 export function resetAfterBump(s, reason, world) {
-  void reason; void world;
-  return s;
+  const at = reason === 'off-runway'
+    ? { ...HOME_RUNWAY_START, pos: { ...HOME_RUNWAY_START.pos, y: world.heightAt(HOME_RUNWAY_START.pos.x, HOME_RUNWAY_START.pos.z) } }
+    : approachStart(world);
+  return { ...spawnPlane(at), tick: s.tick };
 }
