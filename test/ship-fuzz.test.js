@@ -5,11 +5,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { SHIP } from '../js/vehicles/ship/index.js';
-import { TUNING, hullPoints } from '../js/vehicles/ship/dynamics.js';
+import { TUNING } from '../js/vehicles/ship/dynamics.js';
 import { HARBOR_SPAWN, WATER_LEVEL, WORLD } from '../js/world/terrain.js';
 import { DT } from '../js/core/clock.js';
 import { NEUTRAL_INPUT } from '../js/core/input-map.js';
 import { rng } from './support/rng.js';
+import { hullAfloat } from './support/ship-hull.js';
 
 /** @typedef {import('../types/contracts.js').Checkpoint} Checkpoint */
 /** @typedef {import('../types/contracts.js').ControlInput} ControlInput */
@@ -57,10 +58,11 @@ function randomHelm(rand) {
 }
 
 /**
+ * Every point of the 80 × 20 m hull on water; the hull is the test's own (support/ship-hull.js).
  * @param {ShipState} s
  * @returns {boolean}
  */
-const afloat = (s) => hullPoints(s.pos.x, s.pos.z, s.heading).every(([x, z]) => WORLD.isWater(x, z));
+const afloat = (s) => hullAfloat(WORLD, s);
 
 /**
  * @param {number} x
@@ -168,5 +170,38 @@ test('the world edge turns the ship back: full ahead into the open sea for 10 mi
       s = ship.step(s, { ...NEUTRAL_INPUT, throttle: 1 }, { world: allWater, dt: DT }).state;
       assert.ok(Math.max(Math.abs(s.pos.x), Math.abs(s.pos.z)) <= WORLD.halfSize - 50, `heading ${heading.toFixed(2)}, step ${i}`);
     }
+  }
+});
+
+/** @type {import('../types/contracts.js').WorldQuery} */
+const OPEN_SEA = { ...WORLD, isWater: () => true };
+
+test('the hard clamp: 150 m from the edge heading straight out at full speed, the ship never gets within 100 m of the edge', () => {
+  // Too close for the assist to turn it in time (its turning radius at full speed is about
+  // 150 m), so the clamp 100 m inside the edge is what holds it.
+  for (const heading of [Math.PI / 2, -Math.PI / 2, 0, Math.PI]) {
+    const d = WORLD.halfSize - 150;
+    let s = ship.spawn({ pos: { x: d * Math.sin(heading), y: WATER_LEVEL, z: d * Math.cos(heading) }, heading, airborne: false, speed: 16 });
+    s = { ...s, throttle: 1 };
+    let far = 0;
+    for (let i = 0; i < 120 / DT; i++) {
+      s = ship.step(s, { ...NEUTRAL_INPUT, throttle: 1 }, { world: OPEN_SEA, dt: DT }).state;
+      far = Math.max(far, Math.abs(s.pos.x), Math.abs(s.pos.z));
+    }
+    assert.ok(far <= WORLD.halfSize - 100, `heading ${heading.toFixed(2)}: reached ${far.toFixed(1)} m, the clamp is ${WORLD.halfSize - 100} m`);
+    assert.ok(far > WORLD.halfSize - 101, `heading ${heading.toFixed(2)}: the run does reach the clamp (${far.toFixed(1)} m)`);
+  }
+});
+
+test('the edge assist: from 3 km inside, full ahead straight out, the ship turns back by itself within 800 m of the edge and never touches the clamp', () => {
+  for (const heading of [0, Math.PI / 2, Math.PI, -Math.PI / 2, Math.PI / 4, -3 * Math.PI / 4]) {
+    let s = ship.spawn({ pos: { x: 9000 * Math.sin(heading), y: WATER_LEVEL, z: 9000 * Math.cos(heading) }, heading, airborne: false });
+    let far = 0;
+    for (let i = 0; i < 600 / DT; i++) {
+      s = ship.step(s, { ...NEUTRAL_INPUT, throttle: 1 }, { world: OPEN_SEA, dt: DT }).state;
+      far = Math.max(far, Math.abs(s.pos.x), Math.abs(s.pos.z));
+    }
+    assert.ok(far < WORLD.halfSize - 100 - 1, `heading ${heading.toFixed(2)}: reached ${far.toFixed(1)} m, at the clamp (${WORLD.halfSize - 100} m)`);
+    assert.ok(far > WORLD.halfSize - 800, `heading ${heading.toFixed(2)}: the assist waits until 800 m from the edge (turned at ${far.toFixed(1)} m)`);
   }
 });

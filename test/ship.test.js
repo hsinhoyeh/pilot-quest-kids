@@ -8,11 +8,12 @@ import assert from 'node:assert/strict';
 
 import { REGISTRY, spawnVehicle } from '../js/vehicles/registry.js';
 import { SHIP } from '../js/vehicles/ship/index.js';
-import { TUNING, hullPoints, waveAt } from '../js/vehicles/ship/dynamics.js';
+import { TUNING, waveAt } from '../js/vehicles/ship/dynamics.js';
 import { HARBOR, HARBOR_SPAWN, WATER_LEVEL, WORLD } from '../js/world/terrain.js';
 import { DT } from '../js/core/clock.js';
 import { NEUTRAL_INPUT } from '../js/core/input-map.js';
 import { rng } from './support/rng.js';
+import { HULL, hullAfloat, hullOnLand, hullPointAt } from './support/ship-hull.js';
 
 /** @typedef {import('../types/contracts.js').Checkpoint} Checkpoint */
 /** @typedef {import('../types/contracts.js').ControlInput} ControlInput */
@@ -77,11 +78,13 @@ function run(s, n, input, opt = {}) {
 }
 
 /**
+ * Every point of the 80 × 20 m hull on water. The hull is written out in the test
+ * (test/support/ship-hull.js), not taken from dynamics.js, so a smaller hull in the code fails.
  * @param {WorldQuery} world
  * @param {ShipState} s
- * @returns {boolean} every hull point is on water
+ * @returns {boolean}
  */
-const afloat = (world, s) => hullPoints(s.pos.x, s.pos.z, s.heading).every(([x, z]) => world.isWater(x, z));
+const afloat = hullAfloat;
 
 /**
  * Open water: the centre and a ring of `r` metres around it are all sea.
@@ -189,6 +192,26 @@ for (const c of SPEED_CASES) {
     assert.ok(state.speed >= 0, 'never goes backwards');
   });
 }
+
+// The design doc's numbers, in absolute units (the tables above are relative to TUNING).
+test('top speed: 16 m/s after 60 s at full throttle', () => {
+  const { state } = run(shipAt(0, 0, 0, 0), Math.round(60 / DT), () => helm(1, 0), { world: ALL_WATER });
+  assert.ok(state.speed > 15.9 && state.speed <= 16, `${state.speed.toFixed(3)} m/s`);
+});
+
+test('speed lag: 8 s, so 63 % of the 16 m/s target after 8 s at full throttle from a stop', () => {
+  const { state } = run(shipAt(0, 0, 0, 0), Math.round(8 / DT), () => helm(1, 0), { world: ALL_WATER });
+  const expected = 16 * (1 - Math.exp(-1)); // 10.11 m/s
+  assert.ok(Math.abs(state.speed - expected) < 0.05, `${state.speed.toFixed(3)} m/s, expected ${expected.toFixed(3)}`);
+});
+
+test('turn rate: 6°/s at full rudder and full speed', () => {
+  // Full rudder for 2 s first, so the rudder has reached full; then measure one second.
+  const settled = run(shipAt(0, 0, 0, 16), Math.round(2 / DT), () => helm(1, 1), { world: ALL_WATER }).state;
+  const after = run(settled, Math.round(1 / DT), () => helm(1, 1), { world: ALL_WATER }).state;
+  const rate = wrap(after.heading - settled.heading) / DEG;
+  assert.ok(Math.abs(rate - 6) < 0.01, `${rate.toFixed(3)}°/s`);
+});
 
 test('speed rises and falls monotonically toward the throttle target (no overshoot)', () => {
   let s = shipAt(0, 0, 0, 0);
@@ -328,31 +351,46 @@ test('deterministic: the same seeded helm gives identical state after 36,000 ste
 
 // ---- shore and pier bump --------------------------------------------------------
 
+/**
+ * Each bumping row names the hull points that meet land (`contact`): the hull points of the
+ * pose the bumping step would have reached, worked out by the test from its own hull. Side and
+ * quarter rows keep the bow and the stern on water, so a hull cut down to fewer points or a
+ * narrower beam lets the side onto land and the `hull never on land` check fails.
+ * @type {ReadonlyArray<{ name: string; world: WorldQuery; at: readonly [number, number, number, number]; helm: readonly [number, number]; within: number; bump: boolean; contact?: readonly string[] }>}
+ */
 const BUMP_CASES = [
-  { name: 'quay head-on at full throttle', world: WORLD, at: [QX - 400, QZ, Math.PI / 2, 0], helm: [1, 0], within: 60, bump: true },
-  { name: 'quay head-on, creeping', world: WORLD, at: [QX - 120, QZ, Math.PI / 2, 0], helm: [0.08, 0], within: 120, bump: true },
-  { name: 'turning into the coast while sailing along it', world: WORLD, at: [QX - 150, QZ - 600, 0, 0.8 * TUNING.vMax], helm: [0.8, 1], within: 60, bump: true },
-  { name: 'swinging the bow into the quay with the bow thruster', world: WORLD, at: [QX - 30, QZ, 0, 0], helm: [0, 1], within: 60, bump: true },
-  { name: 'pier side', world: PIER_WORLD, at: [QX - 60, PIER.z - 400, 0, 0], helm: [1, 0], within: 60, bump: true },
-  { name: 'pier head-on', world: PIER_WORLD, at: [QX - 500, PIER.z, Math.PI / 2, 0], helm: [1, 0], within: 60, bump: true },
+  { name: 'quay head-on at full throttle', world: WORLD, at: [QX - 400, QZ, Math.PI / 2, 0], helm: [1, 0], within: 60, bump: true, contact: ['bow'] },
+  { name: 'quay head-on, creeping', world: WORLD, at: [QX - 120, QZ, Math.PI / 2, 0], helm: [0.08, 0], within: 120, bump: true, contact: ['bow'] },
+  { name: 'turning into the coast while sailing along it', world: WORLD, at: [QX - 150, QZ - 600, 0, 0.8 * TUNING.vMax], helm: [0.8, 1], within: 60, bump: true, contact: ['bow'] },
+  { name: 'swinging the bow into the quay with the bow thruster', world: WORLD, at: [QX - 30, QZ, 0, 0], helm: [0, 1], within: 60, bump: true, contact: ['bow'] },
+  // The ship's side against the quay or the pier: only a quarter reaches land.
+  { name: 'sailing along the quay 5 m off and steering in a little: the bow quarter touches', world: WORLD, at: [QX - 15, QZ - 600, 0, 2], helm: [0.125, 0.3], within: 60, bump: true, contact: ['starboard bow quarter'] },
+  { name: 'swinging the stern quarter into the quay with the bow thruster', world: WORLD, at: [QX - 15, QZ - 600, 0, 0], helm: [0, -1], within: 30, bump: true, contact: ['starboard stern quarter'] },
+  { name: 'pier side: lying 5 m off the pier, the bow swings in and the bow quarter touches', world: PIER_WORLD, at: [QX - 88, PIER.z - PIER.half - 15, -Math.PI / 2, 0], helm: [0, 1], within: 30, bump: true, contact: ['starboard bow quarter'] },
+  { name: 'bow into the side of the pier', world: PIER_WORLD, at: [QX - 60, PIER.z - 400, 0, 0], helm: [1, 0], within: 60, bump: true, contact: ['bow'] },
+  { name: 'pier head-on', world: PIER_WORLD, at: [QX - 500, PIER.z, Math.PI / 2, 0], helm: [1, 0], within: 60, bump: true, contact: ['bow'] },
   { name: 'passing clear of the pier head', world: PIER_WORLD, at: [QX - 160, PIER.z - 600, 0, 0], helm: [1, 0], within: 60, bump: false },
   { name: 'open sea, out of the harbor', world: WORLD, at: [HARBOR_SPAWN.pos.x, QZ, HARBOR.heading, 0], helm: [1, 0], within: 45, bump: false },
 ];
 for (const c of BUMP_CASES) {
   test(`shore and pier bump: ${c.name} → ${c.bump ? 'gentle bump' : 'no bump'}`, () => {
-    const [x, z, h, v] = /** @type {[number, number, number, number]} */ (c.at);
+    const [x, z, h, v] = c.at;
     const s0 = shipAt(x, z, h, v);
     assert.ok(afloat(c.world, s0), 'starts afloat');
-    const { state, events, bumps, beforeBump } = run(s0, Math.round(c.within / DT), () => helm(c.helm[0] ?? 0, c.helm[1] ?? 0), {
+    const input = helm(c.helm[0], c.helm[1]);
+    const { state, events, bumps, beforeBump } = run(s0, Math.round(c.within / DT), () => input, {
       world: c.world,
       stopOnBump: true,
-      each: (s) => assert.ok(afloat(c.world, s), `hull never on land (${s.pos.x.toFixed(1)}, ${s.pos.z.toFixed(1)})`),
+      each: (s) => assert.ok(afloat(c.world, s), `hull never on land (${s.pos.x.toFixed(1)}, ${s.pos.z.toFixed(1)}): ${hullOnLand(c.world, s.pos.x, s.pos.z, s.heading).join(', ')}`),
     });
     assert.equal(bumps, c.bump ? 1 : 0);
     if (!c.bump) return;
     assert.deepEqual(events.filter((e) => e.type === 'bump'), [{ type: 'bump', reason: 'shore' }]);
     assert.equal(state.speed, 0, 'stopped at the bump');
     assert.ok(beforeBump, 'the state before the bump');
+    // Where it touched: the pose the bumping step would have reached, if it were all sea.
+    const next = ship.step(beforeBump, input, { world: ALL_WATER, dt: DT }).state;
+    assert.deepEqual(hullOnLand(c.world, next.pos.x, next.pos.z, next.heading), c.contact, 'the hull points that meet land');
     assert.deepEqual(state.pos.x, beforeBump.pos.x, 'held where the hull was still afloat');
     assert.deepEqual(state.pos.z, beforeBump.pos.z);
     assert.ok(afloat(c.world, state), 'the bump state is afloat');
@@ -369,11 +407,28 @@ test('contact uses the exact water test at the hull, not distanceToShore', () =>
   const wall = { ...ALL_WATER, isWater: (_x, z) => z < 300, distanceToShore: () => 5000 };
   const out = run(shipAt(0, 0, 0, TUNING.vMax), 60 / DT, () => helm(1, 0), { world: wall, stopOnBump: true });
   assert.equal(out.bumps, 1);
-  const bow = Math.max(...hullPoints(out.state.pos.x, out.state.pos.z, out.state.heading).map((p) => p[1]));
+  const bow = hullPointAt(out.state.pos.x, out.state.pos.z, out.state.heading, HULL.bow)[1];
   assert.ok(bow < 300 && bow > 300 - TUNING.vMax * DT - 1e-9, `stopped with the bow at the wall (${bow.toFixed(2)})`);
 });
 
 // ---- reset after a bump -----------------------------------------------------------
+
+/**
+ * At least `metres` of clear sea straight ahead, checked by the test itself: from the ship's
+ * centre along its heading, the centre line and both sides of the 20 m beam, every 5 m.
+ * @param {WorldQuery} world
+ * @param {ShipState} s
+ * @param {number} metres
+ * @returns {boolean}
+ */
+function clearAhead(world, s, metres) {
+  for (let d = 0; d <= metres; d += 5) {
+    for (const across of [0, HULL['starboard beam'][1], HULL['port beam'][1]]) {
+      if (!world.isWater(...hullPointAt(s.pos.x, s.pos.z, s.heading, [d, across]))) return false;
+    }
+  }
+  return true;
+}
 
 test('reset at a home checkpoint returns the ship to the harbor spawn, calm', () => {
   const moving = { ...shipAt(QX - 300, QZ + 900, 1, 12), throttle: 0.7, rudder: -0.4, tick: 500 };
@@ -394,8 +449,8 @@ test('reset at a home checkpoint returns the ship to the harbor spawn, calm', ()
 
 for (const c of BUMP_CASES.filter((b) => b.bump)) {
   test(`reset in place (checkpoint none) after "${c.name}": open water nearby, stopped, a clear run ahead`, () => {
-    const [x, z, h, v] = /** @type {[number, number, number, number]} */ (c.at);
-    const bumped = run(shipAt(x, z, h, v), Math.round(c.within / DT), () => helm(c.helm[0] ?? 0, c.helm[1] ?? 0), { world: c.world, stopOnBump: true }).state;
+    const [x, z, h, v] = c.at;
+    const bumped = run(shipAt(x, z, h, v), Math.round(c.within / DT), () => helm(c.helm[0], c.helm[1]), { world: c.world, stopOnBump: true }).state;
     const s = ship.resetAfterBump({ ...bumped, throttle: 0.9, rudder: 0.5 }, 'none', c.world);
     const moved = Math.hypot(s.pos.x - bumped.pos.x, s.pos.z - bumped.pos.z);
     assert.ok(moved <= 400, `stays near where it bumped (${moved.toFixed(0)} m)`);
@@ -403,11 +458,25 @@ for (const c of BUMP_CASES.filter((b) => b.bump)) {
     assert.ok(TUNING.openMargin >= 40, 'the margin is at least SHORE_TOLERANCE');
     assert.deepEqual([s.speed, s.throttle, s.rudder], [0, 0, 0]);
     assert.equal(s.tick, bumped.tick);
+    assert.ok(clearAhead(c.world, s, 200), 'turned toward at least 200 m of clear sea');
     // Full ahead from the reset does not bump straight away.
     const after = run(s, Math.round(10 / DT), () => helm(1, 0), { world: c.world, stopOnBump: true });
     assert.equal(after.bumps, 0, 'full ahead for 10 s after the reset is clear');
   });
 }
+
+test('reset in place turns toward at least 200 m of clear sea, even when the nearest open water is a small pool', () => {
+  // A round pool 130 m across the middle (open water for the hull and its margin, but no 200 m
+  // run in any direction), a narrow creek north out of it, and the open sea from z = 400.
+  /** @type {WorldQuery} */
+  const pool = { ...WORLD, isWater: (x, z) => Math.hypot(x, z) <= 130 || (Math.abs(x) <= 15 && z > 0) || z >= 400, distanceToShore: () => 5000 };
+  const bumped = { ...shipAt(0, 0, 0), tick: 9 };
+  assert.ok(afloat(pool, bumped), 'the hull fits in the pool');
+  const s = ship.resetAfterBump(bumped, 'none', pool);
+  assert.ok(afloat(pool, s), 'afloat after the reset');
+  assert.ok(clearAhead(pool, s, 200), `turned toward at least 200 m of clear sea (at ${s.pos.x.toFixed(0)}, ${s.pos.z.toFixed(0)}, heading ${(s.heading / DEG).toFixed(0)}°)`);
+  assert.ok(s.pos.z < 1000, 'and not sent far: the nearest spot with the run');
+});
 
 // ---- gauges and script --------------------------------------------------------------
 
