@@ -14,6 +14,9 @@ export const EN = /** @type {const} */ ({
   mode_free: 'Free fly',
   bump_tryAgain: "Bump! Let's try again.",
 
+  // co-pilot: engine
+  cp_praise: 'Great job!',
+
   // co-pilot: takeoff
   cp_throttleUp: 'Push the throttle up.',
   cp_throttleUp_hint: 'Slide the throttle all the way up.',
@@ -78,6 +81,8 @@ export const ZH_TW = {
   mode_mission: '任務',
   mode_free: '自由飛',
   bump_tryAgain: '碰！再試一次。',
+
+  cp_praise: '太棒了！',
 
   cp_throttleUp: '把油門往上推。',
   cp_throttleUp_hint: '油門推到最上面。',
