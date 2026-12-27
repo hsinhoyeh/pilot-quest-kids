@@ -111,7 +111,13 @@ export interface MissionState {
 }
 
 export interface SaveV1 { readonly v: 1; readonly lang: Lang | null; readonly stamps: readonly string[] }
-export interface StoragePort { read(key: string): string | null; write(key: string, value: string): void }
+export interface StoragePort {
+  read(key: string): string | null;
+  /** True when the value reached storage; false when it only went to memory. */
+  write(key: string, value: string): boolean;
+  /** Keep this key in memory for the rest of the session: its later writes never reach storage. */
+  hold(key: string): void;
+}
 
 export interface SkyState { readonly sunDir: Vec3; readonly skyTop: number; readonly skyHorizon: number; readonly sunColor: number; readonly sunIntensity: number; readonly ambient: number }
 export interface FrameModel {
