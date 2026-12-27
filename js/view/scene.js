@@ -14,6 +14,7 @@ import { COCKPIT_EYE, buildAircraftMesh } from './aircraft-mesh.js';
 import { buildLandmarks } from './landmark-models.js';
 import { MEASURE_MS, TIERS, chooseTier } from './quality.js';
 import { buildClouds, buildSea, buildSky } from './sky.js';
+import { buildGlidePathMarker, buildRunwayOutline } from './landing-aids.js';
 import { buildRunwayMesh, buildTerrainMesh } from './terrain-mesh.js';
 
 /** @typedef {import('../../types/view.js').View} View */
@@ -81,6 +82,8 @@ export function createView() {
       applyTier(chooseTier(frameTimes));
     }
   }
+  /** @type {THREE.Object3D | null} */
+  let glidePath = null;
 
   function fitToCanvas() {
     if (!renderer || !canvasEl) return;
@@ -103,9 +106,10 @@ export function createView() {
       scene.fog = fog;
       scene.background = bg;
       clouds = buildClouds(world);
+      glidePath = buildGlidePathMarker(world);
       scene.add(
         sky.object, hemi, sun, buildTerrainMesh(world), buildSea(world), buildRunwayMesh(RUNWAY),
-        buildLandmarks(LANDMARKS, world), clouds,
+        buildRunwayOutline(RUNWAY), glidePath, buildLandmarks(LANDMARKS, world), clouds,
       );
       aircraft.add(buildAircraftMesh());
       camera.position.set(COCKPIT_EYE.x, COCKPIT_EYE.y, COCKPIT_EYE.z);
@@ -127,6 +131,7 @@ export function createView() {
       sun.intensity = 2 * light.sunIntensity;
       sun.position.set(light.sunDir.x, Math.max(light.sunDir.y, MIN_LIGHT_Y), -light.sunDir.z);
 
+      if (glidePath) glidePath.visible = frame.glidePath;
       const s = lerpState(frame.prev, frame.vehicle, alpha);
       aircraft.position.set(s.pos.x, s.pos.y, -s.pos.z);
       aircraft.rotation.set(s.pitch, -s.heading, -s.bank);

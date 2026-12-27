@@ -49,6 +49,8 @@ const FAKE = {
     step('y', 20, 'runway-start', { promptKey: 'cp_reachGreen', hintKey: 'cp_reachGreen_hint' }),
     step('z', 30, 'none', { promptKey: 'cp_pullUp', hintKey: 'cp_pullUp_hint' }, {
       wrong: (s) => (s.speed < 25 ? 'cp_waitForGreen' : null),
+      // The backward-transition hook (#23): full throttle sends the machine back to y.
+      back: (_s, input) => (input.throttle > 0.8 ? 'y' : null),
     }),
   ],
 };
@@ -152,15 +154,18 @@ test('engine: no transition anywhere leads to failure', () => {
   ];
   const speeds = [0, 12, 22, 28, 40];
   const ticks = [0, 1, 119, 120, 121, 240, 241, 100000];
+  /** @type {ControlInput[]} */
+  const inputs = [INPUT, { ...INPUT, throttle: 1 }];
   const total = FAKE.mission.length;
   for (let stepIndex = 0; stepIndex <= total; stepIndex++) {
     for (const hintLevel of /** @type {const} */ ([0, 1, 2])) {
       for (const ev of events) {
         for (const speed of speeds) {
           for (const tick of ticks) {
+            for (const input of inputs) {
             for (const mission of [null, { target: /** @type {const} */ ('fuji'), flownBy: false, heading: /** @type {const} */ ('landmark'), awarded: null }]) {
               const cs = { mode: /** @type {const} */ ('mission'), stepIndex, enteredTick: 0, hintLevel };
-              const out = copilotStep(cs, FAKE, state(tick, speed), INPUT, [ev], mission);
+              const out = copilotStep(cs, FAKE, state(tick, speed), input, [ev], mission);
               const where = `step ${stepIndex} hint ${hintLevel} ${JSON.stringify(ev)} speed ${speed} tick ${tick}`;
               assert.equal(out.copilot.mode, 'mission', where);
               assert.ok(Number.isInteger(out.copilot.stepIndex), where);
@@ -168,8 +173,15 @@ test('engine: no transition anywhere leads to failure', () => {
               assert.ok([0, 1, 2].includes(out.copilot.hintLevel), `${where}: hint level`);
               assert.ok(out.lines.every((l) => l.kind === 'prompt' || l.kind === 'hint' || l.kind === 'praise'), where);
               if (out.copilot.stepIndex < stepIndex) {
-                assert.equal(ev.type, 'bump', `${where}: only a bump moves the machine backwards`);
+                // Backwards only on a bump, or when the step's own back hook names an earlier step.
+                const back = FAKE.mission[stepIndex]?.back?.(state(tick, speed), input) ?? null;
+                const backIndex = FAKE.mission.findIndex((st) => st.id === back);
+                assert.ok(
+                  ev.type === 'bump' || (back !== null && out.copilot.stepIndex === backIndex),
+                  `${where} throttle ${input.throttle}: only a bump or a back hook moves the machine backwards`,
+                );
               }
+            }
             }
           }
         }
@@ -224,4 +236,41 @@ test('engine: a wrong action that persists is refreshed once a second (before th
     if (out.lines.some((l) => l.key === 'cp_waitForGreen')) ticks.push(tick);
   }
   assert.deepEqual(ticks, [1, 60, 111]);
+});
+
+test('engine: a back hook moves the machine back to the named earlier step and repeats its prompt (#23)', () => {
+  const cs = { ...createCopilot('mission', 0), stepIndex: 2, hintLevel: /** @type {const} */ (2) };
+  const out = copilotStep(cs, FAKE, state(400, 28), { ...INPUT, throttle: 1 }, [], null);
+  assert.equal(out.copilot.stepIndex, 1, 'back to y');
+  assert.equal(out.copilot.enteredTick, 400);
+  assert.equal(out.copilot.hintLevel, 0);
+  assert.deepEqual(keys(out.lines), ['cp_reachGreen']);
+  assert.equal(out.lines[0]?.kind, 'prompt');
+});
+
+test('engine: a back hook wins over done on the same tick, and a bump wins over the back hook', () => {
+  const cs = { ...createCopilot('mission', 0), stepIndex: 2 };
+  const both = copilotStep(cs, FAKE, state(10, 100), { ...INPUT, throttle: 1 }, [], null);
+  assert.equal(both.copilot.stepIndex, 1, 'z is done at speed 100, but the back hook fires first');
+  /** @type {SimEvent[]} */
+  const bump = [{ type: 'bump', reason: 'hard-landing' }];
+  const bumped = copilotStep(cs, FAKE, state(10, 100), { ...INPUT, throttle: 1 }, bump, null);
+  assert.equal(bumped.copilot.stepIndex, 2, 'bump on a no-checkpoint step stays, the back hook is not consulted');
+});
+
+test('engine: a back hook naming the current, a later or an unknown step is ignored', () => {
+  /** @type {Script} */
+  const odd = {
+    free: [],
+    mission: [
+      step('a', 10, 'none', { promptKey: 'cp_throttleUp', hintKey: 'cp_throttleUp_hint' }, { back: () => 'c' }),
+      step('b', 20, 'none', { promptKey: 'cp_reachGreen', hintKey: 'cp_reachGreen_hint' }, { back: () => 'b' }),
+      step('c', 30, 'none', { promptKey: 'cp_pullUp', hintKey: 'cp_pullUp_hint' }, { back: () => 'nope' }),
+    ],
+  };
+  for (const stepIndex of [0, 1, 2]) {
+    const cs = { ...createCopilot('mission', 0), stepIndex };
+    const out = copilotStep(cs, odd, state(5, 0), INPUT, [], null);
+    assert.equal(out.copilot.stepIndex, stepIndex, `step ${stepIndex} stays`);
+  }
 });

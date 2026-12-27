@@ -14,6 +14,12 @@ export const EN = /** @type {const} */ ({
   mode_free: 'Free fly',
   bump_tryAgain: "Bump! Let's try again.",
 
+  // mission
+  mission_flyTo: 'Fly to',
+  mission_flyHome: 'Fly home',
+  mission_arrow: 'Direction to the target',
+  flyby_title: 'Fly-by!',
+
   // co-pilot: engine
   cp_praise: 'Great job!',
 
@@ -84,6 +90,11 @@ export const ZH_TW = {
   mode_mission: '任務',
   mode_free: '自由飛',
   bump_tryAgain: '碰！再試一次。',
+
+  mission_flyTo: '飛去',
+  mission_flyHome: '飛回家',
+  mission_arrow: '目標的方向',
+  flyby_title: '飛過了！',
 
   cp_praise: '太棒了！',
 
