@@ -92,3 +92,14 @@ test('passport: drawing twice replaces the screen, it does not pile up', () => {
   renderPassport(/** @type {any} */ (root), SEEDED);
   assert.equal(byClass(root, 'stamp').length, LANDMARKS.length);
 });
+
+test('passport: the stamp just won (slice 12) is marked new; no mark without one', () => {
+  const root = makeRoot();
+  renderPassport(/** @type {any} */ (root), SEEDED, createI18n('en'), 'fuji');
+  const fresh = byClass(root, 'stamp-new');
+  assert.deepEqual(fresh.map((s) => s.attrs['data-landmark']), ['fuji']);
+  assert.ok(fresh[0]?.className.includes('stamp-got'), 'the new stamp is also a stamped slot');
+  const plain = makeRoot();
+  renderPassport(/** @type {any} */ (plain), SEEDED, createI18n('en'));
+  assert.equal(byClass(plain, 'stamp-new').length, 0);
+});
