@@ -203,8 +203,8 @@ function takeoffThenDown(agl, deg, throttle, gear) {
 }
 
 const PHASE_CASES = [
-  { name: 'takeoff gear-up bump (gear raised after liftoff, nose pushed down)', start: () => AIRPLANE.spawn(HOME_RUNWAY_START), from: 'throttleUp', pilot: takeoffThenDown(10, -1.5, 0.5, false), reason: 'gear-up', back: 'throttleUp', where: 'runway start' },
-  { name: 'takeoff hard-landing bump (nose pushed down at full speed after liftoff)', start: () => AIRPLANE.spawn(HOME_RUNWAY_START), from: 'throttleUp', pilot: takeoffThenDown(30, -15, 1, true), reason: 'hard-landing', back: 'throttleUp', where: 'runway start' },
+  { name: 'takeoff gear-up bump (gear raised after liftoff, nose pushed down)', start: () => AIRPLANE.spawn(HOME_RUNWAY_START), from: 'gearUp', pilot: takeoffThenDown(10, -1.5, 0.5, false), reason: 'gear-up', back: 'throttleUp', where: 'runway start' },
+  { name: 'takeoff hard-landing bump (nose pushed down at full speed after liftoff)', start: () => AIRPLANE.spawn(HOME_RUNWAY_START), from: 'gearUp', pilot: takeoffThenDown(30, -15, 1, true), reason: 'hard-landing', back: 'throttleUp', where: 'runway start' },
   { name: 'landing gear-up bump (gear left up on final)', start: () => ({ ...AIRPLANE.spawn(approachStart(WORLD)), tick: 50 }), from: 'descend', pilot: holdPitch(-APPROACH.slopeDeg, 0.4, false), reason: 'gear-up', back: 'slowDown', where: 'approach start' },
   { name: 'landing hard-landing bump (diving at the runway)', start: () => ({ ...AIRPLANE.spawn(approachStart(WORLD)), tick: 50 }), from: 'descend', pilot: holdPitch(-15, 1, true), reason: 'hard-landing', back: 'slowDown', where: 'approach start' },
 ];
