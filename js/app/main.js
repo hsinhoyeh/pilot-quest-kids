@@ -10,6 +10,8 @@ import { tierFlag } from '../view/quality.js';
 import { createCopilot } from '../core/copilot.js';
 import { createMission, flybyLandmark, landmarkById, missionArrow, missionStep, pickTarget } from '../core/mission.js';
 import { stepFlight } from './flight.js';
+import { createStorage, loadSave } from './storage.js';
+import { createI18n, pickLang } from '../i18n/i18n.js';
 import { renderCopilot } from '../ui/copilot-bubble.js';
 import { renderHud } from '../ui/hud.js';
 import { clearFlyby, FLYBY_SHOW_S, showFlyby } from '../ui/flyby.js';
@@ -47,7 +49,8 @@ export function main(doc) {
   view.init(canvas, WORLD, module.modelId);
   const forcedTier = tierFlag(new URLSearchParams(win.location.search).get('tier'));
   if (forcedTier) view.setTier(forcedTier);
-  attachSunButton(doc.body, () => { hours = nextSunPreset(hours); });
+  const i18n = createI18n(pickLang(loadSave(createStorage()).save.lang, win.navigator.language)); // the start screen (slice 4) will let the child choose
+  attachSunButton(doc.body, () => { hours = nextSunPreset(hours); }, i18n);
 
   // Free fly (the default) has no mission at all; `?mode=mission` picks a landmark.
   // The start screen (slice 4) will choose the mode and pass the real stamps.
@@ -58,7 +61,7 @@ export function main(doc) {
   const hud = doc.getElementById('hud');
   let copilot = createCopilot(mission === null ? 'free' : 'mission', state.tick);
   const opening = module.guidance[copilot.mode][0];
-  if (copilotBubble && opening) renderCopilot(copilotBubble, [{ key: opening.promptKey, kind: 'prompt' }]); // up before the first refresh
+  if (copilotBubble && opening) renderCopilot(copilotBubble, [{ key: opening.promptKey, kind: 'prompt' }], i18n); // up before the first refresh
   let bumpLeft = 0; // seconds the "bump, try again" line is held before the prompt takes over
   const card = doc.getElementById('target-card');
   const celebration = doc.getElementById('flyby');
@@ -83,15 +86,15 @@ export function main(doc) {
       input = flight.input;
       if (flight.bumped) { prev = state; bumpLeft = BUMP_SHOW_S; } // no smear from the wreck to the reset
       if (copilotBubble) {
-        if (flight.bumped) renderCopilot(copilotBubble, [{ key: 'bump_tryAgain', kind: 'hint' }, ...flight.lines]);
-        else if (bumpLeft <= 0) renderCopilot(copilotBubble, flight.lines);
+        if (flight.bumped) renderCopilot(copilotBubble, [{ key: 'bump_tryAgain', kind: 'hint' }, ...flight.lines], i18n);
+        else if (bumpLeft <= 0) renderCopilot(copilotBubble, flight.lines, i18n);
       }
       bumpLeft = Math.max(0, bumpLeft - DT);
       hours = advanceClock(hours, DT);
       if (mission !== null) {
         const next = missionStep(mission, state);
         const landmark = flybyLandmark(mission, next);
-        if (landmark !== null && celebration) { showFlyby(celebration, landmark); flybyLeft = FLYBY_SHOW_S; }
+        if (landmark !== null && celebration) { showFlyby(celebration, landmark, i18n); flybyLeft = FLYBY_SHOW_S; }
         mission = next;
       }
     }
@@ -99,7 +102,7 @@ export function main(doc) {
     const phase = module.guidance[copilot.mode][copilot.stepIndex]?.phase ?? 'done';
     if (hud) renderHud(hud, module.gauges(state, phase), arrow);
     if (celebration && flybyLeft > 0 && (flybyLeft -= r.steps * DT) <= 0) clearFlyby(celebration);
-    if (card) renderTargetCard(card, mission === null ? null : landmarkById(mission.target), arrow, mission?.heading === 'home');
+    if (card) renderTargetCard(card, mission === null ? null : landmarkById(mission.target), arrow, mission?.heading === 'home', i18n);
     view.render({ vehicle: state, prev, sky: sunAt(hours), arrow, glidePath: inApproachCorridor(state) }, acc / DT);
     raf = win.requestAnimationFrame(frame);
   };
