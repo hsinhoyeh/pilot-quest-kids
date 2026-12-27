@@ -2,12 +2,29 @@
 // Sim axes are x east, y up, z north; three.js draws north as -z (see scene.js).
 
 import * as THREE from 'three';
+import { SEA_COLOR } from './sky.js';
 
 /** @typedef {import('../../types/contracts.js').WorldQuery} WorldQuery */
 
-/** Cells per side of the terrain grid. */
-const SEGMENTS = 96;
+/** Cells per side of the terrain grid: 128² cells, 32,768 triangles (the Slice 0 spike's budget). */
+const SEGMENTS = 128;
 const FIELD_COLORS = [0x7cc46a, 0x6ab35a, 0x8fd16f, 0x9bcf5e];
+/** Height bands above the fields, lowest first: [top of band in metres, colour]. */
+const BANDS = /** @type {const} */ ([[60, null], [180, 0x5fa052], [280, 0x8c8a5a], [340, 0x9b8b78], [Infinity, 0xf4f4f4]]);
+
+/**
+ * The colour of a cell from its height: sea below the shore, then the field patchwork,
+ * then hills, rock and snow.
+ * @param {number} h metres
+ * @param {number} field the patchwork colour for this cell
+ * @returns {number}
+ */
+function cellColor(h, field) {
+  if (h < -1) return SEA_COLOR;
+  if (h < 0) return 0xe8d79a; // sand at the shoreline
+  for (const [top, color] of BANDS) if (h < top) return color ?? field;
+  return field;
+}
 
 /**
  * A deterministic per-cell pick, so the patchwork is the same on every load.
@@ -21,8 +38,8 @@ function cellShade(i, j) {
 }
 
 /**
- * Flat-shaded ground covering the whole world, heights from `world.heightAt`, coloured
- * as a patchwork of fields so ground roll and climb have something to move against.
+ * Flat-shaded ground covering the whole world, heights from `world.heightAt`: a patchwork
+ * of fields on the flat, hills, rock and snow higher up, and sea floor at the coast.
  * @param {WorldQuery} world
  * @returns {THREE.Mesh}
  */
@@ -39,10 +56,10 @@ export function buildTerrainMesh(world) {
     const zSim = -pos.getZ(v);
     pos.setY(v, world.heightAt(x, zSim));
     if (v % 6 === 0) {
-      // Two triangles (6 vertices) per cell; colour the cell by its first vertex.
+      // Two triangles (6 vertices) per cell; colour the cell by the ground at its first vertex.
       const i = Math.floor((x + world.halfSize) / cell);
       const j = Math.floor((zSim + world.halfSize) / cell);
-      color.setHex(FIELD_COLORS[cellShade(i, j)] ?? 0x7cc46a);
+      color.setHex(cellColor(world.heightAt(x, zSim), FIELD_COLORS[cellShade(i, j)] ?? 0x7cc46a));
     }
     colors.set([color.r, color.g, color.b], v * 3);
   }
