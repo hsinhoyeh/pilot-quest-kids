@@ -40,6 +40,12 @@ export interface WorldQuery {
   readonly halfSize: number;
   /** The highest ground anywhere in the world, in metres. Lets a reset clear every hill, not just the one under the plane. */
   readonly maxHeight: number;
+  /** True where the ground lies below the water surface: open sea a ship can sail on (#67). */
+  isWater(x: number, z: number): boolean;
+  /** Metres to the nearest shore (the waterline), from the water or from land (#67). */
+  distanceToShore(x: number, z: number): number;
+  /** Where a ship starts: afloat at the harbor quay, stopped, facing out to sea (#67). */
+  readonly harborSpawn: SpawnPoint;
 }
 export interface StepContext { readonly world: WorldQuery; readonly dt: number }
 export interface SpawnPoint { readonly pos: Vec3; readonly heading: number; readonly airborne: boolean; readonly speed?: number }

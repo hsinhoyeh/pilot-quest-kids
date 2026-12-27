@@ -1,7 +1,9 @@
 // registry.js — every vehicle the start screen lists. Only available ones can spawn;
-// the start screen shows the rest as "coming soon" (S1).
+// the start screen shows the rest as "coming soon" (S1). An unavailable entry may already
+// carry a module (the ship stub, #67) so the conformance test covers it before it ships.
 
 import { AIRPLANE } from './airplane/index.js';
+import { SHIP } from './ship/index.js';
 
 /** @typedef {import('../../types/contracts.js').BaseVehicleState} BaseVehicleState */
 /** @typedef {import('../../types/contracts.js').RegistryEntry} RegistryEntry */
@@ -12,7 +14,7 @@ import { AIRPLANE } from './airplane/index.js';
 /** @type {readonly RegistryEntry[]} */
 export const REGISTRY = [
   { id: 'airplane', available: true, module: AIRPLANE },
-  { id: 'ship', available: false },
+  { id: 'ship', available: false, module: SHIP },
   { id: 'rocket', available: false },
 ];
 

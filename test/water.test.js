@@ -103,8 +103,13 @@ test('distanceToShore agrees with isWater: no crossing inside it, a crossing jus
       for (let r = 0; r <= Math.max(0, d - SHORE_TOLERANCE); r += 10) {
         assert.equal(isWater(x + ux * r, z + uz * r), here, `(${x}, ${z}) d=${d.toFixed(0)}: crossed at r=${r}`);
       }
-      const far = d + SHORE_TOLERANCE;
-      if (isWater(x + ux * far, z + uz * far) !== here) crossed = true;
+    }
+    // The crossing just past d: walk the circle of radius d + tolerance in 5 m steps.
+    const far = d + SHORE_TOLERANCE;
+    const steps = Math.ceil((2 * Math.PI * far) / 5);
+    for (let i = 0; i < steps && !crossed; i++) {
+      const a = (2 * Math.PI * i) / steps;
+      if (isWater(x + Math.cos(a) * far, z + Math.sin(a) * far) !== here) crossed = true;
     }
     assert.ok(crossed, `(${x}, ${z}): a shore within ${d.toFixed(0)} + ${SHORE_TOLERANCE} m`);
   }
