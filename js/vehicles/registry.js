@@ -22,10 +22,11 @@ export const REGISTRY = [
  * Spawns a vehicle, or returns null when it is not available.
  * @param {VehicleId} id
  * @param {SpawnPoint} at
+ * @param {readonly RegistryEntry[]} [registry] defaults to the real one; a test may pass an override
  * @returns {{ readonly module: VehicleModule; readonly state: BaseVehicleState } | null}
  */
-export function spawnVehicle(id, at) {
-  const entry = REGISTRY.find((e) => e.id === id);
+export function spawnVehicle(id, at, registry = REGISTRY) {
+  const entry = registry.find((e) => e.id === id);
   if (!entry || !entry.available || !entry.module) return null;
   return { module: entry.module, state: entry.module.spawn(at) };
 }
