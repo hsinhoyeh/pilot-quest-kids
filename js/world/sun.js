@@ -34,9 +34,13 @@ export const DUSK_FLOOR = /** @type {const} */ ({
   ambient: 0.35,
 });
 
-/** How far south the sun's arc leans (Taiwan sits north of the tropic). */
-const SOUTH_TILT = 0.3;
-/** The sun height (sunDir.y) above which the sky is in full daylight colours. */
+/**
+ * How far south the sun's arc leans. It is kept low so the sun stays in the cockpit
+ * view (60° vertical FOV, so 30° above the nose in level flight): noon elevation is
+ * atan(1 / SOUTH_TILT), about 24.4°.
+ */
+const SOUTH_TILT = 2.2;
+/** The sun height (sunDir.y, about 17.5°) above which the sky is in full daylight colours. */
 const FULL_DAY_Y = 0.3;
 
 /**
