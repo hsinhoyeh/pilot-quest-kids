@@ -5,7 +5,9 @@
 //
 // Slice 11: the landing steps, from an approach spawn. Slice 12 adds takeoff, cruise and the
 // home leg (missionPilot), which steers by the mission (the target card's arrow) between the
-// takeoff and landing steps.
+// takeoff and landing steps. #58: the co-pilot reaches the landing steps as soon as the plane
+// enters the approach corridor (up to 45° off the runway), so missionPilot keeps its own
+// intercept steering until the plane is lined up, and only then lets landingPilot steer.
 // It never relies on an airborne plane hanging at low speed: it holds the approach speed
 // with the throttle (slice 7's vMinAir floor and nose-down assist stay out of its way),
 // and it stays under the go-around throttle while it is meant to be landing.
@@ -181,6 +183,25 @@ export function takeoffPilot(s, stepId) {
 }
 
 /**
+ * The heading the home leg flies: out beside the runway if too near to turn in, otherwise an
+ * intercept onto the extended centreline that flattens out as the plane closes on it.
+ * @param {PlaneState} s
+ * @param {ReturnType<typeof approachFrame>} f the plane's approach frame
+ * @returns {number} radians
+ */
+function homeHeading(s, f) {
+  const onCourse = Math.abs(f.across) <= CRUISE.onCourseAcross && Math.abs(f.headingErr) <= CRUISE.onCourseDeg * DEG;
+  if (f.toAim < CRUISE.joinAim && !onCourse) {
+    const side = f.across < 0 ? -1 : 1;
+    const out = approachStart(WORLD);
+    const z = out.pos.z - (CRUISE.outAim - APPROACH.startDistance);
+    return Math.atan2(side * CRUISE.outSide - s.pos.x, z - s.pos.z);
+  }
+  const max = CRUISE.interceptDeg * DEG;
+  return APPROACH.heading - clamp(CRUISE.interceptGain * f.across, -max, max);
+}
+
+/**
  * The full-mission golden pilot (slice 12): takeoff by the co-pilot's steps, then to the
  * landmark the mission names, then home onto the extended centreline, then the landing
  * steps. Pure and stateless, so the browser can run it through the test hook's setPilot.
@@ -197,7 +218,14 @@ export function missionPilot(seed) {
     clamp(speed / TUNING.vMax + PILOT.throttleGain * (speed - s.speed), 0.2, 1);
   return (s, stepId, mission) => {
     if (TAKEOFF_ORDER.includes(stepId)) return takeoffPilot(s, stepId);
-    if (LANDING_ORDER.includes(stepId) || stepId === 'end') return landingPilot(s, stepId);
+    if (LANDING_ORDER.includes(stepId) || stepId === 'end') {
+      const input = landingPilot(s, stepId);
+      // Up to lineUp the plane may still be turning in from the corridor's edge, where
+      // landingPilot's centreline loop (tuned from an on-centreline spawn) would not settle by
+      // touchdown: keep the home leg's intercept steering until lineUp is done.
+      if (s.onGround || LANDING_ORDER.indexOf(stepId) > LANDING_ORDER.indexOf('lineUp') || stepId === 'end') return input;
+      return { ...input, bank: steer(s, homeHeading(s, approachFrame(s.pos, s.heading))) };
+    }
     if (mission === null) return takeoffPilot(s, 'gearUp'); // free fly: nothing to fly to
     if (mission.heading === 'landmark') {
       const lm = landmarkById(mission.target);
@@ -211,26 +239,16 @@ export function missionPilot(seed) {
       if (dist <= CRUISE.flybyNear * lm.radius) alt = Math.min(alt, lm.pos.y + lm.flybyAltMax - CRUISE.flybyMargin);
       return { throttle: throttleFor(s), pitch: holdAltitude(s, alt), bank: steer(s, heading), flaps: false, gear: false };
     }
-    // Home: fly out beside the runway if too near, turn onto the centreline, then land.
+    // Home: fly out beside the runway if too near, turn onto the centreline. Entering the
+    // approach corridor finishes headHome, so the landing steps take over from there.
     const f = approachFrame(s.pos, s.heading);
-    const onCourse = Math.abs(f.across) <= CRUISE.onCourseAcross && Math.abs(f.headingErr) <= CRUISE.onCourseDeg * DEG;
-    // Established on the centreline (or already down on the runway): the co-pilot has no
-    // landing step to follow in this case, so fly the landing as on its descend step.
+    // Already down on the runway, or established on the centreline from beyond the corridor
+    // (the co-pilot is still on headHome there): fly the landing as on its descend step.
     if (s.onGround || (f.toAim > -RUNWAY.length && Math.abs(f.across) <= CRUISE.descendAcross
       && Math.abs(f.headingErr) <= CRUISE.descendDeg * DEG)) {
       return landingPilot(s, 'descend');
     }
-    /** @type {number} */
-    let heading;
-    if (f.toAim < CRUISE.joinAim && !onCourse) {
-      const side = f.across < 0 ? -1 : 1;
-      const out = approachStart(WORLD);
-      const z = out.pos.z - (CRUISE.outAim - APPROACH.startDistance);
-      heading = Math.atan2(side * CRUISE.outSide - s.pos.x, z - s.pos.z);
-    } else {
-      const max = CRUISE.interceptDeg * DEG;
-      heading = APPROACH.heading - clamp(CRUISE.interceptGain * f.across, -max, max);
-    }
+    const heading = homeHeading(s, f);
     const alt = Math.max(groundAhead(s, heading, CRUISE.lookahead) + clearance, CRUISE.minAlt);
     return { throttle: throttleFor(s), pitch: holdAltitude(s, alt), bank: steer(s, heading), flaps: false, gear: false };
   };
