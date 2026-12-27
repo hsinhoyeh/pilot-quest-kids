@@ -17,9 +17,16 @@ const TYPES = {
 };
 
 createServer(async (req, res) => {
-  const path = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname);
+  /** @type {string} */
+  let path;
+  try {
+    path = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname);
+  } catch {
+    res.writeHead(400).end('bad request'); return;
+  }
   let file = normalize(join(ROOT, path));
   if (file !== ROOT && !file.startsWith(ROOT + sep)) { res.writeHead(403).end(); return; }
+  if (file.slice(ROOT.length).split(sep).some((s) => s.startsWith('.'))) { res.writeHead(404).end('not found'); return; }
   try {
     if ((await stat(file)).isDirectory()) file = join(file, 'index.html');
     const body = await readFile(file);
