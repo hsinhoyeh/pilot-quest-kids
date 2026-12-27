@@ -29,6 +29,16 @@
     #target-card[hidden], #flyby[hidden] { display: none; }
     .target-picture { width: 48px; height: 48px; }
     .target-arrow { display: inline-block; font-size: 40px; font-weight: bold; }
+    [data-screen][hidden] { display: none !important; }
+    #start { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; padding: 16px; box-sizing: border-box; font: 24px sans-serif; background: linear-gradient(#bfe3ff, #eaf6ff); }
+    .start-title { margin: 0; font-size: 40px; }
+    .vehicle-cards, .mode-buttons, .start-extras { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; }
+    .vehicle-card, .mode-button, .lang-toggle, .passport-button, .back-button { min-width: 48px; min-height: 48px; padding: 8px 20px; border: 3px solid #fff; border-radius: 16px; background: #fffd; font: inherit; cursor: pointer; touch-action: manipulation; }
+    .vehicle-card { display: flex; flex-direction: column; align-items: center; min-width: 140px; min-height: 96px; }
+    .vehicle-card[aria-pressed="true"] { border-color: #1e8449; }
+    .vehicle-card:disabled { opacity: .55; cursor: not-allowed; }
+    .coming-soon { font-size: 18px; }
+    .mode-button { min-width: 200px; min-height: 80px; font-size: 32px; background: #ffeb99; }
     #passport { padding: 16px; font: 24px sans-serif; }
     .passport-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; list-style: none; padding: 0; }
     .stamp { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px; border-radius: 12px; background: #fffd; }
@@ -54,12 +64,16 @@
   </style>
 </head>
 <body>
-  <canvas id="view"></canvas>
-  <div id="hud"></div>
-  <div id="copilot" aria-live="polite"></div>
-  <div id="target-card" hidden></div>
-  <div id="flyby" hidden></div>
-  <div id="controls"></div>
+  <div id="start" data-screen="start"></div>
+  <div id="passport" data-screen="passport" hidden></div>
+  <div id="flight" data-screen="flight" hidden>
+    <canvas id="view"></canvas>
+    <div id="hud"></div>
+    <div id="copilot" aria-live="polite"></div>
+    <div id="target-card" hidden></div>
+    <div id="flyby" hidden></div>
+    <div id="controls"></div>
+  </div>
   <script type="module">
     import { main } from './js/app/main.js';
     main(document);

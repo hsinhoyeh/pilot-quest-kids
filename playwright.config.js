@@ -5,6 +5,8 @@ import { defineConfig, devices } from '@playwright/test';
 
 const external = process.env['BASE_URL'];
 const baseURL = external ?? 'http://127.0.0.1:8123';
+// Software GL so WebGL works on CI runners and machines without a GPU.
+const launchOptions = { args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] };
 
 export default defineConfig({
   testDir: 'e2e',
@@ -12,8 +14,8 @@ export default defineConfig({
   reporter: 'list',
   use: { baseURL },
   projects: [
-    { name: 'tablet', use: { ...devices['Desktop Chrome'], viewport: { width: 1024, height: 768 }, hasTouch: true, isMobile: false } },
-    { name: 'desktop', use: { ...devices['Desktop Chrome'] } },
+    { name: 'tablet', use: { ...devices['Desktop Chrome'], viewport: { width: 1024, height: 768 }, hasTouch: true, isMobile: false, launchOptions } },
+    { name: 'desktop', use: { ...devices['Desktop Chrome'], launchOptions } },
   ],
   ...(external ? {} : {
     webServer: { command: 'node tools/serve.mjs', url: baseURL, env: { PORT: '8123' }, reuseExistingServer: false },

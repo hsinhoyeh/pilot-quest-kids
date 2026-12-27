@@ -11,14 +11,16 @@ import { tierFlag } from '../view/quality.js';
 import { createCopilot } from '../core/copilot.js';
 import { createMission, flybyLandmark, landmarkById, missionArrow, missionStep, pickTarget } from '../core/mission.js';
 import { stepFlight } from './flight.js';
-import { createStorage, loadSave } from './storage.js';
+import { createStorage, loadSave, writeSave } from './storage.js';
 import { createI18n, pickLang } from '../i18n/i18n.js';
 import { renderCopilot } from '../ui/copilot-bubble.js';
 import { renderHud } from '../ui/hud.js';
 import { clearFlyby, FLYBY_SHOW_S, showFlyby } from '../ui/flyby.js';
+import { renderPassport } from '../ui/passport.js';
+import { renderStart, showScreen } from '../ui/screens.js';
 import { renderTargetCard } from '../ui/target-card.js';
 import { createView } from '../view/scene.js';
-import { spawnVehicle } from '../vehicles/registry.js';
+import { REGISTRY, spawnVehicle } from '../vehicles/registry.js';
 import { ORDER } from '../world/landmarks.js';
 import { HOME_RUNWAY_START, WORLD } from '../world/terrain.js';
 import { inApproachCorridor } from '../world/approach.js';
@@ -27,12 +29,59 @@ import { SUN_PRESETS, advanceClock, nextSunPreset, sunAt } from '../world/sun.js
 /** Seconds the "bump, try again" line stays up before the repeated prompt replaces it. */
 const BUMP_SHOW_S = 1.5;
 
+/** @typedef {import('../../types/contracts.js').Lang} Lang */
+
 /**
- * Starts free flight from the home runway on the page's `canvas#view`.
+ * The app shell: the start screen picks the mode and the language, then the flight starts.
+ * `?mode=mission` or `?mode=free` skips the start screen (tests and shared links).
  * @param {Document} doc
  * @returns {void}
  */
 export function main(doc) {
+  const win = doc.defaultView;
+  if (!win) throw new Error('main: no window');
+  const port = createStorage();
+  let save = loadSave(port).save;
+  let lang = pickLang(save.lang, win.navigator.language);
+  const body = doc.body;
+  const startRoot = doc.getElementById('start');
+  const passportRoot = doc.getElementById('passport');
+  const flag = new URLSearchParams(win.location.search).get('mode');
+  /** @param {'mission' | 'free'} mode */
+  const begin = (mode) => { showScreen(body, 'flight'); startFlight(doc, mode, createI18n(lang)); };
+  if (flag === 'mission' || flag === 'free') { begin(flag); return; }
+  if (!startRoot || !passportRoot) throw new Error('main: start and passport screens not found');
+
+  const showStart = () => {
+    const i18n = createI18n(lang);
+    doc.documentElement.lang = lang === 'en' ? 'en' : 'zh-Hant-TW';
+    renderStart(startRoot, {
+      registry: REGISTRY, i18n, onStart: begin,
+      onLang: () => { lang = lang === 'en' ? 'zh-tw' : 'en'; save = writeSave(port, { ...save, lang }); showStart(); },
+      onPassport: () => {
+        renderPassport(passportRoot, loadSave(port).save, i18n);
+        const back = doc.createElement('button');
+        back.type = 'button';
+        back.className = 'back-button';
+        i18n.set(back, 'nav_back');
+        back.addEventListener('click', () => showScreen(body, 'start'));
+        passportRoot.prepend(back);
+        showScreen(body, 'passport');
+      },
+    });
+    showScreen(body, 'start');
+  };
+  showStart();
+}
+
+/**
+ * Starts the flight from the home runway on the page's `canvas#view`.
+ * @param {Document} doc
+ * @param {'mission' | 'free'} mode
+ * @param {ReturnType<typeof createI18n>} i18n
+ * @returns {void}
+ */
+function startFlight(doc, mode, i18n) {
   const win = doc.defaultView;
   const canvas = doc.querySelector('canvas#view');
   if (!win || !(canvas instanceof HTMLCanvasElement)) throw new Error('main: canvas#view not found');
@@ -50,16 +99,13 @@ export function main(doc) {
   view.init(canvas, WORLD, module.modelId);
   const forcedTier = tierFlag(new URLSearchParams(win.location.search).get('tier'));
   if (forcedTier) view.setTier(forcedTier);
-  const i18n = createI18n(pickLang(loadSave(createStorage()).save.lang, win.navigator.language)); // the start screen (slice 4) will let the child choose
   attachSunButton(doc.body, () => { hours = nextSunPreset(hours); }, i18n);
   const controlsRoot = doc.getElementById('controls');
   const touch = controlsRoot ? attachTouch(controlsRoot, i18n) : null;
 
-  // Free fly (the default) has no mission at all; `?mode=mission` picks a landmark.
-  // The start screen (slice 4) will choose the mode and pass the real stamps.
+  // Free fly has no mission at all; a mission picks the first landmark without a stamp.
   /** @type {import('../../types/contracts.js').MissionState | null} */
-  let mission = new URLSearchParams(win.location.search).get('mode') === 'mission'
-    ? createMission(pickTarget([], ORDER)) : null;
+  let mission = mode === 'mission' ? createMission(pickTarget(loadSave(createStorage()).save.stamps, ORDER)) : null;
   const copilotBubble = doc.getElementById('copilot');
   const hud = doc.getElementById('hud');
   let copilot = createCopilot(mission === null ? 'free' : 'mission', state.tick);

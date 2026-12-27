@@ -14,6 +14,8 @@ export const EN = /** @type {const} */ ({
   comingSoon: '🔜 Coming soon',
   mode_mission: '🎯 Mission',
   mode_free: '🕊️ Free fly',
+  lang_toggle: '🌐 中文',
+  nav_back: '⬅️ Back',
   bump_tryAgain: '💥 Bump! Try again.',
 
   // mission
@@ -109,6 +111,8 @@ export const ZH_TW = {
   comingSoon: '🔜 快來了',
   mode_mission: '🎯 任務',
   mode_free: '🕊️ 自由飛',
+  lang_toggle: '🌐 English',
+  nav_back: '⬅️ 回去',
   bump_tryAgain: '💥 碰！再試試看。',
 
   mission_flyTo: '🎯 飛去',

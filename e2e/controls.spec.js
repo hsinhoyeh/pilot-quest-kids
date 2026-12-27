@@ -6,7 +6,7 @@ import { expect, test } from '@playwright/test';
 const IDS = ['throttle', 'up', 'down', 'left', 'right', 'flaps', 'gear'];
 
 test('touch targets ≥ 48 px and every control has an icon and a label', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/?mode=free');
   const controls = page.locator('#controls .control');
   await expect(controls).toHaveCount(IDS.length);
   for (const id of IDS) {
@@ -34,7 +34,7 @@ test('touch targets ≥ 48 px and every control has an icon and a label', async 
 });
 
 test('the throttle slider and the gear toggle drive the input the plane gets', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/?mode=free');
   const slider = page.locator('#controls [data-control="throttle"]');
   await expect(slider).toHaveAttribute('aria-valuenow', '0');
   const track = await page.locator('#controls .throttle-track').boundingBox();
