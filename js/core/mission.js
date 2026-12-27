@@ -2,7 +2,9 @@
 // Free fly never creates a MissionState (design doc, component 4), so a null mission is
 // the whole of "no goal, no failure": every function here treats null as "nothing to do".
 
+import { APPROACH, approachFrame, inApproachCorridor } from '../world/approach.js';
 import { LANDMARKS } from '../world/landmarks.js';
+import { RUNWAY } from '../world/terrain.js';
 
 /** @typedef {import('../../types/contracts.js').BaseVehicleState} BaseVehicleState */
 /** @typedef {import('../../types/contracts.js').Landmark} Landmark */
@@ -13,6 +15,18 @@ import { LANDMARKS } from '../world/landmarks.js';
 
 /** The home runway's middle: where the arrow points once the fly-by is done. */
 export const HOME_POS = /** @type {const} */ ({ x: 0, y: 0, z: 0 });
+
+/**
+ * The far end of the approach corridor: on the extended centreline, `corridorLength` before
+ * the aim point. Home, the arrow points here until the plane is in the corridor (#60), so a
+ * child who follows it joins the one-way approach from the south.
+ */
+export const APPROACH_FAR_END = Object.freeze({
+  x: 0,
+  y: 0,
+  // toAim from z = 0 is the aim point's z.
+  z: approachFrame(HOME_POS, APPROACH.heading).toAim - APPROACH.corridorLength,
+});
 
 /**
  * @param {LandmarkId} target
@@ -69,13 +83,40 @@ export function arrow(state, target) {
 }
 
 /**
+ * Whether the plane is on the approach or past it over the runway: in the approach corridor,
+ * or above or on the runway strip beyond the aim point (where the corridor ends), so the
+ * arrow does not swing back to the corridor's far end during the flare and the rollout.
+ * @param {BaseVehicleState} state
+ * @returns {boolean}
+ */
+function onApproach(state) {
+  if (inApproachCorridor(state)) return true;
+  const f = approachFrame(state.pos, state.heading);
+  return f.toAim <= 0 && f.toAim >= -(RUNWAY.length - APPROACH.aimAlong)
+    && Math.abs(f.across) <= APPROACH.corridorHalfWidth;
+}
+
+/**
+ * Where the target card's arrow points (#60): the landmark, then home. Home it points at the
+ * far end of the approach corridor until the plane is on the approach, then at the runway,
+ * because landing is one way only (from the south) and the landing steps start in the corridor.
+ * @param {MissionState} mission
+ * @param {BaseVehicleState} state
+ * @returns {Vec3}
+ */
+export function arrowTarget(mission, state) {
+  if (mission.heading === 'home' && !onApproach(state)) return APPROACH_FAR_END;
+  return targetPos(mission);
+}
+
+/**
  * The arrow for the HUD, or null in free fly (no mission, so no arrow).
  * @param {MissionState | null} mission
  * @param {BaseVehicleState} state
  * @returns {number | null}
  */
 export function missionArrow(mission, state) {
-  return mission === null ? null : arrow(state, targetPos(mission));
+  return mission === null ? null : arrow(state, arrowTarget(mission, state));
 }
 
 /**

@@ -260,9 +260,9 @@ function holdCourse(s, heading, alt, speed) {
 
 /**
  * The scripted child: does what the co-pilot's current step says, steering by the target
- * card's arrow (the HUD's `missionArrow`), never by which leg the mission is on. Home, the
- * arrow points at the runway middle; the child flies out to the extended centreline and turns
- * in, the way a pattern joins an approach (getting there by the arrow alone is #60).
+ * card's arrow (the HUD's `missionArrow`), never by which leg the mission is on. Home, this
+ * child flies out to the extended centreline and turns in, the way a pattern joins an
+ * approach; getting there by the arrow alone (#60) is test/mission-home-arrow.test.js.
  * @param {PlaneState} s
  * @param {string} stepId
  * @param {number | null} arrowDeg the target card's arrow, degrees
