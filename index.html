@@ -11,10 +11,17 @@
   <style>
     html, body { margin: 0; height: 100%; overflow: hidden; background: #bfe3ff; }
     canvas#view { display: block; width: 100vw; height: 100vh; touch-action: none; }
+    #target-card { position: fixed; top: 12px; left: 12px; display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #fffd; border-radius: 12px; font: 20px sans-serif; }
+    #target-card[hidden], #flyby[hidden] { display: none; }
+    .target-picture { width: 48px; height: 48px; }
+    .target-arrow { display: inline-block; font-size: 40px; font-weight: bold; }
+    #flyby { position: fixed; top: 20%; left: 50%; transform: translateX(-50%); text-align: center; padding: 16px 24px; background: #ffeb99ee; border-radius: 16px; font: 24px sans-serif; }
   </style>
 </head>
 <body>
   <canvas id="view"></canvas>
+  <div id="target-card" hidden></div>
+  <div id="flyby" hidden></div>
   <script type="module">
     import { main } from './js/app/main.js';
     main(document);

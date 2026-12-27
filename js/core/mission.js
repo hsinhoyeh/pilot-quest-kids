@@ -1,11 +1,18 @@
 // mission.js — target choice, direction arrow, fly-by and stamp award. Pure.
-// STUB (slice 1): neutral values only. Slice 10 implements the mission.
+// Free fly never creates a MissionState (design doc, component 4), so a null mission is
+// the whole of "no goal, no failure": every function here treats null as "nothing to do".
+
+import { LANDMARKS } from '../world/landmarks.js';
 
 /** @typedef {import('../../types/contracts.js').BaseVehicleState} BaseVehicleState */
+/** @typedef {import('../../types/contracts.js').Landmark} Landmark */
 /** @typedef {import('../../types/contracts.js').LandmarkId} LandmarkId */
 /** @typedef {import('../../types/contracts.js').MissionState} MissionState */
 /** @typedef {import('../../types/contracts.js').SimEvent} SimEvent */
 /** @typedef {import('../../types/contracts.js').Vec3} Vec3 */
+
+/** The home runway's middle: where the arrow points once the fly-by is done. */
+export const HOME_POS = /** @type {const} */ ({ x: 0, y: 0, z: 0 });
 
 /**
  * @param {LandmarkId} target
@@ -16,44 +23,97 @@ export function createMission(target) {
 }
 
 /**
- * The first landmark in `order` without a stamp, looping when all are stamped.
+ * The first landmark in `order` without a stamp. When every landmark has a stamp it
+ * loops to the next one (by how many stamps there are), which celebrates but adds nothing.
  * @param {readonly string[]} stamps
  * @param {readonly LandmarkId[]} order
  * @returns {LandmarkId}
  */
 export function pickTarget(stamps, order) {
-  void stamps;
-  return order[0] ?? 'taipei101';
+  const fresh = order.find((id) => !stamps.includes(id));
+  if (fresh !== undefined) return fresh;
+  return order[stamps.length % Math.max(order.length, 1)] ?? 'taipei101';
 }
 
 /**
- * Bearing to the target relative to the heading, in degrees (-180..180).
+ * @param {LandmarkId} id
+ * @returns {Landmark | null}
+ */
+export function landmarkById(id) {
+  return LANDMARKS.find((l) => l.id === id) ?? null;
+}
+
+/**
+ * Where the mission wants the pilot to go now: the landmark, then home.
+ * @param {MissionState} mission
+ * @returns {Vec3}
+ */
+export function targetPos(mission) {
+  if (mission.heading === 'home') return HOME_POS;
+  return landmarkById(mission.target)?.pos ?? HOME_POS;
+}
+
+/**
+ * Bearing to the target relative to the heading, in degrees (-180..180):
+ * 0 ahead, +90 to the right, -90 to the left, 180 behind. Heading 0 faces +z and
+ * heading π/2 faces +x, as in the flight model.
  * @param {BaseVehicleState} state
- * @param {Vec3} targetPos
+ * @param {Vec3} target
  * @returns {number}
  */
-export function arrow(state, targetPos) {
-  void state; void targetPos;
-  return 0;
+export function arrow(state, target) {
+  const bearing = Math.atan2(target.x - state.pos.x, target.z - state.pos.z);
+  let rel = ((bearing - state.heading) * 180) / Math.PI;
+  rel = ((rel % 360) + 360) % 360; // 0..360
+  return rel > 180 ? rel - 360 : rel;
 }
 
 /**
+ * The arrow for the HUD, or null in free fly (no mission, so no arrow).
+ * @param {MissionState | null} mission
+ * @param {BaseVehicleState} state
+ * @returns {number | null}
+ */
+export function missionArrow(mission, state) {
+  return mission === null ? null : arrow(state, targetPos(mission));
+}
+
+/**
+ * Fires the fly-by once: in the air, inside the landmark's radius and below its
+ * `flybyAltMax`, the mission turns to the home runway. Anything else changes nothing.
  * @param {MissionState} mission
  * @param {BaseVehicleState} state
  * @returns {MissionState}
  */
 export function missionStep(mission, state) {
-  void state;
-  return mission;
+  if (mission.flownBy || mission.heading !== 'landmark' || state.onGround) return mission;
+  const lm = landmarkById(mission.target);
+  if (lm === null) return mission;
+  const dist = Math.hypot(state.pos.x - lm.pos.x, state.pos.z - lm.pos.z);
+  const alt = state.pos.y - lm.pos.y;
+  if (dist > lm.radius || alt > lm.flybyAltMax) return mission;
+  return { ...mission, flownBy: true, heading: 'home' };
 }
 
 /**
- * The landmark to stamp, only after a soft touchdown that follows a fly-by.
+ * The landmark just flown by between two mission states, for the celebration and fact.
+ * @param {MissionState | null} before
+ * @param {MissionState | null} after
+ * @returns {Landmark | null}
+ */
+export function flybyLandmark(before, after) {
+  if (before === null || after === null || before.flownBy || !after.flownBy) return null;
+  return landmarkById(after.target);
+}
+
+/**
+ * The landmark to stamp, only after a soft touchdown that follows a fly-by, and once.
+ * Null in free fly.
  * @param {MissionState | null} mission
  * @param {readonly SimEvent[]} events
  * @returns {LandmarkId | null}
  */
 export function stampAward(mission, events) {
-  void mission; void events;
-  return null;
+  if (mission === null || !mission.flownBy || mission.awarded !== null) return null;
+  return events.some((e) => e.type === 'touchdown') ? mission.target : null;
 }
