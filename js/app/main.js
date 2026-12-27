@@ -1,13 +1,17 @@
 // main.js — the composition root: owns the loop and wires core, adapters and view.
-// Slice 3: keyboard in, fixed-step airplane sim, cockpit view out. The co-pilot,
-// mission, HUD, touch controls and bump resets join the loop in later slices.
+// Slice 3: keyboard in, fixed-step airplane sim, cockpit view out. Slice 8 adds the co-pilot
+// bubble, the gauges and the bump reset (stepFlight); touch controls join in a later slice.
 
 import { DT, accumulate } from '../core/clock.js';
 import { NEUTRAL_INPUT, mapInput } from '../core/input-map.js';
 import { attachKeyboard } from '../input/keyboard.js';
 import { attachSunButton } from '../ui/sun-button.js';
 import { tierFlag } from '../view/quality.js';
+import { createCopilot } from '../core/copilot.js';
 import { createMission, flybyLandmark, landmarkById, missionArrow, missionStep, pickTarget } from '../core/mission.js';
+import { stepFlight } from './flight.js';
+import { renderCopilot } from '../ui/copilot-bubble.js';
+import { renderHud } from '../ui/hud.js';
 import { clearFlyby, FLYBY_SHOW_S, showFlyby } from '../ui/flyby.js';
 import { renderTargetCard } from '../ui/target-card.js';
 import { createView } from '../view/scene.js';
@@ -16,6 +20,9 @@ import { ORDER } from '../world/landmarks.js';
 import { HOME_RUNWAY_START, WORLD } from '../world/terrain.js';
 import { inApproachCorridor } from '../world/approach.js';
 import { SUN_PRESETS, advanceClock, nextSunPreset, sunAt } from '../world/sun.js';
+
+/** Seconds the "bump, try again" line stays up before the repeated prompt replaces it. */
+const BUMP_SHOW_S = 1.5;
 
 /**
  * Starts free flight from the home runway on the page's `canvas#view`.
@@ -47,6 +54,12 @@ export function main(doc) {
   /** @type {import('../../types/contracts.js').MissionState | null} */
   let mission = new URLSearchParams(win.location.search).get('mode') === 'mission'
     ? createMission(pickTarget([], ORDER)) : null;
+  const copilotBubble = doc.getElementById('copilot');
+  const hud = doc.getElementById('hud');
+  let copilot = createCopilot(mission === null ? 'free' : 'mission', state.tick);
+  const opening = module.guidance[copilot.mode][0];
+  if (copilotBubble && opening) renderCopilot(copilotBubble, [{ key: opening.promptKey, kind: 'prompt' }]); // up before the first refresh
+  let bumpLeft = 0; // seconds the "bump, try again" line is held before the prompt takes over
   const card = doc.getElementById('target-card');
   const celebration = doc.getElementById('flyby');
   let flybyLeft = 0;
@@ -64,7 +77,16 @@ export function main(doc) {
     for (let i = 0; i < r.steps; i++) {
       input = mapInput(input, { keys: keyboard.read(), buttons: [], slider: null }, DT);
       prev = state;
-      state = module.step(state, input, ctx).state; // events feed the co-pilot from slice 5
+      const flight = stepFlight(module, state, copilot, input, ctx, mission);
+      state = flight.state;
+      copilot = flight.copilot;
+      input = flight.input;
+      if (flight.bumped) { prev = state; bumpLeft = BUMP_SHOW_S; } // no smear from the wreck to the reset
+      if (copilotBubble) {
+        if (flight.bumped) renderCopilot(copilotBubble, [{ key: 'bump_tryAgain', kind: 'hint' }, ...flight.lines]);
+        else if (bumpLeft <= 0) renderCopilot(copilotBubble, flight.lines);
+      }
+      bumpLeft = Math.max(0, bumpLeft - DT);
       hours = advanceClock(hours, DT);
       if (mission !== null) {
         const next = missionStep(mission, state);
@@ -74,6 +96,8 @@ export function main(doc) {
       }
     }
     const arrow = missionArrow(mission, state);
+    const phase = module.guidance[copilot.mode][copilot.stepIndex]?.phase ?? 'done';
+    if (hud) renderHud(hud, module.gauges(state, phase), arrow);
     if (celebration && flybyLeft > 0 && (flybyLeft -= r.steps * DT) <= 0) clearFlyby(celebration);
     if (card) renderTargetCard(card, mission === null ? null : landmarkById(mission.target), arrow, mission?.heading === 'home');
     view.render({ vehicle: state, prev, sky: sunAt(hours), arrow, glidePath: inApproachCorridor(state) }, acc / DT);

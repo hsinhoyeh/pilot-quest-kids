@@ -2,8 +2,8 @@
 // Slice 3: throttle, ground roll, liftoff and pitch-driven climb. Slice 7 adds bank
 // and the assists (level, no stall, ceiling, world edge). Slice 11: classifyContact
 // turns a landing contact into touchdown{soft} or a bump, and resetAfterBump returns
-// the calm checkpoint state, keyed by the co-pilot's checkpoint (#34). Rolling off the
-// runway on the ground is slice 8's to wire.
+// the calm checkpoint state, keyed by the co-pilot's checkpoint (#34). Slice 8: rolling
+// off the runway on the ground is a bump too.
 //
 // Axes: x east, y up, z north (metres). Heading is radians clockwise from north,
 // so heading 0 rolls along +z and heading π/2 along +x. Pitch is radians, + = nose up.
@@ -105,6 +105,12 @@ export function stepPlane(s, input, ctx) {
   const x = s.pos.x + Math.sin(s.heading) * ground * dt;
   const z = s.pos.z + Math.cos(s.heading) * ground * dt;
   const floor = world.heightAt(x, z);
+  if (s.onGround && onGround && world.runwayAt(x, z) === null && world.runwayAt(0, z) !== null) {
+    // Still rolling, but off the runway's side edge (the centreline at this z is on it): a
+    // gentle bump. Rolling past either end is not one yet, see the open question on #11.
+    const roll = classifyContact({ airborne: false, sink: 0, gear: input.gear, onRunway: false, speed });
+    if (roll) events.push(roll);
+  }
   let vs = onGround ? 0 : speed * Math.sin(pitch);
   let y = onGround ? floor : s.pos.y + vs * dt;
   if (!onGround && y <= floor) {

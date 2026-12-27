@@ -14,6 +14,17 @@
     .sun-button { position: fixed; top: 12px; right: 12px; width: 64px; height: 64px; border: 0; border-radius: 50%;
                   font-size: 36px; line-height: 64px; padding: 0; background: rgba(255, 255, 255, .55); cursor: pointer; }
     #target-card { position: fixed; top: 12px; left: 12px; display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #fffd; border-radius: 12px; font: 20px sans-serif; }
+    #hud { position: fixed; bottom: 16px; left: 16px; display: flex; gap: 16px; }
+    .gauge { width: 140px; height: 28px; border: 3px solid #fffd; border-radius: 14px; background: #0006; overflow: hidden; }
+    .gauge-fill { height: 100%; transition: width .1s linear; }
+    .gauge-green .gauge-fill { background: #2ecc71; }
+    .gauge-yellow .gauge-fill { background: #f1c40f; }
+    .gauge-red .gauge-fill { background: #e74c3c; }
+    #copilot { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); max-width: 60%; padding: 12px 20px; background: #fffe; border-radius: 16px; font: 26px sans-serif; text-align: center; }
+    #copilot:empty { display: none; }
+    .copilot-line { margin: 4px 0; }
+    .copilot-praise { color: #1e8449; }
+    .copilot-hint { font-size: 20px; color: #555; }
     #target-card[hidden], #flyby[hidden] { display: none; }
     .target-picture { width: 48px; height: 48px; }
     .target-arrow { display: inline-block; font-size: 40px; font-weight: bold; }
@@ -22,6 +33,8 @@
 </head>
 <body>
   <canvas id="view"></canvas>
+  <div id="hud"></div>
+  <div id="copilot" aria-live="polite"></div>
   <div id="target-card" hidden></div>
   <div id="flyby" hidden></div>
   <script type="module">
