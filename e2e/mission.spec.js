@@ -5,9 +5,10 @@
 // golden pilot (test/support/golden-pilot.js, the same one the Node mission test flies)
 // through setPilot. Every step takes a screenshot (test-results/), the /qa-e2e-test shape.
 // The takeoff half asserts the rendered co-pilot bubble (each step's zh-TW prompt) and HUD
-// (speed zone, altitude reading), the input → sim → co-pilot → HUD wiring of §9. The bubble
-// is asserted only through takeoff: the cruise and landing prompts (PRD S5 fly-by/head-home,
-// S6 landing guidance) don't show in a mission today and aren't asserted until #58 lands.
+// (speed zone, altitude reading), the input → sim → co-pilot → HUD wiring of §9. Since #58
+// the cruise steps are real, so the bubble is also asserted through the cruise prompts the
+// golden pilot flies past (turn to the target, fly to it, fly-by, head home: PRD S5) and the
+// first landing prompt (slow down: PRD S6) once the plane enters the approach corridor.
 import { expect, test } from '@playwright/test';
 
 /** @typedef {import('@playwright/test').Page} Page */
@@ -142,8 +143,8 @@ test('happy path mission: start → airplane → mission → touch takeoff → c
   await expect(page.locator('#controls [data-control="gear"]')).toHaveAttribute('aria-pressed', 'false');
   snap = await advanceUntil(page, (s) => s.phase !== 'takeoff', 20);
   expect(snap.vehicle.onGround).toBe(false);
-  // #58: the cruise steps are stubs today, so the bubble stays on turnToTarget for the rest
-  // of the mission. Flip this to the real cruise/landing prompts when #58 lands.
+  // The first cruise step: turn toward the landmark on the target card.
+  expect(snap.stepId).toBe('turnToTarget');
   await expectPrompt(page, 'cp_turnToTarget');
   await screenshot('takeoff-done-gear-up');
 
@@ -154,7 +155,16 @@ test('happy path mission: start → airplane → mission → touch takeoff → c
     const golden = await import(url);
     /** @type {{ pqk: TestApi }} */ (/** @type {unknown} */ (window)).pqk.setPilot(golden.missionPilot(1));
   });
-  snap = await advanceUntil(page, (s) => s.mission?.flownBy === true, 300, 2);
+  // Pointing at the landmark: the bubble moves on to "fly to it"...
+  snap = await advanceUntil(page, (s) => s.stepId !== 'turnToTarget', 60);
+  expect(snap.stepId).toBe('flyToTarget');
+  await expectPrompt(page, 'cp_flyToTarget');
+  await screenshot('cruise-fly-to-target');
+  // ...and close to it, to the fly-by prompt.
+  snap = await advanceUntil(page, (s) => s.stepId !== 'flyToTarget', 300, 1);
+  expect(snap.stepId).toBe('flyby');
+  await expectPrompt(page, 'cp_flyby');
+  snap = await advanceUntil(page, (s) => s.mission?.flownBy === true, 60);
   await screenshot('cruise-fly-by');
 
   // 5. Fly-by: the celebration names the landmark and tells its fact.
@@ -162,8 +172,17 @@ test('happy path mission: start → airplane → mission → touch takeoff → c
   await expect(page.locator('#flyby .flyby-name')).toContainText('101');
   await expect(page.locator('#flyby .flyby-fact')).not.toBeEmpty();
   expect(snap.mission?.heading).toBe('home');
+  // The fly-by finishes the flyby step: the bubble says to head home.
+  snap = await advanceUntil(page, (s) => s.stepId === 'headHome', 2, 0.1);
+  await expectPrompt(page, 'cp_headHome');
+  await screenshot('cruise-head-home');
 
-  // 6. Landing: home, a soft touchdown on the runway, and the stamp awarded once stopped.
+  // 6. Landing: entering the approach corridor finishes headHome and starts the landing
+  // steps; then a soft touchdown on the runway, and the stamp awarded once stopped.
+  snap = await advanceUntil(page, (s) => s.phase !== 'cruise', 300, 1);
+  expect(snap.stepId).toBe('slowDown');
+  await expectPrompt(page, 'cp_slowDown');
+  await screenshot('landing-slow-down');
   snap = await advanceUntil(page, (s) => s.mission?.awarded !== null && s.vehicle.onGround, 420, 2);
   expect(snap.mission?.awarded).toBe('taipei101');
   await screenshot('landing-touchdown');

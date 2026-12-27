@@ -130,6 +130,12 @@ test('cruise script: the four cruise steps sit between takeoff and landing, phas
   assert.equal(SCRIPT.mission[indexOf('headHome') + 1]?.id, 'slowDown', 'headHome hands over to the landing script');
 });
 
+// The table tests above read their windows from CRUISE_TUNING, so changing a value there
+// would fail none of them. This pins the thresholds #58 proposed: change them here on purpose.
+test('cruise script: the thresholds are the ones #58 proposed (arrow within 20°, 3 landmark radii)', () => {
+  assert.deepEqual({ ...CRUISE_TUNING }, { turnToTargetDeg: 20, flyToTargetRadii: 3 });
+});
+
 test('cruise script: free fly stays takeoff only, with no cruise steps', () => {
   assert.deepEqual(SCRIPT.free.map((s) => s.id), ['throttleUp', 'reachGreen', 'pullUp', 'gearUp']);
 });
