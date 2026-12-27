@@ -5,8 +5,12 @@
 import { DT, accumulate } from '../core/clock.js';
 import { NEUTRAL_INPUT, mapInput } from '../core/input-map.js';
 import { attachKeyboard } from '../input/keyboard.js';
+import { createMission, flybyLandmark, landmarkById, missionArrow, missionStep, pickTarget } from '../core/mission.js';
+import { clearFlyby, FLYBY_SHOW_S, showFlyby } from '../ui/flyby.js';
+import { renderTargetCard } from '../ui/target-card.js';
 import { createView } from '../view/scene.js';
 import { spawnVehicle } from '../vehicles/registry.js';
+import { ORDER } from '../world/landmarks.js';
 import { HOME_RUNWAY_START, WORLD } from '../world/terrain.js';
 import { SUN_PRESETS, sunAt } from '../world/sun.js';
 
@@ -32,6 +36,15 @@ export function main(doc) {
   const view = createView();
   view.init(canvas, WORLD, module.modelId);
 
+  // Free fly (the default) has no mission at all; `?mode=mission` picks a landmark.
+  // The start screen (slice 4) will choose the mode and pass the real stamps.
+  /** @type {import('../../types/contracts.js').MissionState | null} */
+  let mission = new URLSearchParams(win.location.search).get('mode') === 'mission'
+    ? createMission(pickTarget([], ORDER)) : null;
+  const card = doc.getElementById('target-card');
+  const celebration = doc.getElementById('flyby');
+  let flybyLeft = 0;
+
   let acc = 0;
   /** @type {number | null} */
   let last = null;
@@ -46,8 +59,17 @@ export function main(doc) {
       input = mapInput(input, { keys: keyboard.read(), buttons: [], slider: null }, DT);
       prev = state;
       state = module.step(state, input, ctx).state; // events feed the co-pilot from slice 5
+      if (mission !== null) {
+        const next = missionStep(mission, state);
+        const landmark = flybyLandmark(mission, next);
+        if (landmark !== null && celebration) { showFlyby(celebration, landmark); flybyLeft = FLYBY_SHOW_S; }
+        mission = next;
+      }
     }
-    view.render({ vehicle: state, prev, sky, arrow: null, glidePath: false }, acc / DT);
+    const arrow = missionArrow(mission, state);
+    if (celebration && flybyLeft > 0 && (flybyLeft -= r.steps * DT) <= 0) clearFlyby(celebration);
+    if (card) renderTargetCard(card, mission === null ? null : landmarkById(mission.target), arrow, mission?.heading === 'home');
+    view.render({ vehicle: state, prev, sky, arrow, glidePath: false }, acc / DT);
     raf = win.requestAnimationFrame(frame);
   };
 
