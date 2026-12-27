@@ -1,6 +1,7 @@
 // dynamics.js — arcade flight model for the airplane. Pure and deterministic.
-// Slice 3: throttle, ground roll, liftoff and pitch-driven climb. Slice 7 adds bank
-// and the assists (level, no stall, ceiling, world edge). Slice 11: classifyContact
+// Slice 3: throttle, ground roll, liftoff and pitch-driven climb. Slice 7: bank turns
+// the heading, and the assists: level (released controls decay to level), no stall (an
+// airborne speed floor with the nose lowering near it), ceiling and world edge. Slice 11: classifyContact
 // turns a landing contact into touchdown{soft} or a bump, and resetAfterBump returns
 // the calm checkpoint state, keyed by the co-pilot's checkpoint (#34). Slice 8: rolling
 // off the runway on the ground is a bump too.
@@ -38,6 +39,13 @@ export const TUNING = Object.freeze({
   recoverHeight: 300,    // m above the ground where a bump on a no-checkpoint (cruise) step resumes
   recoverMargin: 50,     // m above the world's highest ground that the same reset never goes below
   recoverSpeed: 46,      // m/s there: slow, but well above the no-stall floor
+  bankRateDeg: 45,       // °/s of roll at full bank input
+  kTurn: 3,              // yaw rate = kTurn·g·tan(bank)/speed: full bank turns 16°/s at 60 m/s
+  levelInputMin: 0.05,   // |pitch| or |bank| input at or below this counts as released (level assist)
+  stallMargin: 6,        // m/s above vMinAir where the nose-up limit starts shrinking to level
+  noseDownRateDeg: 5,    // °/s the nose lowers by itself (no stall, ceiling)
+  ceilingBand: 100,      // m above the ceiling where the nose-up limit reaches -maxPitch
+  edgeTurnDeg: 45,       // heading error to the centre that gets full assist bank near the edge
 });
 
 const DEG = Math.PI / 180;
@@ -49,6 +57,61 @@ const DEG = Math.PI / 180;
  * @returns {number}
  */
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
+
+/**
+ * @param {number} a radians
+ * @returns {number} the same angle in (-π, π]; unchanged when already in range
+ */
+function wrap(a) {
+  if (a > Math.PI) return a - 2 * Math.PI;
+  if (a <= -Math.PI) return a + 2 * Math.PI;
+  return a;
+}
+
+/**
+ * One step of an attitude angle: driven by the input, or decaying to level when the input is
+ * released (level assist, time constant `levelTau`), then clamped to ±max.
+ * @param {number} angle radians
+ * @param {number} input -1..1
+ * @param {number} rate radians per second at full input
+ * @param {number} max radians
+ * @param {number} dt
+ * @returns {number}
+ */
+function attitude(angle, input, rate, max, dt) {
+  const next = Math.abs(input) > TUNING.levelInputMin
+    ? angle + input * rate * dt
+    : angle * Math.exp(-dt / TUNING.levelTau);
+  return clamp(next, -max, max);
+}
+
+/**
+ * The highest the nose may point (radians) at this speed and altitude: level at the no-stall
+ * floor, rising to full over `stallMargin`, and below level above the ceiling.
+ * @param {number} speed
+ * @param {number} y
+ * @returns {number}
+ */
+function noseLimit(speed, y) {
+  const maxPitch = TUNING.maxPitchDeg * DEG;
+  const stall = maxPitch * clamp((speed - TUNING.vMinAir) / TUNING.stallMargin, 0, 1);
+  const ceiling = -maxPitch * clamp((y - TUNING.ceiling) / TUNING.ceilingBand, 0, 1);
+  return Math.min(stall, y > TUNING.ceiling ? ceiling : maxPitch);
+}
+
+/**
+ * The bank input the world-edge assist gives within `edgeMargin` of the edge, turning the
+ * plane toward the centre; null farther in, where the pilot's input stands.
+ * @param {PlaneState} s
+ * @param {WorldQuery} world
+ * @returns {number | null}
+ */
+function edgeAssist(s, world) {
+  const { x, z } = s.pos;
+  if (Math.max(Math.abs(x), Math.abs(z)) <= world.halfSize - TUNING.edgeMargin) return null;
+  const err = wrap(Math.atan2(-x, -z) - s.heading);
+  return clamp(err / (TUNING.edgeTurnDeg * DEG), -1, 1);
+}
 
 /**
  * @param {SpawnPoint} at
@@ -87,6 +150,8 @@ export function stepPlane(s, input, ctx) {
   const events = [];
   let onGround = s.onGround;
   let pitch = s.pitch;
+  let bank = 0;
+  let heading = s.heading;
   if (onGround) {
     // Liftoff needs rotate speed (checked on the speed entering this step) and nose-up input.
     if (s.speed >= TUNING.vRotate && pitchIn > TUNING.pitchInputMin) {
@@ -97,14 +162,21 @@ export function stepPlane(s, input, ctx) {
       pitch = 0;
     }
   } else {
-    pitch = clamp(pitch + pitchIn * TUNING.pitchRateDeg * DEG * dt, -maxPitch, maxPitch);
+    pitch = attitude(s.pitch, pitchIn, TUNING.pitchRateDeg * DEG, maxPitch, dt);
+    // No stall and ceiling: the nose cannot rise past the limit, and above it lowers gently.
+    const limit = noseLimit(s.speed, s.pos.y);
+    if (pitch > limit) pitch = Math.min(pitch, Math.max(limit, s.pitch - TUNING.noseDownRateDeg * DEG * dt));
+    const bankIn = edgeAssist(s, world) ?? clamp(input.bank, -1, 1);
+    bank = attitude(s.bank, bankIn, TUNING.bankRateDeg * DEG, TUNING.maxBankDeg * DEG, dt);
   }
 
   const accel = (throttle * TUNING.vMax - s.speed) / TUNING.speedTau - TUNING.g * Math.sin(pitch);
-  const speed = Math.max(s.speed + accel * dt, 0);
+  // No stall: in the air the speed never falls below vMinAir.
+  const speed = Math.max(s.speed + accel * dt, onGround ? 0 : TUNING.vMinAir);
+  if (!onGround) heading = wrap(heading + TUNING.kTurn * TUNING.g * Math.tan(bank) / speed * dt);
   const ground = speed * Math.cos(pitch);
-  const x = s.pos.x + Math.sin(s.heading) * ground * dt;
-  const z = s.pos.z + Math.cos(s.heading) * ground * dt;
+  const x = s.pos.x + Math.sin(heading) * ground * dt;
+  const z = s.pos.z + Math.cos(heading) * ground * dt;
   const floor = world.heightAt(x, z);
   if (s.onGround && onGround && world.runwayAt(x, z) === null && world.runwayAt(0, z) !== null) {
     // Still rolling, but off the runway's side edge (the centreline at this z is on it): a
@@ -123,6 +195,7 @@ export function stepPlane(s, input, ctx) {
     y = floor;
     vs = 0;
     pitch = 0;
+    bank = 0;
     onGround = true;
   }
 
@@ -130,7 +203,9 @@ export function stepPlane(s, input, ctx) {
     state: {
       ...s,
       pos: { x, y, z },
+      heading,
       pitch,
+      bank,
       speed,
       vs,
       onGround,

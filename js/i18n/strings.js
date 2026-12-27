@@ -78,6 +78,15 @@ export const EN = /** @type {const} */ ({
 
   // sun icon
   sun_button: 'Change the time',
+
+  // cockpit controls (slice 7): short labels under each control's icon
+  ctl_throttle: 'Throttle',
+  ctl_up: 'Up',
+  ctl_down: 'Down',
+  ctl_left: 'Left',
+  ctl_right: 'Right',
+  ctl_flaps: 'Flaps',
+  ctl_gear: 'Gear',
 });
 
 /** @type {Readonly<Record<keyof typeof EN, string>>} */
@@ -148,4 +157,12 @@ export const ZH_TW = {
   lm_bigben_fact: '大笨鐘是一個大時鐘。',
 
   sun_button: '換時間',
+
+  ctl_throttle: '油門',
+  ctl_up: '上',
+  ctl_down: '下',
+  ctl_left: '左',
+  ctl_right: '右',
+  ctl_flaps: '襟翼',
+  ctl_gear: '輪子',
 };

@@ -1,5 +1,5 @@
-// Flight core: ground roll, liftoff and determinism (design doc, Test strategy §2).
-// Assists (level, no stall, ceiling, world edge) are slice 7; ground contact is slice 11.
+// Flight core: ground roll, liftoff, determinism, bank and the assists (level, no stall,
+// ceiling, world edge) (design doc, Test strategy §2). Ground contact is in contact.test.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -177,4 +177,184 @@ test('deterministic: the same seeded input stream gives identical state after 36
   for (const [k, v] of Object.entries(a.state.pos)) assert.ok(Number.isFinite(v), `pos.${k} is finite`);
   const c = run(AIRPLANE.spawn(HOME_RUNWAY_START), 36000, seededPilot(8));
   assert.notDeepEqual(c.state, a.state, 'a different seed gives a different flight');
+});
+
+/**
+ * An airborne plane, level unless told otherwise.
+ * @param {Partial<PlaneState>} over
+ * @returns {PlaneState}
+ */
+function flying(over) {
+  return { ...AIRPLANE.spawn({ pos: { x: 0, y: 800, z: 0 }, heading: 0, airborne: true, speed: 60 }), ...over };
+}
+
+const LEVEL_CASES = [
+  { name: 'pitch +15°', over: { pitch: 15 * DEG } },
+  { name: 'pitch -15°', over: { pitch: -15 * DEG } },
+  { name: 'bank +30°', over: { bank: 30 * DEG } },
+  { name: 'bank -30°', over: { bank: -30 * DEG } },
+  { name: 'pitch +15° and bank -30°', over: { pitch: 15 * DEG, bank: -30 * DEG } },
+];
+for (const c of LEVEL_CASES) {
+  test(`releasing the controls levels the plane within 3 s: ${c.name}`, () => {
+    const { state, events } = run(flying(c.over), 3 / DT, () => ({ ...NEUTRAL_INPUT, throttle: 0.6 }));
+    assert.deepEqual(events, []);
+    assert.ok(Math.abs(state.pitch) < 1 * DEG, `pitch ${(state.pitch / DEG).toFixed(2)}° after 3 s`);
+    assert.ok(Math.abs(state.bank) < 1 * DEG, `bank ${(state.bank / DEG).toFixed(2)}° after 3 s`);
+  });
+}
+
+test('level assist waits for the release: a held input keeps its attitude', () => {
+  const held = run(flying({ bank: 20 * DEG, pitch: 5 * DEG }), 60, () => ({ ...NEUTRAL_INPUT, throttle: 0.6, pitch: 1, bank: 1 })).state;
+  assert.ok(held.bank > 20 * DEG && held.pitch > 5 * DEG, `bank ${held.bank / DEG}°, pitch ${held.pitch / DEG}°`);
+});
+
+test('no stall: idle throttle and full nose-up for 60 s keeps speed >= vMinAir and lowers the nose', () => {
+  const IDLE_UP = { ...NEUTRAL_INPUT, throttle: 0, pitch: 1 };
+  let s = flying({ pos: { x: 0, y: 1000, z: 0 }, speed: 60, pitch: 15 * DEG });
+  let minSpeed = Infinity;
+  for (let i = 0; i < 60 / DT; i++) {
+    s = AIRPLANE.step(s, IDLE_UP, CTX).state;
+    minSpeed = Math.min(minSpeed, s.speed);
+  }
+  assert.equal(s.onGround, false);
+  assert.ok(minSpeed >= TUNING.vMinAir, `lowest speed ${minSpeed.toFixed(2)} m/s`);
+  assert.ok(s.pitch <= 0.5 * DEG, `the nose came down to ${(s.pitch / DEG).toFixed(2)}° though the stick is held up`);
+});
+
+test('no stall: the repro from #10 (20 s full throttle nose-up, then 60 s idle nose-up) never drops below vMinAir', () => {
+  const climb = run(AIRPLANE.spawn(HOME_RUNWAY_START), 20 / DT, () => FULL_THROTTLE_UP).state;
+  assert.equal(climb.onGround, false);
+  let s = climb;
+  for (let i = 0; i < 60 / DT; i++) {
+    s = AIRPLANE.step(s, { ...NEUTRAL_INPUT, pitch: 1 }, CTX).state;
+    if (!s.onGround) assert.ok(s.speed >= TUNING.vMinAir, `${s.speed} m/s at tick ${s.tick}`);
+  }
+  assert.ok(s.speed >= TUNING.vMinAir, `ended at ${s.speed.toFixed(2)} m/s`);
+});
+
+test('no stall: pushing the nose down at the floor still speeds the plane up', () => {
+  const slow = flying({ speed: TUNING.vMinAir, throttle: 0 });
+  const after = run(slow, 3 / DT, () => ({ ...NEUTRAL_INPUT, pitch: -1 })).state;
+  assert.ok(after.speed > TUNING.vMinAir + 1, `${after.speed.toFixed(1)} m/s`);
+});
+
+test('bank turns the heading the same way, and the turn rate grows with bank', () => {
+  const CASES = [
+    { name: 'right bank turns right', input: 1, sign: 1 },
+    { name: 'left bank turns left', input: -1, sign: -1 },
+  ];
+  for (const c of CASES) {
+    const s = run(flying({}), 2 / DT, () => ({ ...NEUTRAL_INPUT, throttle: 0.6, bank: c.input })).state;
+    assert.ok(Math.sign(s.heading) === c.sign && Math.abs(s.heading) > 1 * DEG, `${c.name}: heading ${(s.heading / DEG).toFixed(1)}°`);
+    assert.ok(Math.abs(s.bank) <= TUNING.maxBankDeg * DEG + 1e-12, `${c.name}: bank within ±30°`);
+  }
+  /** @param {number} deg */
+  const turnRate = (deg) => AIRPLANE.step(flying({ bank: deg * DEG }), { ...NEUTRAL_INPUT, throttle: 0.6, bank: 1 }, CTX).state.heading / DT;
+  const [r5 = 0, r15 = 0, r30 = 0] = [5, 15, 30].map(turnRate);
+  const rates = [r5, r15, r30];
+  assert.ok(r5 > 0 && r5 < r15 && r15 < r30, `rates ${rates.map((r) => (r / DEG).toFixed(2)).join(' < ')} °/s`);
+});
+
+test('bank is limited to ±30° and does nothing on the ground', () => {
+  const right = run(flying({}), 5 / DT, () => ({ ...NEUTRAL_INPUT, throttle: 0.6, bank: 1 })).state;
+  assert.ok(Math.abs(right.bank - TUNING.maxBankDeg * DEG) < 1e-12, `${right.bank / DEG}°`);
+  const rolling = run(rollingAt(20), 60, () => ({ ...NEUTRAL_INPUT, throttle: 0.5, bank: 1 })).state;
+  assert.equal(rolling.bank, 0);
+  assert.equal(rolling.heading, HOME_RUNWAY_START.heading);
+});
+
+test('heading stays in (-π, π] through full circles', () => {
+  const s = run(flying({}), 120 / DT, () => ({ ...NEUTRAL_INPUT, throttle: 0.6, bank: 1 })).state;
+  assert.ok(s.heading > -Math.PI && s.heading <= Math.PI, `${s.heading}`);
+});
+
+const EDGE = WORLD.halfSize - TUNING.edgeMargin;
+const EDGE_CASES = [
+  { name: 'east at cruise', pos: { x: EDGE, z: 0 }, heading: 90 * DEG, throttle: 0.6 },
+  { name: 'east at full throttle', pos: { x: EDGE, z: 0 }, heading: 90 * DEG, throttle: 1 },
+  { name: 'west at full throttle', pos: { x: -EDGE, z: 2000 }, heading: -90 * DEG, throttle: 1 },
+  { name: 'north at full throttle', pos: { x: -3000, z: EDGE }, heading: 0, throttle: 1 },
+  { name: 'south at full throttle', pos: { x: 0, z: -EDGE }, heading: 180 * DEG, throttle: 1 },
+  { name: 'into the north-east corner', pos: { x: EDGE, z: EDGE }, heading: 45 * DEG, throttle: 1 },
+  { name: 'skimming the edge north', pos: { x: EDGE + 500, z: 0 }, heading: 0, throttle: 1 },
+];
+for (const c of EDGE_CASES) {
+  test(`world edge: holding a heading outward turns the plane back inside the bounds, with no event: ${c.name}`, () => {
+    let s = flying({ pos: { x: c.pos.x, y: 800, z: c.pos.z }, heading: c.heading, speed: 30 + 60 * c.throttle });
+    const input = { ...NEUTRAL_INPUT, throttle: c.throttle };
+    let far = 0;
+    for (let i = 0; i < 120 / DT; i++) {
+      const out = AIRPLANE.step(s, input, CTX);
+      assert.deepEqual(out.events, [], `no event at tick ${i}`);
+      s = out.state;
+      far = Math.max(far, Math.abs(s.pos.x), Math.abs(s.pos.z));
+    }
+    assert.ok(far < WORLD.halfSize, `stayed inside: furthest ${far.toFixed(0)} m of ${WORLD.halfSize}`);
+    assert.ok(Math.max(Math.abs(s.pos.x), Math.abs(s.pos.z)) < EDGE + 100, `back toward the centre: (${s.pos.x.toFixed(0)}, ${s.pos.z.toFixed(0)})`);
+  });
+}
+
+test('world edge: no assist well inside the bounds', () => {
+  const s = run(flying({ heading: 90 * DEG }), 10 / DT, () => ({ ...NEUTRAL_INPUT, throttle: 0.6 })).state;
+  assert.equal(s.heading, 90 * DEG);
+  assert.equal(s.bank, 0);
+});
+
+test('ceiling: full climb never exceeds ceiling + 50 m', () => {
+  let s = flying({ pos: { x: 0, y: 1300, z: 0 }, speed: 70 });
+  let top = 0;
+  for (let i = 0; i < 180 / DT; i++) {
+    s = AIRPLANE.step(s, FULL_THROTTLE_UP, CTX).state;
+    top = Math.max(top, s.pos.y);
+  }
+  assert.ok(top <= TUNING.ceiling + 50, `topped out at ${top.toFixed(1)} m`);
+  assert.ok(top > TUNING.ceiling - 50, `but it did climb to the ceiling: ${top.toFixed(1)} m`);
+  assert.ok(s.speed >= TUNING.vMinAir);
+});
+
+/**
+ * A random airborne start and a new random input every half second.
+ * @param {number} seed
+ * @returns {{ start: PlaneState; inputAt: (i: number) => ControlInput }}
+ */
+function fuzzCase(seed) {
+  const rand = rng(seed);
+  const span = WORLD.halfSize - 200;
+  const start = flying({
+    pos: { x: span * (2 * rand() - 1), y: 400 + 1100 * rand(), z: span * (2 * rand() - 1) },
+    heading: Math.PI * (2 * rand() - 1),
+    speed: TUNING.vMinAir + 60 * rand(),
+  });
+  /** @type {ControlInput} */
+  let current = NEUTRAL_INPUT;
+  return {
+    start,
+    inputAt: (i) => {
+      if (i % 30 === 0) {
+        current = { throttle: rand(), pitch: 2 * rand() - 1, bank: 2 * rand() - 1, flaps: rand() < 0.5, gear: rand() < 0.5 };
+      }
+      return current;
+    },
+  };
+}
+
+test('fuzz: 500 seeded random input sequences stay finite and inside the pitch, bank, altitude and speed limits', () => {
+  const maxPitch = TUNING.maxPitchDeg * DEG + 1e-12;
+  const maxBank = TUNING.maxBankDeg * DEG + 1e-12;
+  const maxSpeed = TUNING.vMax + TUNING.g * Math.sin(TUNING.maxPitchDeg * DEG) * TUNING.speedTau + 1e-9; // terminal speed in a full dive
+  for (let seed = 1; seed <= 500; seed++) {
+    const { start, inputAt } = fuzzCase(seed);
+    run(start, 600, (i, s) => {
+      const where = `seed ${seed}, tick ${i}`;
+      for (const v of [s.pos.x, s.pos.y, s.pos.z, s.heading, s.pitch, s.bank, s.speed, s.vs]) assert.ok(Number.isFinite(v), where);
+      assert.ok(Math.abs(s.pitch) <= maxPitch, `${where}: pitch ${s.pitch / DEG}°`);
+      assert.ok(Math.abs(s.bank) <= maxBank, `${where}: bank ${s.bank / DEG}°`);
+      assert.ok(s.pos.y <= TUNING.ceiling + 50, `${where}: altitude ${s.pos.y}`);
+      assert.ok(s.pos.y >= WORLD.heightAt(s.pos.x, s.pos.z), `${where}: below the ground`);
+      assert.ok(s.speed <= maxSpeed, `${where}: speed ${s.speed}`);
+      if (!s.onGround) assert.ok(s.speed >= TUNING.vMinAir, `${where}: speed ${s.speed} below the floor`);
+      return inputAt(i);
+    });
+  }
 });
