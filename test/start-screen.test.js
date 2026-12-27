@@ -108,3 +108,74 @@ test('showScreen: shows exactly the named screen', () => {
   showScreen(/** @type {any} */ (root), 'start');
   assert.deepEqual(screens.map((s) => s.hidden), [false, true, true]);
 });
+
+// ---- the ship card (#71): selectable only when the registry says available ----------------
+
+/** The registry as a test sees it with the ship switched on (the real one keeps it off until #72). */
+const SHIP_ON = REGISTRY.map((r) => (r.id === 'ship' ? { ...r, available: true } : r));
+
+/** @param {typeof REGISTRY} registry */
+function setupWith(registry) {
+  const root = makeRoot();
+  /** @type {string[]} */
+  const log = [];
+  renderStart(/** @type {any} */ (root), {
+    registry, i18n: createI18n('en'),
+    onStart: (mode, vehicle) => log.push(`start:${mode}:${vehicle}`),
+    onLang: () => {}, onPassport: () => {},
+  });
+  return { root, log };
+}
+
+test('start: the real registry still keeps the ship unavailable until #72 flips it', () => {
+  assert.equal(REGISTRY.find((r) => r.id === 'ship')?.available, false);
+});
+
+test('start: with the ship available (test override) its card is enabled, has no coming-soon, and selects on tap', () => {
+  const { root, log } = setupWith(SHIP_ON);
+  const cards = byClass(root, 'vehicle-card');
+  const ship = cards.find((c) => c.attrs['data-vehicle'] === 'ship');
+  const plane = cards.find((c) => c.attrs['data-vehicle'] === 'airplane');
+  const rocket = cards.find((c) => c.attrs['data-vehicle'] === 'rocket');
+  assert.equal(ship?.disabled, false);
+  assert.equal(byClass(/** @type {Fake} */ (ship), 'coming-soon').length, 0);
+  assert.equal(plane?.attrs['aria-pressed'], 'true');
+  ship?.click();
+  assert.equal(ship?.attrs['aria-pressed'], 'true');
+  assert.equal(plane?.attrs['aria-pressed'], 'false');
+  byClass(root, 'mode-free')[0]?.click();
+  byClass(root, 'mode-mission')[0]?.click();
+  assert.deepEqual(log, ['start:free:ship', 'start:mission:ship']);
+  assert.equal(rocket?.disabled, true, 'the rocket stays disabled');
+  rocket?.click();
+  assert.deepEqual(log, ['start:free:ship', 'start:mission:ship']);
+});
+
+test('start: with the real registry the ship card stays disabled and coming soon in both languages', () => {
+  const { root } = setupWith(REGISTRY);
+  const ship = byClass(root, 'vehicle-card').find((c) => c.attrs['data-vehicle'] === 'ship');
+  assert.equal(ship?.disabled, true);
+  assert.equal(byClass(/** @type {Fake} */ (ship), 'coming-soon')[0]?.textContent, EN.comingSoon);
+});
+
+test('start: an initially selected vehicle passed in is the pressed card on first draw', () => {
+  const root = makeRoot();
+  renderStart(/** @type {any} */ (root), {
+    registry: SHIP_ON, selected: 'ship', onStart: () => {}, onLang: () => {}, onPassport: () => {},
+  });
+  const ship = byClass(root, 'vehicle-card').find((c) => c.attrs['data-vehicle'] === 'ship');
+  assert.equal(ship?.attrs['aria-pressed'], 'true');
+});
+
+test('start: a card tap reports the vehicle through onSelect, so the caller can keep it across a redraw', () => {
+  const root = makeRoot();
+  /** @type {string[]} */
+  const picked = [];
+  renderStart(/** @type {any} */ (root), {
+    registry: SHIP_ON, onSelect: (v) => picked.push(v), onStart: () => {}, onLang: () => {}, onPassport: () => {},
+  });
+  const cards = byClass(root, 'vehicle-card');
+  cards.find((c) => c.attrs['data-vehicle'] === 'ship')?.click();
+  cards.find((c) => c.attrs['data-vehicle'] === 'rocket')?.click(); // disabled: not reported
+  assert.deepEqual(picked, ['ship']);
+});

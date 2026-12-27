@@ -15,7 +15,7 @@ import { createMission, landmarkById, missionArrow, pickTarget } from '../core/m
 import { stepFlight, stepMission } from './flight.js';
 import { saveStamp } from './stamp.js';
 import { createStorage, loadSave, writeSave } from './storage.js';
-import { installTestHook, testHookWanted } from './test-hook.js';
+import { installTestHook, testHookWanted, testRegistry } from './test-hook.js';
 import { createI18n, pickLang } from '../i18n/i18n.js';
 import { renderCopilot } from '../ui/copilot-bubble.js';
 import { renderHud } from '../ui/hud.js';
@@ -27,7 +27,7 @@ import { createView } from '../view/scene.js';
 import { REGISTRY, spawnVehicle } from '../vehicles/registry.js';
 import { LANDING_TUNING } from '../vehicles/airplane/guidance.js';
 import { ORDER } from '../world/landmarks.js';
-import { HOME_RUNWAY_START, WORLD } from '../world/terrain.js';
+import { HARBOR_SPAWN, HOME_RUNWAY_START, WORLD } from '../world/terrain.js';
 import { inApproachCorridor } from '../world/approach.js';
 import { SUN_PRESETS, advanceClock, nextSunPreset, sunAt } from '../world/sun.js';
 
@@ -35,7 +35,9 @@ import { SUN_PRESETS, advanceClock, nextSunPreset, sunAt } from '../world/sun.js
 const BUMP_SHOW_S = 1.5;
 
 /** @typedef {import('../../types/contracts.js').Lang} Lang */
+/** @typedef {import('../../types/contracts.js').RegistryEntry} RegistryEntry */
 /** @typedef {import('../../types/contracts.js').StoragePort} StoragePort */
+/** @typedef {import('../../types/contracts.js').VehicleId} VehicleId */
 /** @typedef {import('./test-hook.js').TestPilot} TestPilot */
 
 /**
@@ -53,7 +55,9 @@ export function main(doc) {
   const body = doc.body;
   const startRoot = doc.getElementById('start');
   const passportRoot = doc.getElementById('passport');
-  const flag = new URLSearchParams(win.location.search).get('mode');
+  const params = new URLSearchParams(win.location.search);
+  const flag = params.get('mode');
+  const registry = testRegistry(params, REGISTRY); // the real registry unless ?test=1&ship=1
   /**
    * The passport, with a way back. After a mission (`fresh` set) the new stamp is marked, and
    * back reloads the page: a clean start screen and a fresh flight for the next mission.
@@ -71,19 +75,26 @@ export function main(doc) {
     passportRoot.prepend(back);
     showScreen(body, 'passport');
   };
-  /** @param {'mission' | 'free'} mode */
-  const begin = (mode) => {
+  /**
+   * @param {'mission' | 'free'} mode
+   * @param {VehicleId} [vehicle]
+   */
+  const begin = (mode, vehicle = 'airplane') => {
     showScreen(body, 'flight');
-    startFlight(doc, mode, createI18n(lang), port, (id) => openPassport(id));
+    startFlight(doc, mode, vehicle, registry, createI18n(lang), port, (id) => openPassport(id));
   };
   if (flag === 'mission' || flag === 'free') { begin(flag); return; }
+  /** @type {VehicleId | undefined} the card the child picked, kept across a language toggle */
+  let chosen;
   if (!startRoot || !passportRoot) throw new Error('main: start and passport screens not found');
 
   const showStart = () => {
     const i18n = createI18n(lang);
     doc.documentElement.lang = lang === 'en' ? 'en' : 'zh-Hant-TW';
     renderStart(startRoot, {
-      registry: REGISTRY, i18n, onStart: begin,
+      registry, i18n, ...(chosen ? { selected: chosen } : {}),
+      onSelect: (vehicle) => { chosen = vehicle; },
+      onStart: (mode, vehicle) => { chosen = vehicle; begin(mode, vehicle); },
       onLang: () => { lang = lang === 'en' ? 'zh-tw' : 'en'; save = writeSave(port, { ...save, lang }); showStart(); },
       onPassport: () => openPassport(null),
     });
@@ -96,17 +107,20 @@ export function main(doc) {
  * Starts the flight from the home runway on the page's `canvas#view`.
  * @param {Document} doc
  * @param {'mission' | 'free'} mode
+ * @param {VehicleId} vehicle the vehicle to fly; the airplane starts on the home runway, the ship in the harbor
+ * @param {readonly RegistryEntry[]} registry
  * @param {ReturnType<typeof createI18n>} i18n
  * @param {StoragePort} port where an awarded stamp is saved
  * @param {(stamp: string) => void} onLanded once the plane has stopped after a stamp; the flight ends
  * @returns {void}
  */
-function startFlight(doc, mode, i18n, port, onLanded) {
+function startFlight(doc, mode, vehicle, registry, i18n, port, onLanded) {
   const win = doc.defaultView;
   const canvas = doc.querySelector('canvas#view');
   if (!win || !(canvas instanceof HTMLCanvasElement)) throw new Error('main: canvas#view not found');
-  const spawned = spawnVehicle('airplane', HOME_RUNWAY_START);
-  if (!spawned) throw new Error('main: airplane is not available');
+  const spawned = spawnVehicle(vehicle, vehicle === 'ship' ? HARBOR_SPAWN : HOME_RUNWAY_START, registry);
+  if (!spawned) throw new Error(`main: ${vehicle} is not available`);
+  doc.getElementById('flight')?.setAttribute('data-vehicle', vehicle);
 
   const { module } = spawned;
   let state = spawned.state;
@@ -122,7 +136,7 @@ function startFlight(doc, mode, i18n, port, onLanded) {
   // On the flight screen, so it goes away with it (the passport after a mission has no sun).
   attachSunButton(doc.getElementById('flight') ?? doc.body, () => { hours = nextSunPreset(hours); }, i18n);
   const controlsRoot = doc.getElementById('controls');
-  const touch = controlsRoot ? attachTouch(controlsRoot, i18n) : null;
+  const touch = controlsRoot ? attachTouch(controlsRoot, i18n, module.controls) : null;
 
   // Free fly has no mission at all; a mission picks the first landmark without a stamp.
   /** @type {import('../../types/contracts.js').MissionState | null} */
@@ -152,7 +166,7 @@ function startFlight(doc, mode, i18n, port, onLanded) {
   /** @param {number} steps fixed steps to run (main loop steps 1 to 5) */
   const run = (steps) => {
     for (let i = 0; i < steps && !landed; i++) {
-      controls = mapInput(controls, { keys: keyboard.read(), ...(touch?.read() ?? { buttons: [], slider: null }) }, DT);
+      controls = mapInput(controls, { keys: keyboard.read(), ...(touch?.read() ?? { buttons: [], slider: null }) }, DT, module.controls);
       if (pilot !== null) controls = withInput(controls, pilot(state, stepId(), mission));
       prev = state;
       ticks++;

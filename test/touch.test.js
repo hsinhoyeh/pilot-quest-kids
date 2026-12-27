@@ -188,3 +188,34 @@ test('touch: sync shows the throttle and the toggles, and detach stops listening
   control(root, 'up').fire('pointerdown', { pointerId: 9 });
   assert.deepEqual(t.read().buttons, []);
 });
+
+// ---- only the active vehicle's controls are drawn (#71) -----------------------------------
+
+test('touch: the ship pad shows the throttle and the rudder only, with icon and label', () => {
+  const root = fakeRoot();
+  attachTouch(/** @type {any} */ (root), undefined, ['throttle', 'rudder']);
+  const ids = all(root).map((e) => e.attrs['data-control']).filter(Boolean);
+  assert.deepEqual(ids, ['throttle', 'left', 'right']);
+  for (const [id, key] of [['left', 'ctl_rudder_left'], ['right', 'ctl_rudder_right']]) {
+    const el = control(root, String(id));
+    const label = all(el).find((e) => e.className === 'control-label');
+    assert.equal(label?.textContent, EN[/** @type {'ctl_rudder_left'} */ (key)]);
+    assert.ok(all(el).find((e) => e.className === 'control-icon')?.textContent);
+  }
+});
+
+test('touch: a ship rudder button is held like a bank button', () => {
+  const root = fakeRoot();
+  const t = attachTouch(/** @type {any} */ (root), undefined, ['throttle', 'rudder']);
+  control(root, 'right').fire('pointerdown', { pointerId: 4 });
+  assert.deepEqual(t.read().buttons, ['right']);
+  control(root, 'right').fire('pointerup', { pointerId: 4 });
+  assert.deepEqual(t.read().buttons, []);
+});
+
+test('touch: the default is the airplane pad, unchanged', () => {
+  const root = fakeRoot();
+  attachTouch(/** @type {any} */ (root));
+  const ids = all(root).map((e) => e.attrs['data-control']).filter(Boolean);
+  assert.deepEqual(ids.sort(), ['down', 'flaps', 'gear', 'left', 'right', 'throttle', 'up']);
+});

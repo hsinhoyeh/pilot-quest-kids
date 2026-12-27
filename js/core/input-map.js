@@ -4,6 +4,7 @@
 // slider is absolute, and flaps and gear flip once per press (key or button), not per step.
 
 /** @typedef {import('../../types/contracts.js').ControlInput} ControlInput */
+/** @typedef {import('../../types/contracts.js').ControlKind} ControlKind */
 
 /** @typedef {'up' | 'down' | 'left' | 'right' | 'flaps' | 'gear'} TouchButton */
 /** @typedef {'flaps' | 'gear'} Toggle */
@@ -34,6 +35,9 @@ export const NEUTRAL_INPUT = { throttle: 0, pitch: 0, bank: 0, flaps: false, gea
 
 /** @type {MapState} */
 export const NEUTRAL_MAP = { input: NEUTRAL_INPUT, pitchRamp: 0, bankRamp: 0, togglesHeld: [] };
+
+/** The airplane's controls: everything. A ship offers only ['throttle', 'rudder']. */
+export const ALL_CONTROLS = /** @type {readonly ControlKind[]} */ (['throttle', 'pitch', 'bank', 'flaps', 'gear']);
 
 /** Throttle change per second while a throttle key is held (idle to full in 2 s). */
 export const THROTTLE_RATE = 0.5;
@@ -89,9 +93,13 @@ const larger = (a, b) => (Math.abs(b) > Math.abs(a) ? b : a);
  * @param {MapState} prev the state after the previous step
  * @param {RawControls} raw
  * @param {number} dt seconds
+ * @param {readonly ControlKind[]} [controls] what the vehicle offers; the rest stay neutral.
+ *   The rudder is the left/right axis and travels in `bank`.
  * @returns {MapState}
  */
-export function mapInput(prev, raw, dt) {
+export function mapInput(prev, raw, dt, controls = ALL_CONTROLS) {
+  const has = (/** @type {ControlKind} */ k) => controls.includes(k);
+  const steers = has('bank') || has('rudder');
   const held = new Set(raw.keys.map((k) => k.toLowerCase()));
   /** @param {readonly string[]} keys */
   const key = (keys) => (keys.some((k) => held.has(k)) ? 1 : 0);
@@ -99,16 +107,16 @@ export function mapInput(prev, raw, dt) {
   /** @param {TouchButton} b */
   const button = (b) => (buttons.has(b) ? 1 : 0);
 
-  const pitchRamp = stepRamp(prev.pitchRamp, button('up') - button('down'), dt);
-  const bankRamp = stepRamp(prev.bankRamp, button('right') - button('left'), dt);
-  const pitch = larger(key(KEYS.pitchUp) - key(KEYS.pitchDown), pitchRamp);
-  const bank = larger(key(KEYS.bankRight) - key(KEYS.bankLeft), bankRamp);
+  const pitchRamp = has('pitch') ? stepRamp(prev.pitchRamp, button('up') - button('down'), dt) : 0;
+  const bankRamp = steers ? stepRamp(prev.bankRamp, button('right') - button('left'), dt) : 0;
+  const pitch = has('pitch') ? larger(key(KEYS.pitchUp) - key(KEYS.pitchDown), pitchRamp) : 0;
+  const bank = steers ? larger(key(KEYS.bankRight) - key(KEYS.bankLeft), bankRamp) : 0;
 
   const throttleDir = key(KEYS.throttleUp) - key(KEYS.throttleDown);
   const slider = raw.slider !== null && Number.isFinite(raw.slider) ? raw.slider : null;
   const throttle = slider ?? prev.input.throttle + throttleDir * THROTTLE_RATE * dt;
 
-  const togglesHeld = TOGGLES.filter((t) => key(KEYS[t]) || button(t));
+  const togglesHeld = TOGGLES.filter((t) => has(t) && (key(KEYS[t]) || button(t)));
   /** @param {Toggle} t */
   const flipped = (t) => togglesHeld.includes(t) && !prev.togglesHeld.includes(t);
 
