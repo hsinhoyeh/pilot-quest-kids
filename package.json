@@ -1,0 +1,19 @@
+{
+  "name": "pilot-quest-kids",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Kid pilot simulator: static ES modules on GitHub Pages, no build step.",
+  "scripts": {
+    "check": "tsc -p tsconfig.core.json && tsc -p tsconfig.json && node --test test/",
+    "typecheck": "tsc -p tsconfig.core.json && tsc -p tsconfig.json",
+    "test": "node --test test/",
+    "serve": "node tools/serve.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "22.20.8",
+    "@types/three": "0.188.0",
+    "typescript": "5.9.3"
+  }
+}

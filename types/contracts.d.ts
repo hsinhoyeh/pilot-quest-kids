@@ -1,0 +1,123 @@
+// types/contracts.d.ts — v1. The single source of truth for every module seam.
+// The browser never loads this file; it exists only for `tsc --noEmit`.
+// Implementations annotate against these types, so drift fails the type gate.
+// See docs/architecture/kid-pilot-sim.md, "Contracts".
+
+export type Vec3 = { readonly x: number; readonly y: number; readonly z: number };
+export type VehicleId = 'airplane' | 'ship' | 'rocket';
+export type Lang = 'zh-tw' | 'en';
+export type LandmarkId = 'taipei101' | 'eiffel' | 'pyramids' | 'liberty'
+                       | 'fuji' | 'greatwall' | 'sydney' | 'bigben';
+export type StringKey = keyof typeof import('../js/i18n/strings.js').EN;
+
+export type ControlKind = 'throttle' | 'pitch' | 'bank' | 'flaps' | 'gear';
+export interface ControlInput {
+  readonly throttle: number;  // 0..1, absolute (slider)
+  readonly pitch: number;     // -1..1, + = nose up
+  readonly bank: number;      // -1..1, + = right
+  readonly flaps: boolean;
+  readonly gear: boolean;     // true = down
+}
+
+/** What every vehicle exposes to mission, view and HUD. */
+export interface BaseVehicleState {
+  readonly pos: Vec3; readonly heading: number; readonly pitch: number; readonly bank: number;
+  readonly speed: number; readonly onGround: boolean; readonly tick: number;
+}
+export interface PlaneState extends BaseVehicleState {
+  readonly vs: number; readonly throttle: number; readonly flaps: boolean; readonly gear: boolean;
+}
+
+export type BumpReason = 'off-runway' | 'hard-landing' | 'gear-up' | 'terrain';
+export type SimEvent =
+  | { readonly type: 'liftoff' }
+  | { readonly type: 'touchdown'; readonly soft: true }
+  | { readonly type: 'bump'; readonly reason: BumpReason };
+
+export interface WorldQuery {
+  heightAt(x: number, z: number): number;
+  runwayAt(x: number, z: number): { readonly along: number; readonly across: number } | null;
+  readonly halfSize: number;
+  /** The highest ground anywhere in the world, in metres. Lets a reset clear every hill, not just the one under the plane. */
+  readonly maxHeight: number;
+}
+export interface StepContext { readonly world: WorldQuery; readonly dt: number }
+export interface SpawnPoint { readonly pos: Vec3; readonly heading: number; readonly airborne: boolean; readonly speed?: number }
+
+/** A landmark is data (design doc, component 5). `icon` is a path under assets/landmarks/. */
+export interface Landmark {
+  readonly id: LandmarkId;
+  readonly nameKey: StringKey;
+  readonly factKey: StringKey;
+  readonly pos: Vec3;
+  readonly radius: number;
+  readonly flybyAltMax: number;
+  readonly icon: string;
+}
+
+export type Zone = 'green' | 'yellow' | 'red';
+export interface GaugeReading { readonly kind: 'speed' | 'altitude'; readonly value: number; readonly max: number; readonly zone: Zone }
+
+export type Phase = 'takeoff' | 'cruise' | 'landing' | 'done';
+/** Where a bump puts the vehicle back. 'none' (cruise): it stays where it is, lifted clear. */
+export type Checkpoint = 'runway-start' | 'approach-start' | 'none';
+export interface GuidanceStep<S extends BaseVehicleState> {
+  readonly id: string; readonly phase: Phase; readonly icon: string;
+  readonly promptKey: StringKey; readonly hintKey: StringKey; readonly hintAfterS: number;
+  done(s: S, m: MissionState | null): boolean;
+  wrong?(s: S, input: ControlInput): StringKey | null;
+  /**
+   * Backward-transition hook (go-around, #23): the id of an earlier step to go back to, or
+   * null to stay. Checked after a bump and before `done`. An id that is not an earlier step
+   * in the same script is ignored, so the hook can never move the machine forward or fail it.
+   */
+  back?(s: S, input: ControlInput): string | null;
+  readonly checkpoint: Checkpoint;
+}
+export interface GuidanceScript<S extends BaseVehicleState> {
+  readonly mission: readonly GuidanceStep<S>[];
+  readonly free: readonly GuidanceStep<S>[];
+}
+
+/** The pluggable vehicle. Ship and rocket implement this in P1. */
+export interface VehicleModule<S extends BaseVehicleState = BaseVehicleState> {
+  readonly id: VehicleId;
+  readonly controls: readonly ControlKind[];
+  spawn(at: SpawnPoint): S;
+  step(s: S, input: ControlInput, ctx: StepContext): { readonly state: S; readonly events: readonly SimEvent[] };
+  /**
+   * A calm state after a bump, at `checkpoint`: the checkpoint of the step the co-pilot
+   * rewound to (`bumpCheckpoint` in js/core/copilot.js), not the bump reason, so a takeoff
+   * bump and a landing bump with the same reason go to different places (#34).
+   */
+  resetAfterBump(s: S, checkpoint: Checkpoint, world: WorldQuery): S;
+  gauges(s: S, phase: Phase): readonly GaugeReading[];
+  readonly guidance: GuidanceScript<S>;
+  readonly modelId: string;           // view picks the mesh builder by this id
+}
+export interface RegistryEntry { readonly id: VehicleId; readonly available: boolean; readonly module?: VehicleModule }
+
+export interface CopilotState {
+  readonly mode: 'mission' | 'free'; readonly stepIndex: number;
+  readonly enteredTick: number; readonly hintLevel: 0 | 1 | 2;
+  /** The corrective hint `wrong` last gave, so the engine can tell when it turns on. */
+  readonly wrongKey?: StringKey | null;
+}
+export interface CopilotLine { readonly key: StringKey; readonly vars?: Readonly<Record<string, string>>; readonly kind: 'prompt' | 'hint' | 'praise' }
+
+export interface MissionState {
+  readonly target: LandmarkId; readonly flownBy: boolean;
+  readonly heading: 'landmark' | 'home'; readonly awarded: LandmarkId | null;
+}
+
+export interface SaveV1 { readonly v: 1; readonly lang: Lang | null; readonly stamps: readonly string[] }
+export interface StoragePort { read(key: string): string | null; write(key: string, value: string): void }
+
+export interface SkyState { readonly sunDir: Vec3; readonly skyTop: number; readonly skyHorizon: number; readonly sunColor: number; readonly sunIntensity: number; readonly ambient: number }
+export interface FrameModel {
+  readonly vehicle: BaseVehicleState; readonly prev: BaseVehicleState;
+  readonly sky: SkyState; readonly arrow: number | null; readonly glidePath: boolean;
+}
+export type Tier = 'high' | 'low';
+// `View` names HTMLCanvasElement, so it lives in types/view.d.ts, which only the
+// DOM-enabled tsconfig.json sees. This file stays compilable without the DOM lib.
