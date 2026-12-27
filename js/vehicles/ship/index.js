@@ -1,11 +1,13 @@
-// The ship vehicle module (#67, ship slice 1): a stub that returns neutral values, so the
-// registry and the conformance test cover the ship before it can sail. It stays
-// `available: false` in the registry.
-// STUB until #68: replace spawn/step/resetAfterBump/gauges with the real ship dynamics.
+// The ship vehicle module. Dynamics (#68, ship slice 2) are in dynamics.js: slow throttle,
+// slow rudder, gentle wave bob, a gentle bump at the shore or a pier. It stays
+// `available: false` in the registry until the ship flow works end to end (#72).
+// Controls are throttle and rudder; the rudder reads the left/right axis (ControlInput.bank).
 // STUB until #70: replace the placeholder mission step with the ship's guidance script.
 
-/** @typedef {import('../../../types/contracts.js').BaseVehicleState} BaseVehicleState */
-/** @typedef {import('../../../types/contracts.js').GuidanceStep<BaseVehicleState>} ShipStep */
+import { resetShipAfterBump, shipGauges, spawnShip, stepShip } from './dynamics.js';
+
+/** @typedef {import('../../../types/contracts.js').ShipState} ShipState */
+/** @typedef {import('../../../types/contracts.js').GuidanceStep<ShipState>} ShipStep */
 
 /** @type {ShipStep} */
 const PLACEHOLDER = {
@@ -15,19 +17,14 @@ const PLACEHOLDER = {
   done: () => false,
 };
 
-/** @type {import('../../../types/contracts.js').VehicleModule<BaseVehicleState>} */
+/** @type {import('../../../types/contracts.js').VehicleModule<ShipState>} */
 export const SHIP = {
   id: 'ship',
-  controls: ['throttle'],
-  spawn: (at) => ({
-    pos: at.pos, heading: at.heading, pitch: 0, bank: 0, speed: 0, onGround: true, tick: 0,
-  }),
-  step: (s) => ({ state: { ...s, tick: s.tick + 1 }, events: [] }),
-  resetAfterBump: (s) => ({ ...s, pitch: 0, bank: 0, speed: 0 }),
-  gauges: () => [
-    { kind: 'speed', value: 0, max: 1, zone: 'green' },
-    { kind: 'altitude', value: 0, max: 1, zone: 'green' },
-  ],
+  controls: ['throttle', 'rudder'],
+  spawn: spawnShip,
+  step: stepShip,
+  resetAfterBump: resetShipAfterBump,
+  gauges: shipGauges,
   guidance: { mission: [PLACEHOLDER], free: [] },
   modelId: 'ship',
 };

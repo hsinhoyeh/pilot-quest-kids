@@ -1,0 +1,207 @@
+// Ship fuzz (#68): random helm input, garbage values included, from the harbor and from
+// random spots along the coast. No input sequence leaves the world, puts the hull on land or
+// gets the ship stuck: from wherever the fuzz leaves it, the ship can always reach open water.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { SHIP } from '../js/vehicles/ship/index.js';
+import { TUNING } from '../js/vehicles/ship/dynamics.js';
+import { HARBOR_SPAWN, WATER_LEVEL, WORLD } from '../js/world/terrain.js';
+import { DT } from '../js/core/clock.js';
+import { NEUTRAL_INPUT } from '../js/core/input-map.js';
+import { rng } from './support/rng.js';
+import { hullAfloat } from './support/ship-hull.js';
+
+/** @typedef {import('../types/contracts.js').Checkpoint} Checkpoint */
+/** @typedef {import('../types/contracts.js').ControlInput} ControlInput */
+/** @typedef {import('../types/contracts.js').ShipState} ShipState */
+
+const ship = /** @type {import('../types/contracts.js').VehicleModule<ShipState>} */ (SHIP);
+/** @type {readonly Checkpoint[]} */
+const CHECKPOINTS = ['none', 'none', 'none', 'runway-start', 'approach-start'];
+/** Values a broken adapter might send, besides the honest range. */
+const GARBAGE = [NaN, Infinity, -Infinity, 5, -5, 1e9];
+
+/**
+ * @param {() => number} rand
+ * @returns {number} mostly in range, sometimes garbage
+ */
+function value(rand) {
+  const r = rand();
+  if (r < 0.05) return /** @type {number} */ (GARBAGE[Math.floor(rand() * GARBAGE.length)]);
+  return r < 0.3 ? Math.round(rand()) * (rand() < 0.5 ? -1 : 1) : 2 * rand() - 1;
+}
+
+/**
+ * Every 0.1 to 4 seconds a new random throttle and rudder (pitch, flaps and gear too: the ship
+ * must ignore them). Most segments (70%) seek the land instead: the rudder steers for the
+ * world centre (inland), so the fuzz keeps meeting the shore.
+ * @param {() => number} rand
+ * @returns {(i: number, s: ShipState) => ControlInput}
+ */
+function randomHelm(rand) {
+  let next = 0;
+  let seek = false;
+  let current = NEUTRAL_INPUT;
+  return (i, s) => {
+    if (i >= next) {
+      seek = rand() < 0.7;
+      current = { throttle: Math.abs(value(rand)), pitch: value(rand), bank: value(rand), flaps: rand() < 0.5, gear: rand() < 0.5 };
+      if (seek) current = { ...current, throttle: 0.3 + 0.7 * rand() };
+      next = i + 6 + Math.floor(rand() * 234);
+    }
+    if (!seek) return current;
+    let err = Math.atan2(-s.pos.x, -s.pos.z) - s.heading;
+    err -= 2 * Math.PI * Math.round(err / (2 * Math.PI));
+    return { ...current, bank: Math.max(-1, Math.min(1, err * 2)) };
+  };
+}
+
+/**
+ * Every point of the 80 × 20 m hull on water; the hull is the test's own (support/ship-hull.js).
+ * @param {ShipState} s
+ * @returns {boolean}
+ */
+const afloat = (s) => hullAfloat(WORLD, s);
+
+/**
+ * @param {number} x
+ * @param {number} z
+ * @param {number} r
+ * @returns {boolean} the centre and a ring of `r` metres are all sea
+ */
+function openWater(x, z, r) {
+  if (!WORLD.isWater(x, z)) return false;
+  for (let k = 0; k < 32; k++) {
+    const a = (k / 32) * 2 * Math.PI;
+    if (!WORLD.isWater(x + r * Math.sin(a), z + r * Math.cos(a))) return false;
+  }
+  return true;
+}
+
+/**
+ * A start pose: the harbor, or a random sea spot near the coast put in open water by a
+ * reset in place.
+ * @param {number} seed
+ * @param {() => number} rand
+ * @returns {ShipState}
+ */
+function start(seed, rand) {
+  if (seed % 3 === 1) return ship.spawn(HARBOR_SPAWN);
+  for (;;) {
+    const side = Math.floor(rand() * 4);
+    const along = (2 * rand() - 1) * 11000;
+    const out = 10300 + rand() * 900;
+    const [x, z] = side === 0 ? [out, along] : side === 1 ? [-out, along] : side === 2 ? [along, out] : [along, -out];
+    if (!WORLD.isWater(x, z)) continue;
+    const s = ship.spawn({ pos: { x, y: WATER_LEVEL, z }, heading: rand() * 2 * Math.PI - Math.PI, airborne: false });
+    return ship.resetAfterBump(s, 'none', WORLD);
+  }
+}
+
+/**
+ * Asserts the invariants on one state.
+ * @param {ShipState} s
+ * @param {string} where
+ */
+function check(s, where) {
+  for (const [k, v] of Object.entries(s.pos)) assert.ok(Number.isFinite(v), `${where}: pos.${k} finite`);
+  for (const k of /** @type {const} */ (['heading', 'pitch', 'bank', 'speed', 'throttle', 'rudder'])) {
+    assert.ok(Number.isFinite(s[k]), `${where}: ${k} finite (${s[k]})`);
+  }
+  assert.ok(Math.abs(s.pos.x) <= WORLD.halfSize && Math.abs(s.pos.z) <= WORLD.halfSize, `${where}: inside the world (${s.pos.x.toFixed(0)}, ${s.pos.z.toFixed(0)})`);
+  assert.ok(afloat(s), `${where}: hull on water (${s.pos.x.toFixed(1)}, ${s.pos.z.toFixed(1)})`);
+  assert.ok(s.speed >= 0 && s.speed <= TUNING.vMax, `${where}: speed in range (${s.speed})`);
+}
+
+let totalBumps = 0;
+let resetsInPlace = 0;
+let nearResets = 0;
+
+for (let seed = 1; seed <= 12; seed++) {
+  test(`fuzz seed ${seed}: random helm never leaves the world, never grounds, never gets stuck`, () => {
+    const rand = rng(seed * 7919);
+    let s = start(seed, rand);
+    check(s, 'start');
+    const helmAt = randomHelm(rand);
+    let bumps = 0;
+    for (let i = 0; i < 12000; i++) {
+      const out = ship.step(s, helmAt(i, s), { world: WORLD, dt: DT });
+      check(out.state, `step ${i}`);
+      s = out.state;
+      if (out.events.some((e) => e.type === 'bump')) {
+        bumps++;
+        totalBumps++;
+        const cp = /** @type {Checkpoint} */ (CHECKPOINTS[Math.floor(rand() * CHECKPOINTS.length)]);
+        const before = s;
+        s = ship.resetAfterBump(s, cp, WORLD);
+        check(s, `reset ${cp} after step ${i}`);
+        if (cp === 'none') {
+          resetsInPlace++;
+          if (Math.hypot(s.pos.x - before.pos.x, s.pos.z - before.pos.z) <= 400) nearResets++;
+        }
+      }
+    }
+    // Not stuck: full ahead, rudder centred, reset in place on any bump, reaches open water.
+    const from = s.pos;
+    let reached = false;
+    for (let i = 0; i < 180 / DT && !reached; i++) {
+      const out = ship.step(s, { ...NEUTRAL_INPUT, throttle: 1 }, { world: WORLD, dt: DT });
+      s = out.events.some((e) => e.type === 'bump') ? ship.resetAfterBump(out.state, 'none', WORLD) : out.state;
+      check(s, `escape step ${i}`);
+      reached = openWater(s.pos.x, s.pos.z, 200) && Math.hypot(s.pos.x - from.x, s.pos.z - from.z) > 100;
+    }
+    assert.ok(reached, `reached open water from (${from.x.toFixed(0)}, ${from.z.toFixed(0)}) after ${bumps} bumps`);
+  });
+}
+
+test('the fuzz is not vacuous: it meets the shore often, and resets in place stay near the bump', () => {
+  assert.ok(totalBumps >= 20, `${totalBumps} bumps across the seeds`);
+  assert.ok(resetsInPlace >= 10, `${resetsInPlace} resets in place`);
+  assert.equal(nearResets, resetsInPlace, 'every reset in place found open water within 400 m (never the harbor fallback)');
+});
+
+test('the world edge turns the ship back: full ahead into the open sea for 10 minutes stays inside', () => {
+  /** @type {import('../types/contracts.js').WorldQuery} */
+  const allWater = { ...WORLD, isWater: () => true };
+  for (const heading of [0, Math.PI / 2, Math.PI, -Math.PI / 2, Math.PI / 4, -3 * Math.PI / 4]) {
+    let s = ship.spawn({ pos: { x: 9000 * Math.sin(heading), y: WATER_LEVEL, z: 9000 * Math.cos(heading) }, heading, airborne: false });
+    for (let i = 0; i < 600 / DT; i++) {
+      s = ship.step(s, { ...NEUTRAL_INPUT, throttle: 1 }, { world: allWater, dt: DT }).state;
+      assert.ok(Math.max(Math.abs(s.pos.x), Math.abs(s.pos.z)) <= WORLD.halfSize - 50, `heading ${heading.toFixed(2)}, step ${i}`);
+    }
+  }
+});
+
+/** @type {import('../types/contracts.js').WorldQuery} */
+const OPEN_SEA = { ...WORLD, isWater: () => true };
+
+test('the hard clamp: 150 m from the edge heading straight out at full speed, the ship never gets within 100 m of the edge', () => {
+  // Too close for the assist to turn it in time (its turning radius at full speed is about
+  // 150 m), so the clamp 100 m inside the edge is what holds it.
+  for (const heading of [Math.PI / 2, -Math.PI / 2, 0, Math.PI]) {
+    const d = WORLD.halfSize - 150;
+    let s = ship.spawn({ pos: { x: d * Math.sin(heading), y: WATER_LEVEL, z: d * Math.cos(heading) }, heading, airborne: false, speed: 16 });
+    s = { ...s, throttle: 1 };
+    let far = 0;
+    for (let i = 0; i < 120 / DT; i++) {
+      s = ship.step(s, { ...NEUTRAL_INPUT, throttle: 1 }, { world: OPEN_SEA, dt: DT }).state;
+      far = Math.max(far, Math.abs(s.pos.x), Math.abs(s.pos.z));
+    }
+    assert.ok(far <= WORLD.halfSize - 100, `heading ${heading.toFixed(2)}: reached ${far.toFixed(1)} m, the clamp is ${WORLD.halfSize - 100} m`);
+    assert.ok(far > WORLD.halfSize - 101, `heading ${heading.toFixed(2)}: the run does reach the clamp (${far.toFixed(1)} m)`);
+  }
+});
+
+test('the edge assist: from 3 km inside, full ahead straight out, the ship turns back by itself within 800 m of the edge and never touches the clamp', () => {
+  for (const heading of [0, Math.PI / 2, Math.PI, -Math.PI / 2, Math.PI / 4, -3 * Math.PI / 4]) {
+    let s = ship.spawn({ pos: { x: 9000 * Math.sin(heading), y: WATER_LEVEL, z: 9000 * Math.cos(heading) }, heading, airborne: false });
+    let far = 0;
+    for (let i = 0; i < 600 / DT; i++) {
+      s = ship.step(s, { ...NEUTRAL_INPUT, throttle: 1 }, { world: OPEN_SEA, dt: DT }).state;
+      far = Math.max(far, Math.abs(s.pos.x), Math.abs(s.pos.z));
+    }
+    assert.ok(far < WORLD.halfSize - 100 - 1, `heading ${heading.toFixed(2)}: reached ${far.toFixed(1)} m, at the clamp (${WORLD.halfSize - 100} m)`);
+    assert.ok(far > WORLD.halfSize - 800, `heading ${heading.toFixed(2)}: the assist waits until 800 m from the edge (turned at ${far.toFixed(1)} m)`);
+  }
+});

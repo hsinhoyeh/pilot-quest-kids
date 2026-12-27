@@ -15,7 +15,7 @@ export type ControlKind = 'throttle' | 'pitch' | 'bank' | 'rudder' | 'flaps' | '
 export interface ControlInput {
   readonly throttle: number;  // 0..1, absolute (slider)
   readonly pitch: number;     // -1..1, + = nose up
-  readonly bank: number;      // -1..1, + = right
+  readonly bank: number;      // -1..1, + = right; the ship's rudder (#68)
   readonly flaps: boolean;
   readonly gear: boolean;     // true = down
 }
@@ -28,8 +28,13 @@ export interface BaseVehicleState {
 export interface PlaneState extends BaseVehicleState {
   readonly vs: number; readonly throttle: number; readonly flaps: boolean; readonly gear: boolean;
 }
+/** The ship (#68): `throttle` is the commanded 0..1, `rudder` the rudder's current -1..1 (+ = right). */
+export interface ShipState extends BaseVehicleState {
+  readonly throttle: number; readonly rudder: number;
+}
 
-export type BumpReason = 'off-runway' | 'hard-landing' | 'gear-up' | 'terrain';
+/** 'shore' (#68): a ship's hull touched land, the shore or a pier. */
+export type BumpReason = 'off-runway' | 'hard-landing' | 'gear-up' | 'terrain' | 'shore';
 export type SimEvent =
   | { readonly type: 'liftoff' }
   | { readonly type: 'touchdown'; readonly soft: true }
