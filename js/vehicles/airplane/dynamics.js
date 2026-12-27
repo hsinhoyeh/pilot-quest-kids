@@ -2,7 +2,8 @@
 // Slice 3: throttle, ground roll, liftoff and pitch-driven climb. Slice 7 adds bank
 // and the assists (level, no stall, ceiling, world edge). Slice 11: classifyContact
 // turns a landing contact into touchdown{soft} or a bump, and resetAfterBump returns
-// the calm checkpoint state. Rolling off the runway on the ground is slice 8's to wire.
+// the calm checkpoint state, keyed by the co-pilot's checkpoint (#34). Rolling off the
+// runway on the ground is slice 8's to wire.
 //
 // Axes: x east, y up, z north (metres). Heading is radians clockwise from north,
 // so heading 0 rolls along +z and heading π/2 along +x. Pitch is radians, + = nose up.
@@ -10,7 +11,7 @@
 import { approachStart } from '../../world/approach.js';
 import { HOME_RUNWAY_START } from '../../world/terrain.js';
 
-/** @typedef {import('../../../types/contracts.js').BumpReason} BumpReason */
+/** @typedef {import('../../../types/contracts.js').Checkpoint} Checkpoint */
 /** @typedef {import('../../../types/contracts.js').ControlInput} ControlInput */
 /** @typedef {import('../../../types/contracts.js').PlaneState} PlaneState */
 /** @typedef {import('../../../types/contracts.js').SimEvent} SimEvent */
@@ -34,6 +35,8 @@ export const TUNING = Object.freeze({
   speedTau: 20,          // s, time constant of speed toward throttle × vMax (the drag)
   pitchRateDeg: 10,      // °/s of nose movement at full pitch input
   pitchInputMin: 0.1,    // pitch input above this counts as "pulling up" for liftoff
+  recoverHeight: 300,    // m above the ground where a bump on a no-checkpoint (cruise) step resumes
+  recoverSpeed: 46,      // m/s there: slow, but well above the no-stall floor
 });
 
 const DEG = Math.PI / 180;
@@ -158,17 +161,29 @@ export function classifyContact(c) {
 }
 
 /**
- * A calm checkpoint state after a bump: level, gear down and slow. Rolling off the runway
- * is a takeoff bump and returns to the runway start; every landing bump (hard, gear up,
- * terrain) returns to the start of the approach. Ticks keep counting.
+ * A calm state after a bump: level, gear down and slow. Keyed by the checkpoint the co-pilot
+ * rewound to (`bumpCheckpoint`), not by the bump reason, so plane and co-pilot agree (#34):
+ * - 'runway-start' (takeoff steps): back on the runway start, stopped
+ * - 'approach-start' (landing steps): the start of the approach, airborne
+ * - 'none' (cruise steps, or a finished script): the co-pilot stays on its step, so the plane
+ *   stays where it was, facing the same way, airborne again `recoverHeight` above the ground
+ * Ticks keep counting.
  * @param {PlaneState} s
- * @param {BumpReason} reason
+ * @param {Checkpoint} checkpoint
  * @param {WorldQuery} world
  * @returns {PlaneState}
  */
-export function resetAfterBump(s, reason, world) {
-  const at = reason === 'off-runway'
-    ? { ...HOME_RUNWAY_START, pos: { ...HOME_RUNWAY_START.pos, y: world.heightAt(HOME_RUNWAY_START.pos.x, HOME_RUNWAY_START.pos.z) } }
-    : approachStart(world);
+export function resetAfterBump(s, checkpoint, world) {
+  /** @type {SpawnPoint} */
+  let at;
+  if (checkpoint === 'runway-start') {
+    const { x, z } = HOME_RUNWAY_START.pos;
+    at = { ...HOME_RUNWAY_START, pos: { x, y: world.heightAt(x, z), z } };
+  } else if (checkpoint === 'approach-start') {
+    at = approachStart(world);
+  } else {
+    const { x, z } = s.pos;
+    at = { pos: { x, y: world.heightAt(x, z) + TUNING.recoverHeight, z }, heading: s.heading, airborne: true, speed: TUNING.recoverSpeed };
+  }
   return { ...spawnPlane(at), tick: s.tick };
 }

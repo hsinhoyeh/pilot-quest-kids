@@ -56,8 +56,10 @@ test('every available vehicle satisfies the VehicleModule contract', () => {
     }
     for (const [path, n] of numbers(s)) assert.ok(Number.isFinite(n), `${entry.id}: ${path} is finite (${n})`);
 
-    const reset = mod.resetAfterBump(s, 'off-runway', WORLD);
-    for (const [path, n] of numbers(reset)) assert.ok(Number.isFinite(n), `${entry.id}: reset ${path} is finite`);
+    for (const checkpoint of /** @type {const} */ (['runway-start', 'approach-start', 'none'])) {
+      const reset = mod.resetAfterBump(s, checkpoint, WORLD);
+      for (const [path, n] of numbers(reset)) assert.ok(Number.isFinite(n), `${entry.id}: reset at ${checkpoint} ${path} is finite`);
+    }
 
     const kinds = mod.gauges(s, 'takeoff').map((g) => g.kind);
     assert.ok(kinds.includes('speed'), `${entry.id}: has a speed gauge`);

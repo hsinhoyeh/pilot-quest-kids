@@ -57,6 +57,8 @@ export type Zone = 'green' | 'yellow' | 'red';
 export interface GaugeReading { readonly kind: 'speed' | 'altitude'; readonly value: number; readonly max: number; readonly zone: Zone }
 
 export type Phase = 'takeoff' | 'cruise' | 'landing' | 'done';
+/** Where a bump puts the vehicle back. 'none' (cruise): it stays where it is, lifted clear. */
+export type Checkpoint = 'runway-start' | 'approach-start' | 'none';
 export interface GuidanceStep<S extends BaseVehicleState> {
   readonly id: string; readonly phase: Phase; readonly icon: string;
   readonly promptKey: StringKey; readonly hintKey: StringKey; readonly hintAfterS: number;
@@ -68,7 +70,7 @@ export interface GuidanceStep<S extends BaseVehicleState> {
    * in the same script is ignored, so the hook can never move the machine forward or fail it.
    */
   back?(s: S, input: ControlInput): string | null;
-  readonly checkpoint: 'runway-start' | 'approach-start' | 'none';
+  readonly checkpoint: Checkpoint;
 }
 export interface GuidanceScript<S extends BaseVehicleState> {
   readonly mission: readonly GuidanceStep<S>[];
@@ -81,7 +83,12 @@ export interface VehicleModule<S extends BaseVehicleState = BaseVehicleState> {
   readonly controls: readonly ControlKind[];
   spawn(at: SpawnPoint): S;
   step(s: S, input: ControlInput, ctx: StepContext): { readonly state: S; readonly events: readonly SimEvent[] };
-  resetAfterBump(s: S, reason: BumpReason, world: WorldQuery): S;
+  /**
+   * A calm state after a bump, at `checkpoint`: the checkpoint of the step the co-pilot
+   * rewound to (`bumpCheckpoint` in js/core/copilot.js), not the bump reason, so a takeoff
+   * bump and a landing bump with the same reason go to different places (#34).
+   */
+  resetAfterBump(s: S, checkpoint: Checkpoint, world: WorldQuery): S;
   gauges(s: S, phase: Phase): readonly GaugeReading[];
   readonly guidance: GuidanceScript<S>;
   readonly modelId: string;           // view picks the mesh builder by this id

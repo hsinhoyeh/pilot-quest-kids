@@ -100,15 +100,15 @@ There are nine components. They are listed in dependency order.
      | Gear up | `bump{gear-up}` |
      | Off the runway or terrain | `bump{off-runway \| terrain}` |
 
-   - `resetAfterBump(state, bump, world)` returns a calm checkpoint state. A takeoff bump returns to the runway start. A landing bump returns to the start of the approach. The plane is level, gear down and slow.
+   - `resetAfterBump(state, checkpoint, world)` returns a calm checkpoint state. It is keyed by the checkpoint of the step the co-pilot rewound to (`bumpCheckpoint` in `copilot.js`), not by the bump reason, so the plane and the co-pilot always agree (#34). A takeoff bump (`runway-start`) returns to the runway start, whatever its reason: a gear-up or hard contact right after liftoff included. A landing bump (`approach-start`) returns to the start of the approach. A bump on a step with no checkpoint (`none`: the cruise steps, or a finished script) leaves the co-pilot on its step, so the plane stays where it was, facing the same way, airborne again `recoverHeight` (300 m) above the ground there. The plane is level, gear down and slow.
    - **Vehicle registry:** `[{ id: 'airplane', available: true }, { id: 'ship', available: false }, { id: 'rocket', available: false }]`. Only available modules can spawn. The start screen reads `available` to show "coming soon" (S1).
 3. **Co-pilot** (`js/core/copilot.js`). A generic, data-driven state machine with no airplane knowledge.
-   - Each vehicle supplies a `GuidanceScript`: an ordered list of steps. Each step has `id`, `phase`, `promptKey`, `hintKey`, `icon`, a `done(state, mission)` predicate, an optional `wrong(state, input)` detector, `hintAfterS`, and a `checkpoint`.
+   - Each vehicle supplies a `GuidanceScript`: an ordered list of steps. Each step has `id`, `phase`, `promptKey`, `hintKey`, `icon`, a `done(state, mission)` predicate, an optional `wrong(state, input)` detector, an optional `back(state, input)` hook, `hintAfterS`, and a `checkpoint`.
    - `copilotStep(cs, vehicleState, input, events, mission) → { copilot, lines }`.
    - **Waiting:** past `hintAfterS`, the prompt repeats with its hint. `hintLevel` is capped at 2. There is no failure transition anywhere in the machine; a test checks this property.
    - **Wrong action:** the `wrong` detector gives a corrective hint, for example pulling up before the green zone.
-   - **Bump:** the machine rewinds to the step's checkpoint and repeats the prompt.
-   - **Go-around (S6):** throttle above 0.8 while climbing in the landing phase goes back to `lineUp`.
+   - **Bump:** the machine rewinds to the step's checkpoint and repeats the prompt. The composition root then resets the vehicle with `resetAfterBump(state, bumpCheckpoint(cs, script), world)`.
+   - **Go-around (S6):** throttle above 0.8 while climbing in the landing phase goes back to `lineUp`. The landing script supplies it as the `back` hook; anything but an earlier step is ignored.
    - **Airplane scripts:**
 
      | Mode | Steps |
@@ -177,7 +177,7 @@ There are nine components. They are listed in dependency order.
   3. `touchdown{soft}` arrives after `flyby`, so `stampAward` returns an id.
   4. `addStamp` updates the save and `storage.write` persists it.
   5. The celebration plays, then the passport shows the new stamp.
-- **Bump** (hard landing, gear up, off runway, terrain): the core emits `bump`. Then `resetAfterBump`, the co-pilot rewinds to the checkpoint, and the UI shows a 1.5 s "bump, try again" with a hint. There is no game-over state in any machine, and tests check this.
+- **Bump** (hard landing, gear up, off runway, terrain): the core emits `bump`. The co-pilot rewinds to the checkpoint, then `resetAfterBump` puts the vehicle at that same checkpoint, and the UI shows a 1.5 s "bump, try again" with a hint. There is no game-over state in any machine, and tests check this.
 - **WebGL unavailable:** a friendly bilingual "this device can't show the 3D sky" screen with the passport still reachable. There is no alternative renderer in MVP unless the spike's decision rule (Slice 0) selects one.
 - **WebGL context lost:** pause, rebuild the scene on `webglcontextrestored`, and keep the sim state.
 - **Storage blocked or corrupt:** use memory, or back up and recover (component 7).
@@ -314,12 +314,20 @@ export type Zone = 'green' | 'yellow' | 'red';
 export interface GaugeReading { readonly kind: 'speed' | 'altitude'; readonly value: number; readonly max: number; readonly zone: Zone }
 
 export type Phase = 'takeoff' | 'cruise' | 'landing' | 'done';
+/** Where a bump puts the vehicle back. 'none' (cruise): it stays where it is, lifted clear. */
+export type Checkpoint = 'runway-start' | 'approach-start' | 'none';
 export interface GuidanceStep<S extends BaseVehicleState> {
   readonly id: string; readonly phase: Phase; readonly icon: string;
   readonly promptKey: StringKey; readonly hintKey: StringKey; readonly hintAfterS: number;
   done(s: S, m: MissionState | null): boolean;
   wrong?(s: S, input: ControlInput): StringKey | null;
-  readonly checkpoint: 'runway-start' | 'approach-start' | 'none';
+  /**
+   * Backward-transition hook (go-around, #23): the id of an earlier step to go back to, or
+   * null to stay. Checked after a bump and before `done`. An id that is not an earlier step
+   * in the same script is ignored, so the hook can never move the machine forward or fail it.
+   */
+  back?(s: S, input: ControlInput): string | null;
+  readonly checkpoint: Checkpoint;
 }
 export interface GuidanceScript<S extends BaseVehicleState> {
   readonly mission: readonly GuidanceStep<S>[];
@@ -332,7 +340,12 @@ export interface VehicleModule<S extends BaseVehicleState = BaseVehicleState> {
   readonly controls: readonly ControlKind[];
   spawn(at: SpawnPoint): S;
   step(s: S, input: ControlInput, ctx: StepContext): { readonly state: S; readonly events: readonly SimEvent[] };
-  resetAfterBump(s: S, reason: BumpReason, world: WorldQuery): S;
+  /**
+   * A calm state after a bump, at `checkpoint`: the checkpoint of the step the co-pilot
+   * rewound to (`bumpCheckpoint` in js/core/copilot.js), not the bump reason, so a takeoff
+   * bump and a landing bump with the same reason go to different places (#34).
+   */
+  resetAfterBump(s: S, checkpoint: Checkpoint, world: WorldQuery): S;
   gauges(s: S, phase: Phase): readonly GaugeReading[];
   readonly guidance: GuidanceScript<S>;
   readonly modelId: string;           // view picks the mesh builder by this id
@@ -398,7 +411,8 @@ Runner: **`node --test`**, the sibling convention, with zero dependencies, ESM, 
 - `bank turns the heading the same way, and the turn rate grows with bank`: table.
 - `classifyContact table`: (sink rate, gear, on runway, speed) → `touchdown{soft}`, `bump{hard-landing}`, `bump{gear-up}`, `bump{off-runway}` or `bump{terrain}`.
 - `rolling off the runway edge emits bump off-runway`
-- `resetAfterBump returns a level, slow, gear-down plane at the right checkpoint`: table by reason.
+- `resetAfterBump returns a level, slow, gear-down plane at the right checkpoint`: table by checkpoint (`runway-start`, `approach-start`, `none`).
+- `bump reset by checkpoint`: a takeoff-phase gear-up or hard-landing bump returns to the runway start, a landing-phase bump to the approach start, and a cruise terrain bump leaves the plane in place, lifted clear (sim, co-pilot and reset run together).
 - `world edge: holding a heading outward turns the plane back inside the bounds, with no event`
 - `ceiling: full climb never exceeds ceiling + 50 m`
 - `deterministic: the same seeded input stream gives identical state after 36,000 steps` (10 simulated minutes)
