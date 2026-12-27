@@ -1,9 +1,13 @@
-// Happy-path mission e2e (design doc, Test strategy §9; PRD S1–S7): start screen → airplane →
+// Happy-path mission e2e (design doc, Test strategy §9): start screen → airplane →
 // mission → touch takeoff → cruise → fly-by → landing → stamp on the passport after a reload.
 // Real taps on the start screen (zh-TW default) and real touch controls for the takeoff, with
 // the manual clock of the ?test=1 hook moved forward. Cruise and landing hand over to the
 // golden pilot (test/support/golden-pilot.js, the same one the Node mission test flies)
 // through setPilot. Every step takes a screenshot (test-results/), the /qa-e2e-test shape.
+// The takeoff half asserts the rendered co-pilot bubble (each step's zh-TW prompt) and HUD
+// (speed zone, altitude reading), the input → sim → co-pilot → HUD wiring of §9. The bubble
+// is asserted only through takeoff: the cruise and landing prompts (PRD S5 fly-by/head-home,
+// S6 landing guidance) don't show in a mission today and aren't asserted until #58 lands.
 import { expect, test } from '@playwright/test';
 
 /** @typedef {import('@playwright/test').Page} Page */
@@ -53,6 +57,25 @@ async function centre(page, selector) {
   return { x: (box?.x ?? 0) + (box?.width ?? 0) / 2, y: (box?.y ?? 0) + (box?.height ?? 0) / 2 };
 }
 
+/**
+ * Asserts the co-pilot bubble shows the zh-TW prompt for `key`. The prompt carries zhuyin
+ * ruby, so the expected text is built in the page with the app's own i18n on a spare element.
+ * @param {Page} page
+ * @param {string} key a co-pilot StringKey, e.g. cp_throttleUp
+ */
+async function expectPrompt(page, key) {
+  const expected = await page.evaluate(async (k) => {
+    const url = '/js/i18n/i18n.js';
+    /** @type {{ createI18n: (lang: 'zh-tw') => { set: (el: HTMLElement, key: string) => void } }} */
+    const i18n = await import(url);
+    const el = document.createElement('p');
+    i18n.createI18n('zh-tw').set(el, k);
+    return el.textContent ?? '';
+  }, key);
+  expect(expected, `${key} has a zh-TW string`).not.toBe(key);
+  await expect(page.locator('#copilot .copilot-prompt'), `bubble shows ${key}`).toHaveText(expected);
+}
+
 test('happy path mission: start → airplane → mission → touch takeoff → cruise → fly-by → landing → stamp on passport after reload', async ({ page }, info) => {
   test.setTimeout(360_000); // ~1 min locally; CI runners render SwiftShader slower
   let shot = 0;
@@ -74,6 +97,12 @@ test('happy path mission: start → airplane → mission → touch takeoff → c
   let snap = await advance(page, 0);
   expect(snap.stepId).toBe('throttleUp');
   expect(snap.mission?.target).toBe('taipei101');
+  await expectPrompt(page, 'cp_throttleUp');
+  const speedGauge = page.locator('#hud .gauge-speed');
+  const altitudeGauge = page.locator('#hud .gauge-altitude');
+  await expect(speedGauge).toHaveAttribute('role', 'meter');
+  await expect(altitudeGauge).toHaveAttribute('role', 'meter');
+  await expect(speedGauge).toHaveClass(/\bgauge-red\b/); // standing still: not yet flying speed
   await screenshot('mission-on-runway');
 
   // 3. Takeoff with the real touch controls: throttle slider to the top...
@@ -87,6 +116,8 @@ test('happy path mission: start → airplane → mission → touch takeoff → c
   await advance(page, 0.1); // the slider shows the input the loop mapped, on the next draw
   await expect(page.locator('#controls [data-control="throttle"]')).toHaveAttribute('aria-valuenow', /^(9\d|100)$/);
   snap = await advanceUntil(page, (s) => s.stepId === 'pullUp', 30);
+  await expectPrompt(page, 'cp_pullUp'); // the throttleUp → pullUp change pins the per-step update
+  await expect(speedGauge).toHaveClass(/\bgauge-green\b/); // at rotate speed
   await screenshot('takeoff-roll-speed-green');
 
   // ...hold the up button until the plane climbs...
@@ -96,6 +127,8 @@ test('happy path mission: start → airplane → mission → touch takeoff → c
   snap = await advanceUntil(page, (s) => !s.vehicle.onGround && s.vehicle.pos.y > 40, 20);
   await page.mouse.up();
   expect(snap.stepId).toBe('gearUp');
+  await expectPrompt(page, 'cp_gearUp');
+  expect(Number(await altitudeGauge.getAttribute('aria-valuenow'))).toBeGreaterThanOrEqual(40);
   await screenshot('takeoff-climbing');
 
   // ...and tap the gear toggle: the takeoff steps are done.
@@ -109,6 +142,9 @@ test('happy path mission: start → airplane → mission → touch takeoff → c
   await expect(page.locator('#controls [data-control="gear"]')).toHaveAttribute('aria-pressed', 'false');
   snap = await advanceUntil(page, (s) => s.phase !== 'takeoff', 20);
   expect(snap.vehicle.onGround).toBe(false);
+  // #58: the cruise steps are stubs today, so the bubble stays on turnToTarget for the rest
+  // of the mission. Flip this to the real cruise/landing prompts when #58 lands.
+  await expectPrompt(page, 'cp_turnToTarget');
   await screenshot('takeoff-done-gear-up');
 
   // 4. Cruise: the golden pilot takes the stick and flies to the landmark on the card.
