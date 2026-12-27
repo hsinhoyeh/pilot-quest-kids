@@ -1,11 +1,28 @@
 // copilot.js — the generic, data-driven co-pilot state machine. No vehicle knowledge. Pure.
-// STUB (slice 1): never advances and says nothing. Slice 5 implements the engine.
+//
+// Rules (design doc, component 3):
+//  - one step is current; it advances, one step per call, when its `done` holds
+//  - waiting past `hintAfterS` repeats the prompt with its hint; `hintLevel` caps at 2
+//  - a `wrong` detector gives a corrective hint, and never moves the step
+//  - a bump rewinds to the first step of the run that shares the step's checkpoint
+//  - there is no failure transition: nothing here ends, scores or locks the machine
+//
+// `lines` is what the bubble should show now. It is non-empty on an event (step entered,
+// hint level up, bump) and on a refresh each second from entering a step (the first call
+// included, so the opening prompt shows); the bubble
+// keeps showing the last non-empty batch. Time is counted in vehicle ticks, never a clock.
+// Go-around (landing phase) is airplane knowledge and belongs to the landing script.
 
 /** @typedef {import('../../types/contracts.js').BaseVehicleState} BaseVehicleState */
 /** @typedef {import('../../types/contracts.js').ControlInput} ControlInput */
 /** @typedef {import('../../types/contracts.js').CopilotLine} CopilotLine */
 /** @typedef {import('../../types/contracts.js').CopilotState} CopilotState */
 /** @typedef {import('../../types/contracts.js').MissionState} MissionState */
+
+import { DT } from './clock.js';
+
+/** Longest the machine stays quiet before it re-shows its current line, in ticks. */
+const REFRESH_TICKS = Math.round(1 / DT);
 /** @typedef {import('../../types/contracts.js').SimEvent} SimEvent */
 
 /**
@@ -28,6 +45,85 @@ export function createCopilot(mode, tick) {
  * @returns {{ readonly copilot: CopilotState; readonly lines: readonly CopilotLine[] }}
  */
 export function copilotStep(cs, script, vehicleState, input, events, mission) {
-  void script; void vehicleState; void input; void events; void mission;
-  return { copilot: cs, lines: [] };
+  const steps = script[cs.mode];
+  const current = steps[cs.stepIndex];
+  if (current === undefined) return { copilot: cs, lines: [] }; // finished, or a silent script
+
+  const tick = vehicleState.tick;
+
+  if (events.some((e) => e.type === 'bump')) {
+    const index = checkpointStart(steps, cs.stepIndex);
+    const target = steps[index] ?? current;
+    return {
+      copilot: { ...cs, stepIndex: index, enteredTick: tick, hintLevel: 0 },
+      lines: [promptLine(target)],
+    };
+  }
+
+  if (current.done(vehicleState, mission)) {
+    const next = steps[cs.stepIndex + 1];
+    const copilot = { ...cs, stepIndex: cs.stepIndex + 1, enteredTick: tick, hintLevel: /** @type {const} */ (0) };
+    /** @type {CopilotLine} */
+    const praise = { key: 'cp_praise', kind: 'praise' };
+    return { copilot, lines: next === undefined ? [praise] : [praise, promptLine(next)] };
+  }
+
+  const waited = Math.max(0, tick - cs.enteredTick);
+  const level = hintLevelAfter(current.hintAfterS, waited, cs.hintLevel);
+  const copilot = level === cs.hintLevel ? cs : { ...cs, hintLevel: level };
+
+  if (level > cs.hintLevel) return { copilot, lines: currentLines(current, level) };
+  if (waited % REFRESH_TICKS === 0) {
+    const wrongKey = current.wrong?.(vehicleState, input) ?? null;
+    if (wrongKey !== null) return { copilot, lines: [{ key: wrongKey, kind: 'hint' }] };
+    return { copilot, lines: currentLines(current, level) };
+  }
+  return { copilot, lines: [] };
+}
+
+/**
+ * Index of the first step in the contiguous run, ending at `index`, that shares the step's
+ * checkpoint. A step with no checkpoint stays where it is.
+ * @param {readonly import('../../types/contracts.js').GuidanceStep<any>[]} steps
+ * @param {number} index
+ * @returns {number}
+ */
+function checkpointStart(steps, index) {
+  const kind = steps[index]?.checkpoint;
+  if (kind === undefined || kind === 'none') return index;
+  let start = index;
+  while (start > 0 && steps[start - 1]?.checkpoint === kind) start--;
+  return start;
+}
+
+/**
+ * The hint level is monotonic within a step: one level per `hintAfterS` waited, capped at 2.
+ * A non-positive `hintAfterS` means the step never hints.
+ * @param {number} hintAfterS
+ * @param {number} waitedTicks
+ * @param {0 | 1 | 2} now
+ * @returns {0 | 1 | 2}
+ */
+function hintLevelAfter(hintAfterS, waitedTicks, now) {
+  if (!(hintAfterS > 0)) return now;
+  const due = Math.min(2, Math.floor((waitedTicks * DT) / hintAfterS + 1e-9));
+  const level = Math.max(now, due);
+  return level >= 2 ? 2 : level >= 1 ? 1 : 0;
+}
+
+/**
+ * @param {import('../../types/contracts.js').GuidanceStep<any>} step
+ * @returns {CopilotLine}
+ */
+function promptLine(step) {
+  return { key: step.promptKey, kind: 'prompt' };
+}
+
+/**
+ * @param {import('../../types/contracts.js').GuidanceStep<any>} step
+ * @param {0 | 1 | 2} level
+ * @returns {readonly CopilotLine[]}
+ */
+function currentLines(step, level) {
+  return level === 0 ? [promptLine(step)] : [promptLine(step), { key: step.hintKey, kind: 'hint' }];
 }
