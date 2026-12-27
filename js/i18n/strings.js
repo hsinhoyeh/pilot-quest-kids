@@ -69,6 +69,9 @@ export const EN = /** @type {const} */ ({
   lm_sydney_fact: 'Its roof looks like sails.',
   lm_bigben_name: 'Big Ben',
   lm_bigben_fact: 'Big Ben is a giant clock.',
+
+  // sun icon
+  sun_button: 'Change the time',
 });
 
 /** @type {Readonly<Record<keyof typeof EN, string>>} */
@@ -132,4 +135,6 @@ export const ZH_TW = {
   lm_sydney_fact: '屋頂像船帆。',
   lm_bigben_name: '大笨鐘',
   lm_bigben_fact: '大笨鐘是一個大時鐘。',
+
+  sun_button: '換時間',
 };

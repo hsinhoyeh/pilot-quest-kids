@@ -5,10 +5,12 @@
 import { DT, accumulate } from '../core/clock.js';
 import { NEUTRAL_INPUT, mapInput } from '../core/input-map.js';
 import { attachKeyboard } from '../input/keyboard.js';
+import { attachSunButton } from '../ui/sun-button.js';
+import { tierFlag } from '../view/quality.js';
 import { createView } from '../view/scene.js';
 import { spawnVehicle } from '../vehicles/registry.js';
 import { HOME_RUNWAY_START, WORLD } from '../world/terrain.js';
-import { SUN_PRESETS, sunAt } from '../world/sun.js';
+import { SUN_PRESETS, advanceClock, nextSunPreset, sunAt } from '../world/sun.js';
 
 /**
  * Starts free flight from the home runway on the page's `canvas#view`.
@@ -27,10 +29,13 @@ export function main(doc) {
   let prev = state;
   let input = NEUTRAL_INPUT;
   const ctx = { world: WORLD, dt: DT };
-  const sky = sunAt(SUN_PRESETS.noon);
+  let hours = /** @type {number} */ (SUN_PRESETS.morning); // the day clock (S4); the sun icon jumps it to presets
   const keyboard = attachKeyboard(win);
   const view = createView();
   view.init(canvas, WORLD, module.modelId);
+  const forcedTier = tierFlag(new URLSearchParams(win.location.search).get('tier'));
+  if (forcedTier) view.setTier(forcedTier);
+  attachSunButton(doc.body, () => { hours = nextSunPreset(hours); });
 
   let acc = 0;
   /** @type {number | null} */
@@ -46,8 +51,9 @@ export function main(doc) {
       input = mapInput(input, { keys: keyboard.read(), buttons: [], slider: null }, DT);
       prev = state;
       state = module.step(state, input, ctx).state; // events feed the co-pilot from slice 5
+      hours = advanceClock(hours, DT);
     }
-    view.render({ vehicle: state, prev, sky, arrow: null, glidePath: false }, acc / DT);
+    view.render({ vehicle: state, prev, sky: sunAt(hours), arrow: null, glidePath: false }, acc / DT);
     raf = win.requestAnimationFrame(frame);
   };
 

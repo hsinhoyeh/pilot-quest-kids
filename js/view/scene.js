@@ -1,14 +1,19 @@
 // scene.js — the View: the only code (with the rest of js/view) allowed to import three.
-// Slice 3: flat terrain, the home runway, a box plane and a cockpit camera riding in it.
-// Sky, clouds, landmarks and quality tiers are slice 9.
+// Slice 3: the home runway, a box plane and a cockpit camera riding in it.
+// Slice 9: hills, landmarks, clouds, sea, the sky dome with the moving sun, and quality
+// tiers picked from the first seconds of frame times (quality.js).
 //
 // Sim axes are x east, y up, z north; three.js draws them as (x, y, -z) so that
 // "north" is the camera's default forward (-z) and east is on the right.
 
 import * as THREE from 'three';
 import { lerpState } from '../core/clock.js';
+import { LANDMARKS } from '../world/landmarks.js';
 import { RUNWAY } from '../world/terrain.js';
 import { COCKPIT_EYE, buildAircraftMesh } from './aircraft-mesh.js';
+import { buildLandmarks } from './landmark-models.js';
+import { MEASURE_MS, TIERS, chooseTier } from './quality.js';
+import { buildClouds, buildSea, buildSky } from './sky.js';
 import { buildRunwayMesh, buildTerrainMesh } from './terrain-mesh.js';
 
 /** @typedef {import('../../types/view.js').View} View */
@@ -19,8 +24,11 @@ import { buildRunwayMesh, buildTerrainMesh } from './terrain-mesh.js';
  * @returns {number}
  */
 function pixelRatioFor(tier) {
-  return tier === 'low' ? 1 : Math.min(globalThis.devicePixelRatio || 1, 1.5);
+  return Math.min(globalThis.devicePixelRatio || 1, TIERS[tier].maxPixelRatio);
 }
+
+/** The lowest the sun lights the ground from, so the ground stays readable at dusk. */
+const MIN_LIGHT_Y = 0.25;
 
 /** @returns {View} */
 export function createView() {
@@ -34,10 +42,45 @@ export function createView() {
   aircraft.rotation.order = 'YXZ'; // heading, then pitch, then bank
   const hemi = new THREE.HemisphereLight(0xffffff, 0x5a8f4a, 1);
   const sun = new THREE.DirectionalLight(0xffffff, 1);
-  const fog = new THREE.Fog(0xffffff, 2500, 16000);
+  const fog = new THREE.Fog(0xffffff, TIERS.high.fogNear, TIERS.high.fogFar);
   const bg = new THREE.Color();
+  const sky = buildSky();
+  const eye = new THREE.Vector3();
+  /** @type {THREE.InstancedMesh | null} */
+  let clouds = null;
   let width = 0;
   let height = 0;
+  // Auto tier: frame times over the first MEASURE_MS, unless setTier was called first.
+  /** @type {number[]} */
+  const frameTimes = [];
+  /** @type {number | null} */
+  let measureStart = null;
+  /** @type {number | null} */
+  let lastFrame = null;
+  let tierLocked = false;
+
+  /** @param {Tier} t */
+  function applyTier(t) {
+    const cfg = TIERS[t];
+    renderer?.setPixelRatio(pixelRatioFor(t));
+    if (clouds) clouds.count = cfg.clouds;
+    fog.near = cfg.fogNear;
+    fog.far = cfg.fogFar;
+    width = 0; // force a resize at the new ratio
+  }
+
+  /** Records one frame time; after MEASURE_MS picks the tier once. */
+  function measure() {
+    if (tierLocked) return;
+    const now = globalThis.performance.now();
+    measureStart ??= now;
+    if (lastFrame !== null) frameTimes.push(now - lastFrame);
+    lastFrame = now;
+    if (now - measureStart >= MEASURE_MS) {
+      tierLocked = true;
+      applyTier(chooseTier(frameTimes));
+    }
+  }
 
   function fitToCanvas() {
     if (!renderer || !canvasEl) return;
@@ -59,7 +102,11 @@ export function createView() {
       renderer.setPixelRatio(pixelRatioFor('high'));
       scene.fog = fog;
       scene.background = bg;
-      scene.add(hemi, sun, buildTerrainMesh(world), buildRunwayMesh(RUNWAY));
+      clouds = buildClouds(world);
+      scene.add(
+        sky.object, hemi, sun, buildTerrainMesh(world), buildSea(world), buildRunwayMesh(RUNWAY),
+        buildLandmarks(LANDMARKS, world), clouds,
+      );
       aircraft.add(buildAircraftMesh());
       camera.position.set(COCKPIT_EYE.x, COCKPIT_EYE.y, COCKPIT_EYE.z);
       aircraft.add(camera);
@@ -69,25 +116,28 @@ export function createView() {
 
     render(frame, alpha) {
       if (!renderer) return;
+      measure();
       fitToCanvas();
-      const { sky } = frame;
-      bg.setHex(sky.skyHorizon);
-      fog.color.setHex(sky.skyHorizon);
-      hemi.color.setHex(sky.skyTop);
-      hemi.intensity = 1.5 * sky.ambient + 0.5;
-      sun.color.setHex(sky.sunColor);
-      sun.intensity = 2 * sky.sunIntensity;
-      sun.position.set(sky.sunDir.x, sky.sunDir.y, -sky.sunDir.z);
+      const light = frame.sky;
+      bg.setHex(light.skyHorizon);
+      fog.color.setHex(light.skyHorizon);
+      hemi.color.setHex(light.skyHorizon); // the bright part of the sky lights the ground
+      hemi.intensity = 1.5 * light.ambient + 0.5;
+      sun.color.setHex(light.sunColor);
+      sun.intensity = 2 * light.sunIntensity;
+      sun.position.set(light.sunDir.x, Math.max(light.sunDir.y, MIN_LIGHT_Y), -light.sunDir.z);
 
       const s = lerpState(frame.prev, frame.vehicle, alpha);
       aircraft.position.set(s.pos.x, s.pos.y, -s.pos.z);
       aircraft.rotation.set(s.pitch, -s.heading, -s.bank);
+      aircraft.updateMatrixWorld();
+      sky.update(light, camera.getWorldPosition(eye));
       renderer.render(scene, camera);
     },
 
     setTier(t) {
-      renderer?.setPixelRatio(pixelRatioFor(t));
-      width = 0; // force a resize at the new ratio
+      tierLocked = true; // an explicit tier (the ?tier= flag) wins over measuring
+      applyTier(t);
     },
 
     dispose() {
