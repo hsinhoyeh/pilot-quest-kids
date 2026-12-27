@@ -6,13 +6,15 @@
 //  - a `wrong` detector, watched every tick, gives a corrective hint the tick it turns on (then
 //    once a second while it holds), and never moves the step
 //  - a bump rewinds to the first step of the run that shares the step's checkpoint
+//  - a step's `back` hook (go-around) can send the machine back to a named earlier step;
+//    it is checked after a bump and before `done`, and anything but an earlier step is ignored
 //  - there is no failure transition: nothing here ends, scores or locks the machine
 //
 // `lines` is what the bubble should show now. It is non-empty on an event (step entered,
 // hint level up, bump) and on a refresh each second from entering a step (the first call
 // included, so the opening prompt shows); the bubble
 // keeps showing the last non-empty batch. Time is counted in vehicle ticks, never a clock.
-// Go-around (landing phase) is airplane knowledge and belongs to the landing script.
+// Go-around (landing phase) is airplane knowledge: the landing script supplies it as `back`.
 
 /** @typedef {import('../../types/contracts.js').BaseVehicleState} BaseVehicleState */
 /** @typedef {import('../../types/contracts.js').ControlInput} ControlInput */
@@ -61,6 +63,15 @@ export function copilotStep(cs, script, vehicleState, input, events, mission) {
     };
   }
 
+  const backIndex = earlierIndex(steps, cs.stepIndex, current.back?.(vehicleState, input) ?? null);
+  const backTo = backIndex === null ? undefined : steps[backIndex];
+  if (backIndex !== null && backTo !== undefined) {
+    return {
+      copilot: { ...cs, stepIndex: backIndex, enteredTick: tick, hintLevel: 0, wrongKey: null },
+      lines: [promptLine(backTo)],
+    };
+  }
+
   if (current.done(vehicleState, mission)) {
     const next = steps[cs.stepIndex + 1];
     const copilot = { ...cs, stepIndex: cs.stepIndex + 1, enteredTick: tick, hintLevel: /** @type {const} */ (0), wrongKey: null };
@@ -97,6 +108,19 @@ function checkpointStart(steps, index) {
   let start = index;
   while (start > 0 && steps[start - 1]?.checkpoint === kind) start--;
   return start;
+}
+
+/**
+ * Index of the nearest step before `index` whose id is `id`, or null when there is none.
+ * @param {readonly import('../../types/contracts.js').GuidanceStep<any>[]} steps
+ * @param {number} index
+ * @param {string | null} id
+ * @returns {number | null}
+ */
+function earlierIndex(steps, index, id) {
+  if (id === null) return null;
+  for (let i = index - 1; i >= 0; i--) if (steps[i]?.id === id) return i;
+  return null;
 }
 
 /**

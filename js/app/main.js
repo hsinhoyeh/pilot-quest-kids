@@ -12,6 +12,7 @@ import { createView } from '../view/scene.js';
 import { spawnVehicle } from '../vehicles/registry.js';
 import { ORDER } from '../world/landmarks.js';
 import { HOME_RUNWAY_START, WORLD } from '../world/terrain.js';
+import { inApproachCorridor } from '../world/approach.js';
 import { SUN_PRESETS, sunAt } from '../world/sun.js';
 
 /**
@@ -69,7 +70,7 @@ export function main(doc) {
     const arrow = missionArrow(mission, state);
     if (celebration && flybyLeft > 0 && (flybyLeft -= r.steps * DT) <= 0) clearFlyby(celebration);
     if (card) renderTargetCard(card, mission === null ? null : landmarkById(mission.target), arrow, mission?.heading === 'home');
-    view.render({ vehicle: state, prev, sky, arrow, glidePath: false }, acc / DT);
+    view.render({ vehicle: state, prev, sky, arrow, glidePath: inApproachCorridor(state) }, acc / DT);
     raf = win.requestAnimationFrame(frame);
   };
 
