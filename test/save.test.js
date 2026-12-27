@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { BACKUP_KEY, EMPTY_SAVE, SAVE_KEY, addStamp, mergeSaves, parseSave, serializeSave } from '../js/core/save.js';
+import { BACKUP_KEY, BACKUP_KEYS, EMPTY_SAVE, SAVE_KEY, addStamp, mergeSaves, parseSave, serializeSave } from '../js/core/save.js';
 import { createStorage, loadSave, writeSave } from '../js/app/storage.js';
 
 /** @returns {import('../types/contracts.js').StoragePort & { readonly map: Map<string, string> }} */
@@ -112,13 +112,85 @@ test('storage: a good save is not backed up, and a future-version save is', () =
   assert.equal(future.map.get(BACKUP_KEY), '{"v":2,"stamps":["a"]}');
 });
 
-test('storage: a second corrupt value does not replace an earlier backup of a different value', () => {
+/** @param {ReturnType<typeof fakePort>} port */
+const backups = (port) => BACKUP_KEYS.map((k) => port.map.get(k) ?? null);
+
+test('storage: the backups are a rolling set of 3, newest first, and the newest unreadable copy is always kept', () => {
+  assert.equal(BACKUP_KEYS.length, 3);
+  assert.equal(BACKUP_KEYS[0], BACKUP_KEY);
   const port = fakePort();
   port.map.set(SAVE_KEY, 'bad-1');
   loadSave(port);
+  assert.deepEqual(backups(port), ['bad-1', null, null]);
   port.map.set(SAVE_KEY, 'bad-2');
   loadSave(port);
-  assert.equal(port.map.get(BACKUP_KEY), 'bad-1');
+  assert.deepEqual(backups(port), ['bad-2', 'bad-1', null], 'a second corruption keeps both copies');
+  port.map.set(SAVE_KEY, 'bad-3');
+  loadSave(port);
+  assert.deepEqual(backups(port), ['bad-3', 'bad-2', 'bad-1']);
+  port.map.set(SAVE_KEY, 'bad-4');
+  loadSave(port);
+  assert.deepEqual(backups(port), ['bad-4', 'bad-3', 'bad-2'], 'once the ring is full the oldest goes first');
+});
+
+test('storage: loading the same unreadable value again does not push earlier backups out', () => {
+  const port = fakePort();
+  port.map.set(SAVE_KEY, 'bad-1');
+  port.map.set(BACKUP_KEYS[1] ?? '', 'old-a');
+  for (let i = 0; i < 5; i++) loadSave(port);
+  assert.deepEqual(backups(port), ['bad-1', 'old-a', null], 'stored once, the older copy kept');
+});
+
+test('storage: an unreadable value is backed up even when the first slot already holds a different one', () => {
+  const port = fakePort();
+  port.map.set(BACKUP_KEY, 'older');
+  port.map.set(SAVE_KEY, '{"v":2,"stamps":["a"]}');
+  loadSave(port);
+  assert.equal(port.map.get(BACKUP_KEY), '{"v":2,"stamps":["a"]}');
+  assert.equal(port.map.get(BACKUP_KEYS[1] ?? ''), 'older');
+});
+
+test('storage: a key whose read threw is kept in memory, so a later write cannot overwrite what was unreadable', () => {
+  /** @type {string[]} */
+  const disk = [];
+  const port = createStorage({
+    getItem: () => { throw new Error('blocked'); },
+    setItem: (k) => { disk.push(k); },
+  });
+  const { save } = loadSave(port);
+  const next = writeSave(port, addStamp(save, 'eiffel'));
+  assert.deepEqual(disk, [], 'nothing was written over the unreadable key');
+  assert.deepEqual(loadSave(port).save, next, 'the session still sees its own stamps');
+});
+
+test('storage: a failed read of one key does not stop writes to other keys', () => {
+  /** @type {Map<string, string>} */
+  const m = new Map();
+  const port = createStorage({
+    getItem: (k) => { if (k === SAVE_KEY) throw new Error('blocked'); return m.get(k) ?? null; },
+    setItem: (k, v) => { m.set(k, v); },
+  });
+  assert.equal(port.read(SAVE_KEY), null);
+  port.write('other', 'x');
+  assert.equal(m.get('other'), 'x');
+  port.write(SAVE_KEY, 'y');
+  assert.equal(m.has(SAVE_KEY), false);
+  assert.equal(port.read(SAVE_KEY), 'y');
+});
+
+test('storage: a write that succeeds drops the stale in-memory copy of that key', () => {
+  let blocked = true;
+  /** @type {Map<string, string>} */
+  const m = new Map();
+  const port = createStorage({
+    getItem: (k) => m.get(k) ?? null,
+    setItem: (k, v) => { if (blocked) throw new Error('quota'); m.set(k, v); },
+  });
+  port.write('k', 'in-memory');
+  blocked = false;
+  port.write('k', 'on-disk');
+  m.set('k', 'changed-elsewhere');
+  assert.equal(port.read('k'), 'changed-elsewhere', 'reads come from storage, not a stale memory copy');
 });
 
 test('writeSave merges with what is stored, so a stale tab cannot erase a stamp', () => {

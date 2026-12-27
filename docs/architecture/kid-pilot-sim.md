@@ -140,7 +140,8 @@ There are nine components. They are listed in dependency order.
    - **Key and shape:** the key `pqk_save` holds `SaveV1 { v: 1, lang: Lang | null, stamps: string[] }`.
    - **Parsing:** `parseSave(raw: string | null) → { save, recovered }` never throws.
    - **Unknown stamp ids are kept.** This is the "can't lose a stamp" rule: a renamed landmark never erases a stamp.
-   - **Backup:** if the raw value is corrupt, the storage port copies it to `pqk_save_bak` before the first write.
+   - **Backups:** if the raw value is unreadable (corrupt, a future version, bad fields), `loadSave` copies it into a rolling set of 3 backup keys, newest first (`pqk_save_bak`, `pqk_save_bak2`, `pqk_save_bak3`), before the first write. A value already in the set is not added again, so reloading never pushes copies out. The newest unreadable copy is always kept; when all 3 slots are full the oldest copy is the one dropped, so a child's stamps survive up to 3 distinct corruptions in a row.
+   - **Failed reads:** if reading a key throws, it is unreadable, not empty. For the rest of the session that key is held in memory and never written to storage, so a later `writeSave` cannot overwrite stamps that could not be read.
    - **Adding stamps:** `addStamp` is a set union. It is idempotent and never removes anything.
    - **Blocked storage:** if `localStorage` throws, the port falls back to memory and the game keeps working, the same way as the sibling.
 8. **i18n** (`js/i18n/strings.js`, `zhuyin.js` pure; `js/i18n/i18n.js` DOM binding). This is the sibling's approach ported to ES modules:

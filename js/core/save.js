@@ -7,6 +7,8 @@
 
 export const SAVE_KEY = 'pqk_save';
 export const BACKUP_KEY = 'pqk_save_bak';
+/** The rolling backup set, newest first: BACKUP_KEY holds the newest unreadable save. */
+export const BACKUP_KEYS = /** @type {readonly string[]} */ ([BACKUP_KEY, 'pqk_save_bak2', 'pqk_save_bak3']);
 
 /** @type {SaveV1} */
 export const EMPTY_SAVE = { v: 1, lang: null, stamps: [] };
