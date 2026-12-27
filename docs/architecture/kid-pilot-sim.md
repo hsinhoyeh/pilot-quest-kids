@@ -100,7 +100,7 @@ There are nine components. They are listed in dependency order.
      | Gear up | `bump{gear-up}` |
      | Off the runway or terrain | `bump{off-runway \| terrain}` |
 
-   - `resetAfterBump(state, checkpoint, world)` returns a calm checkpoint state. It is keyed by the checkpoint of the step the co-pilot rewound to (`bumpCheckpoint` in `copilot.js`), not by the bump reason, so the plane and the co-pilot always agree (#34). A takeoff bump (`runway-start`) returns to the runway start, whatever its reason: a gear-up or hard contact right after liftoff included. A landing bump (`approach-start`) returns to the start of the approach. A bump on a step with no checkpoint (`none`: the cruise steps, or a finished script) leaves the co-pilot on its step, so the plane stays where it was, facing the same way, airborne again `recoverHeight` (300 m) above the ground there. The plane is level, gear down and slow.
+   - `resetAfterBump(state, checkpoint, world)` returns a calm checkpoint state. It is keyed by the checkpoint of the step the co-pilot rewound to (`bumpCheckpoint` in `copilot.js`), not by the bump reason, so the plane and the co-pilot always agree (#34). A takeoff bump (`runway-start`) returns to the runway start, whatever its reason: a gear-up or hard contact right after liftoff included. A landing bump (`approach-start`) returns to the start of the approach. A bump on a step with no checkpoint (`none`: the cruise steps, or a finished script) leaves the co-pilot on its step, so the plane stays where it was, facing the same way, airborne again at `max(heightAt + recoverHeight, world.maxHeight + recoverMargin)`: 300 m above the ground there, but never below the highest ground in the world plus 50 m, so a level plane reset at the foot of a ridge cannot fly into the slope and bump twice (#40). `WorldQuery.maxHeight` carries that cap. The plane is level, gear down and slow.
    - **Vehicle registry:** `[{ id: 'airplane', available: true }, { id: 'ship', available: false }, { id: 'rocket', available: false }]`. Only available modules can spawn. The start screen reads `available` to show "coming soon" (S1).
 3. **Co-pilot** (`js/core/copilot.js`). A generic, data-driven state machine with no airplane knowledge.
    - Each vehicle supplies a `GuidanceScript`: an ordered list of steps. Each step has `id`, `phase`, `promptKey`, `hintKey`, `icon`, a `done(state, mission)` predicate, an optional `wrong(state, input)` detector, an optional `back(state, input)` hook, `hintAfterS`, and a `checkpoint`.
@@ -306,6 +306,7 @@ export interface WorldQuery {
   heightAt(x: number, z: number): number;
   runwayAt(x: number, z: number): { readonly along: number; readonly across: number } | null;
   readonly halfSize: number;
+  readonly maxHeight: number; // highest ground anywhere; a cruise reset clears it (#40)
 }
 export interface StepContext { readonly world: WorldQuery; readonly dt: number }
 export interface SpawnPoint { readonly pos: Vec3; readonly heading: number; readonly airborne: boolean; readonly speed?: number }
@@ -412,7 +413,7 @@ Runner: **`node --test`**, the sibling convention, with zero dependencies, ESM, 
 - `classifyContact table`: (sink rate, gear, on runway, speed) → `touchdown{soft}`, `bump{hard-landing}`, `bump{gear-up}`, `bump{off-runway}` or `bump{terrain}`.
 - `rolling off the runway edge emits bump off-runway`
 - `resetAfterBump returns a level, slow, gear-down plane at the right checkpoint`: table by checkpoint (`runway-start`, `approach-start`, `none`).
-- `bump reset by checkpoint`: a takeoff-phase gear-up or hard-landing bump returns to the runway start, a landing-phase bump to the approach start, and a cruise terrain bump leaves the plane in place, lifted clear (sim, co-pilot and reset run together).
+- `bump reset by checkpoint`: a takeoff-phase gear-up or hard-landing bump returns to the runway start, a landing-phase bump to the approach start, and a cruise terrain bump leaves the plane in place, lifted clear (sim, co-pilot and reset run together). `cruise bump on a ridge`: a reset at the foot of a ridge rising past 300 m is not followed by a second bump.
 - `world edge: holding a heading outward turns the plane back inside the bounds, with no event`
 - `ceiling: full climb never exceeds ceiling + 50 m`
 - `deterministic: the same seeded input stream gives identical state after 36,000 steps` (10 simulated minutes)

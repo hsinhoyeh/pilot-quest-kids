@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Pilot Quest Kids - Slice 0 perf spike (Three.js)</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font: 16px/1.35 system-ui, sans-serif; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  #hud { position: fixed; left: 8px; top: 8px; padding: 8px 10px; color: #fff; background: rgba(0,0,0,.65);
+         border-radius: 8px; max-width: 94vw; font-variant-numeric: tabular-nums; }
+  #hud b { color: #ffd54a; }
+  #hud table { border-collapse: collapse; margin-top: 6px; }
+  #hud td, #hud th { padding: 2px 10px 2px 0; text-align: left; }
+  #hud button { font: inherit; padding: 10px 14px; margin: 6px 6px 0 0; border-radius: 8px; border: 0; background: #2f7de1; color: #fff; }
+  #hud small { opacity: .8; display: block; margin-top: 4px; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.min.js" } }
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud">
+  <div>Tier: <b id="tier">-</b> &middot; state: <b id="state">-</b> &middot; <span id="progress"></span></div>
+  <div>Live fps: <b id="live">-</b> &middot; GPU/renderer: <span id="gpu">-</span></div>
+  <table>
+    <tr><th>Tier</th><th>median fps</th><th>p5 fps</th><th>frames</th><th>run</th></tr>
+    <tr id="row-high"><td>high</td><td class="med">-</td><td class="p5">-</td><td class="n">-</td><td class="run">not run</td></tr>
+    <tr id="row-low"><td>low</td><td class="med">-</td><td class="p5">-</td><td class="n">-</td><td class="run">not run</td></tr>
+  </table>
+  <button id="btn-switch">Switch tier</button><button id="btn-restart">Restart run</button>
+  <small id="ua"></small>
+</div>
+<script type="module">
+import * as THREE from 'three';
+
+// ---- config -------------------------------------------------------------
+const params = new URLSearchParams(location.search);
+const RUN_SECONDS = Math.max(1, Number(params.get('seconds')) || 60); // fixed measured run
+const WARMUP_SECONDS = Number(params.get('warmup') ?? 3);             // discarded (shader compile, JIT)
+const TIERS = {
+  high: { pixelRatio: () => Math.min(window.devicePixelRatio || 1, 1.5), clouds: 30, fogFar: 1800 },
+  low:  { pixelRatio: () => 1,                                          clouds: 15, fogFar: 900 },
+};
+let tier = params.get('tier') === 'low' ? 'low' : 'high';
+
+// ---- renderer and scene -------------------------------------------------
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'default' });
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, 1, 1, 4000);
+scene.fog = new THREE.Fog(0xaad4ff, 200, 1800);
+
+const hemi = new THREE.HemisphereLight(0xbfdfff, 0x556b2f, 0.6);
+const sunLight = new THREE.DirectionalLight(0xffffff, 1);
+scene.add(hemi, sunLight);
+
+// Terrain: 128x128 segments, flat-shaded height field (32,768 triangles).
+const TERRAIN = 4000;
+function height(x, z) {
+  return 40 * Math.sin(x * 0.004) * Math.cos(z * 0.005) + 18 * Math.sin(x * 0.013 + z * 0.009) + 6 * Math.sin(z * 0.04);
+}
+const tGeo = new THREE.PlaneGeometry(TERRAIN, TERRAIN, 128, 128);
+tGeo.rotateX(-Math.PI / 2);
+{
+  const p = tGeo.attributes.position;
+  const col = new Float32Array(p.count * 3);
+  const c = new THREE.Color();
+  for (let i = 0; i < p.count; i++) {
+    const h = height(p.getX(i), p.getZ(i));
+    p.setY(i, h);
+    c.setHSL(0.27 - h * 0.0012, 0.45, 0.32 + h * 0.003);
+    col.set([c.r, c.g, c.b], i * 3);
+  }
+  tGeo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  tGeo.computeVertexNormals();
+}
+scene.add(new THREE.Mesh(tGeo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })));
+
+// 8 placeholder landmarks, 32x32 sphere = 1,984 triangles each.
+const lmGeo = new THREE.SphereGeometry(1, 32, 32);
+for (let i = 0; i < 8; i++) {
+  const a = (i / 8) * Math.PI * 2, r = 600 + (i % 2) * 120;
+  const x = Math.cos(a) * r, z = Math.sin(a) * r, s = 25 + (i % 3) * 8;
+  const m = new THREE.Mesh(lmGeo, new THREE.MeshLambertMaterial({ color: new THREE.Color().setHSL(i / 8, 0.6, 0.55), flatShading: true }));
+  m.scale.set(s, s * 2, s);
+  m.position.set(x, height(x, z) + s * 2, z);
+  scene.add(m);
+}
+
+// Instanced clouds (30 max; the low tier draws the first 15).
+const MAX_CLOUDS = 30;
+const clouds = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1),
+  new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 }), MAX_CLOUDS);
+{
+  const m = new THREE.Object3D();
+  for (let i = 0; i < MAX_CLOUDS; i++) {
+    const a = (i * 2.399963) % (Math.PI * 2), r = 200 + ((i * 97) % 1500);
+    m.position.set(Math.cos(a) * r, 220 + (i % 5) * 25, Math.sin(a) * r);
+    m.scale.set(60 + (i % 4) * 15, 18 + (i % 3) * 6, 40 + (i % 5) * 8);
+    m.updateMatrix();
+    clouds.setMatrixAt(i, m.matrix);
+  }
+  scene.add(clouds);
+}
+
+// Sky dome driven by sunAt colors.
+const skyMat = new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false, fog: false,
+  uniforms: { top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() } },
+  vertexShader: 'varying float vY; void main(){ vY = normalize(position).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+  fragmentShader: 'uniform vec3 top; uniform vec3 horizon; varying float vY; void main(){ gl_FragColor = vec4(mix(horizon, top, clamp(vY*1.6,0.0,1.0)),1.0); }',
+});
+const sky = new THREE.Mesh(new THREE.SphereGeometry(3500, 32, 16), skyMat);
+scene.add(sky);
+
+// sunAt: hour of day (7..18) -> direction and colors. Local to the spike.
+const cDay = new THREE.Color(0x4a90e2), cDusk = new THREE.Color(0x3b3f7a);
+const hDay = new THREE.Color(0xbfe0ff), hDusk = new THREE.Color(0xff9a5a);
+function sunAt(hours, out) {
+  const t = (hours - 6) / 12 * Math.PI;                 // 6h east horizon, 12h zenith, 18h west horizon
+  out.dir.set(Math.cos(t) * -1, Math.sin(t), 0.35).normalize();
+  const low = 1 - Math.min(1, Math.max(0, out.dir.y * 2.2));
+  out.top.copy(cDay).lerp(cDusk, low);
+  out.horizon.copy(hDay).lerp(hDusk, low);
+  out.intensity = 0.35 + 0.9 * (1 - low);
+  return out;
+}
+const sun = { dir: new THREE.Vector3(), top: new THREE.Color(), horizon: new THREE.Color(), intensity: 1 };
+
+// ---- tier and sizing ----------------------------------------------------
+function applyTier() {
+  const t = TIERS[tier];
+  renderer.setPixelRatio(t.pixelRatio());
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  clouds.count = t.clouds;
+  scene.fog.far = t.fogFar;
+  scene.fog.near = t.fogFar * 0.1;
+  document.getElementById('tier').textContent = tier + ' (pixel ratio ' + t.pixelRatio() + ', ' + t.clouds + ' clouds, fog ' + t.fogFar + ')';
+}
+window.addEventListener('resize', applyTier);
+
+// ---- scripted camera: 60 s loop at cruise speed with bank and pitch ------
+const LOOP = 60, RADIUS = 700, ALT = 140;
+function flyCamera(u) { // u in [0,1)
+  const a = u * Math.PI * 2;
+  const x = Math.cos(a) * RADIUS, z = Math.sin(a) * RADIUS;
+  const y = ALT + 30 * Math.sin(a * 3) + height(x, z) * 0.3;
+  camera.position.set(x, y, z);
+  const ahead = a + 0.05;
+  camera.up.set(0, 1, 0);
+  camera.lookAt(Math.cos(ahead) * RADIUS, y + 20 * Math.cos(a * 3) , Math.sin(ahead) * RADIUS); // pitch follows climb
+  camera.rotateZ(0.35 * Math.sin(a * 2));                                                          // bank
+}
+
+// ---- fps meter ------------------------------------------------------------
+const $ = (id) => document.getElementById(id);
+const results = {};
+let run = null; // { tier, start, last, samples[], phase }
+
+function percentile(sortedAsc, p) {
+  if (!sortedAsc.length) return NaN;
+  const i = Math.min(sortedAsc.length - 1, Math.max(0, Math.floor(p * (sortedAsc.length - 1))));
+  return sortedAsc[i];
+}
+function summarize(fpsSamples) {
+  const s = [...fpsSamples].sort((a, b) => a - b);
+  return { median: percentile(s, 0.5), p5: percentile(s, 0.05), frames: s.length };
+}
+function startRun() {
+  applyTier();
+  run = { tier, start: null, last: null, samples: [], phase: 'warmup' };
+  $('state').textContent = 'warming up';
+  const row = $('row-' + tier);
+  row.querySelector('.run').textContent = 'running...';
+}
+function finishRun() {
+  const r = summarize(run.samples);
+  results[run.tier] = r;
+  const row = $('row-' + run.tier);
+  row.querySelector('.med').textContent = r.median.toFixed(1);
+  row.querySelector('.p5').textContent = r.p5.toFixed(1);
+  row.querySelector('.n').textContent = String(r.frames);
+  row.querySelector('.run').textContent = 'done (' + RUN_SECONDS + ' s)';
+  $('state').textContent = 'done';
+  $('progress').textContent = '';
+  console.log('SPIKE_RESULT', JSON.stringify({ tier: run.tier, ...r }));
+  run = null;
+}
+
+let liveAcc = 0, liveN = 0, liveT = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (run) {
+    if (run.start === null) { run.start = now; run.last = now; }
+    const elapsed = (now - run.start) / 1000;
+    const dt = now - run.last; run.last = now;
+    if (run.phase === 'warmup' && elapsed >= WARMUP_SECONDS) {
+      run.phase = 'measure'; run.start = now; run.samples = []; $('state').textContent = 'measuring';
+    } else if (run.phase === 'measure' && dt > 0) {
+      run.samples.push(1000 / dt);
+    }
+    const t = run.phase === 'measure' ? (now - run.start) / 1000 : elapsed;
+    if (run.phase === 'measure') $('progress').textContent = t.toFixed(0) + ' / ' + RUN_SECONDS + ' s';
+    flyCamera((t % LOOP) / LOOP);
+    sunAt(7 + 11 * ((t % LOOP) / LOOP), sun);
+    if (run.phase === 'measure' && t >= RUN_SECONDS) finishRun();
+  }
+  sunLight.position.copy(sun.dir).multiplyScalar(1000);
+  sunLight.intensity = sun.intensity;
+  skyMat.uniforms.top.value.copy(sun.top);
+  skyMat.uniforms.horizon.value.copy(sun.horizon);
+  scene.fog.color.copy(sun.horizon);
+  sky.position.copy(camera.position);
+  renderer.render(scene, camera);
+
+  liveAcc += now - (liveT || now); liveN++; liveT = now;
+  if (liveAcc >= 500) { $('live').textContent = (liveN * 1000 / liveAcc).toFixed(0); liveAcc = 0; liveN = 0; }
+}
+
+$('btn-switch').addEventListener('click', () => { tier = tier === 'high' ? 'low' : 'high'; startRun(); });
+$('btn-restart').addEventListener('click', startRun);
+$('ua').textContent = navigator.userAgent + ' | screen ' + screen.width + 'x' + screen.height + ' @' + (window.devicePixelRatio || 1) + 'x';
+{
+  const gl = renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
+  $('gpu').textContent = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : 'hidden by browser';
+}
+window.__spike = { results, get running() { return run !== null; }, tris: () => renderer.info.render.triangles };
+sunAt(7, sun);
+startRun();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
