@@ -227,17 +227,43 @@ function sampleShore() {
 
 /** @type {Float64Array | null} */
 let shore = null;
+/** How many times the shoreline was sampled (0 or 1): lets a test prove the warm-up worked. */
+let samples = 0;
+
+/**
+ * @returns {Float64Array} the sampled shoreline, sampling it on the first call
+ */
+function shoreline() {
+  if (shore === null) {
+    shore = sampleShore();
+    samples++;
+  }
+  return shore;
+}
+
+/**
+ * Samples the shoreline now (~300 ms cold), so no later distanceToShore call pays for it.
+ * Call it outside the frame loop: the ship calls it at spawn (#68). Idempotent.
+ */
+export function warmShore() {
+  shoreline();
+}
+
+/** @returns {number} how many times the shoreline has been sampled (0 before warm-up, then 1) */
+export function shoreSampleCount() {
+  return samples;
+}
 
 /**
  * Metres from (x, z) to the nearest shore (the waterline), from the water or from land,
- * within SHORE_TOLERANCE. The shoreline is sampled once, on first use, so the airplane,
- * which never asks, never pays for it.
+ * within SHORE_TOLERANCE. The shoreline is sampled once, on first use (or by warmShore), so
+ * the airplane, which never asks, never pays for it.
  * @param {number} x
  * @param {number} z
  * @returns {number}
  */
 export function distanceToShore(x, z) {
-  shore ??= sampleShore();
+  const shore = shoreline();
   let best = Infinity;
   for (let k = 0; k < shore.length; k += 4) {
     const ax = /** @type {number} */ (shore[k]);

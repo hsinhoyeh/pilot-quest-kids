@@ -101,7 +101,8 @@ There are nine components. They are listed in dependency order.
      | Off the runway or terrain | `bump{off-runway \| terrain}` |
 
    - `resetAfterBump(state, checkpoint, world)` returns a calm checkpoint state. It is keyed by the checkpoint of the step the co-pilot rewound to (`bumpCheckpoint` in `copilot.js`), not by the bump reason, so the plane and the co-pilot always agree (#34). A takeoff bump (`runway-start`) returns to the runway start, whatever its reason: a gear-up or hard contact right after liftoff included. A landing bump (`approach-start`) returns to the start of the approach. A bump on a step with no checkpoint (`none`: the cruise steps, or a finished script) leaves the co-pilot on its step, so the plane stays where it was, facing the same way, airborne again at `max(heightAt + recoverHeight, world.maxHeight + recoverMargin)`: 300 m above the ground there, but never below the highest ground in the world plus 50 m, so a level plane reset at the foot of a ridge cannot fly into the slope and bump twice (#40). `WorldQuery.maxHeight` carries that cap. The plane is level, gear down and slow.
-   - **Vehicle registry:** `[{ id: 'airplane', available: true }, { id: 'ship', available: false }, { id: 'rocket', available: false }]`. Only available modules can spawn. The start screen reads `available` to show "coming soon" (S1). An unavailable entry may already carry a module: the ship carries a stub (`js/vehicles/ship/index.js`, #67) that returns neutral values, so the conformance test checks it before it can spawn.
+   - **Vehicle registry:** `[{ id: 'airplane', available: true }, { id: 'ship', available: false }, { id: 'rocket', available: false }]`. Only available modules can spawn. The start screen reads `available` to show "coming soon" (S1). An unavailable entry may already carry a module: the ship (`js/vehicles/ship/`) carries its real dynamics (#68) and a placeholder script until #70, so the conformance test checks it before it can spawn.
+   - **Ship dynamics** (`js/vehicles/ship/dynamics.js`, #68): pure and fixed-step like the airplane. Throttle sets a target speed of `throttle × vMax` (16 m/s) that the ship approaches with an 8 s lag, with no reverse. The rudder reads the left/right axis (`ControlInput.bank`, control kind `rudder`), moves at 1.5 per second and centres when released; the turn rate is at most 6°/s at full speed and a quarter of that when stopped (a bow thruster). The wave bob (`waveAt`) is a pure function of time and position: ±0.3 m, ±1° pitch, ±1.5° roll. Nothing fails: when a step would put any of eight hull points on land, by the exact `isWater` test (never `distanceToShore`, which can over-report by up to `SHORE_TOLERANCE`), the ship stays where its hull was afloat, stopped, and emits `bump{shore}`; a pier is any land `isWater` reports. `resetAfterBump` keys on the checkpoint (#34): `none` keeps the ship where it was, moved the least distance to open water (sea all round the hull plus 40 m, at least `SHORE_TOLERANCE`) and turned toward a clear run of at least 200 m; any other checkpoint is the ship's home, `world.harborSpawn`. Within 800 m of the world edge an assist turns the bow back. `spawn` calls `warmShore()`, so the shoreline is sampled at ship selection, outside the frame loop.
 3. **Co-pilot** (`js/core/copilot.js`). A generic, data-driven state machine with no airplane knowledge.
    - Each vehicle supplies a `GuidanceScript`: an ordered list of steps. Each step has `id`, `phase`, `promptKey`, `hintKey`, `icon`, a `done(state, mission)` predicate, an optional `wrong(state, input)` detector, an optional `back(state, input)` hook, `hintAfterS`, and a `checkpoint`.
    - `copilotStep(cs, vehicleState, input, events, mission) → { copilot, lines }`.
@@ -280,7 +281,7 @@ export type LandmarkId = 'taipei101' | 'eiffel' | 'pyramids' | 'liberty'
                        | 'fuji' | 'greatwall' | 'sydney' | 'bigben';      // final list: open decision
 export type StringKey = keyof typeof import('../js/i18n/strings.js').EN;
 
-export type ControlKind = 'throttle' | 'pitch' | 'bank' | 'flaps' | 'gear';
+export type ControlKind = 'throttle' | 'pitch' | 'bank' | 'flaps' | 'gear' | 'rudder'; // rudder: the ship (#68), on the bank axis
 export interface ControlInput {
   readonly throttle: number;  // 0..1, absolute (slider)
   readonly pitch: number;     // -1..1, + = nose up
@@ -297,8 +298,11 @@ export interface BaseVehicleState {
 export interface PlaneState extends BaseVehicleState {
   readonly vs: number; readonly throttle: number; readonly flaps: boolean; readonly gear: boolean;
 }
+export interface ShipState extends BaseVehicleState {  // #68
+  readonly throttle: number; readonly rudder: number;   // commanded 0..1; rudder now -1..1, + = right
+}
 
-export type BumpReason = 'off-runway' | 'hard-landing' | 'gear-up' | 'terrain';
+export type BumpReason = 'off-runway' | 'hard-landing' | 'gear-up' | 'terrain' | 'shore'; // shore: a ship's hull on land (#68)
 export type SimEvent =
   | { readonly type: 'liftoff' }
   | { readonly type: 'touchdown'; readonly soft: true }
@@ -405,7 +409,7 @@ Runner: **`node --test`**, the sibling convention, with zero dependencies, ESM, 
 
 **1. Contracts** (`test/contracts.test.js`)
 - `registry: airplane is available, ship and rocket are listed and not spawnable`
-- `every registry vehicle with a module satisfies the VehicleModule contract`: runs over every registry entry that carries a module, available or not (the ship stub, #67), each spawned at its own home (the runway start, the harbor spawn). Spawn then 600 steps of neutral input gives finite state. `gauges` returns speed and altitude. The guidance script has a non-empty `mission` list and every `promptKey` exists in the strings.
+- `every registry vehicle with a module satisfies the VehicleModule contract`: runs over every registry entry that carries a module, available or not (the ship, #67/#68), each spawned at its own home (the runway start, the harbor spawn). Spawn then 600 steps of neutral input gives finite state. `gauges` returns speed and altitude. The guidance script has a non-empty `mission` list and every `promptKey` exists in the strings.
 - `core purity: no file under js/core, js/vehicles, js/world imports three, DOM or a path outside the core`: an import-scan test, in addition to the `tsconfig.core` lib gate.
 - `no type escape hatches: no @ts-nocheck, @ts-ignore or exported any in js/`
 
@@ -454,7 +458,7 @@ Runner: **`node --test`**, the sibling convention, with zero dependencies, ESM, 
 - `sky never darker than the dusk floor`
 - `sun presets jump to 07:00, 12:00 and 18:00`
 - Water, shore and harbor (`test/water.test.js`, #67): `isWater` table and `isWater is exactly "ground below the water level"`; `distanceToShore` table across the straight harbor coast, and `distanceToShore agrees with isWater` (no crossing inside it, a crossing just past it); the harbor spawn is afloat, stopped, near the quay, with 1.5 km of open water ahead, far from the runway and every pad
-- Ship stub (`test/ship.test.js`, #67): registered and unavailable; spawn, step, reset, gauges and script are neutral
+- Ship (`test/ship.test.js`, #68): registered and unavailable; speed-response and turning tables, rudder rate, wave bob, a 36,000-step seeded determinism run, the shore and pier bump table (a pier through a test `isWater`), contact by `isWater` and not `distanceToShore`, and reset by checkpoint. `test/ship-fuzz.test.js`: random helm with garbage values never leaves the world, never puts the hull on land, and always reaches open water afterwards. `test/ship-warmup.test.js`: the ship's spawn samples the shoreline once, and the first `distanceToShore` call in the loop does not
 
 **6. Input** (`test/input-map.test.js`)
 - `keyboard map table: keys → ControlInput`

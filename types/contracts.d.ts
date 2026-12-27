@@ -10,11 +10,12 @@ export type LandmarkId = 'taipei101' | 'eiffel' | 'pyramids' | 'liberty'
                        | 'fuji' | 'greatwall' | 'sydney' | 'bigben';
 export type StringKey = keyof typeof import('../js/i18n/strings.js').EN;
 
-export type ControlKind = 'throttle' | 'pitch' | 'bank' | 'flaps' | 'gear';
+/** 'rudder' (#68): the ship's steering. It reads the same left/right axis as `bank`. */
+export type ControlKind = 'throttle' | 'pitch' | 'bank' | 'flaps' | 'gear' | 'rudder';
 export interface ControlInput {
   readonly throttle: number;  // 0..1, absolute (slider)
   readonly pitch: number;     // -1..1, + = nose up
-  readonly bank: number;      // -1..1, + = right
+  readonly bank: number;      // -1..1, + = right; the ship's rudder (#68)
   readonly flaps: boolean;
   readonly gear: boolean;     // true = down
 }
@@ -27,8 +28,13 @@ export interface BaseVehicleState {
 export interface PlaneState extends BaseVehicleState {
   readonly vs: number; readonly throttle: number; readonly flaps: boolean; readonly gear: boolean;
 }
+/** The ship (#68): `throttle` is the commanded 0..1, `rudder` the rudder's current -1..1 (+ = right). */
+export interface ShipState extends BaseVehicleState {
+  readonly throttle: number; readonly rudder: number;
+}
 
-export type BumpReason = 'off-runway' | 'hard-landing' | 'gear-up' | 'terrain';
+/** 'shore' (#68): a ship's hull touched land, the shore or a pier. */
+export type BumpReason = 'off-runway' | 'hard-landing' | 'gear-up' | 'terrain' | 'shore';
 export type SimEvent =
   | { readonly type: 'liftoff' }
   | { readonly type: 'touchdown'; readonly soft: true }
