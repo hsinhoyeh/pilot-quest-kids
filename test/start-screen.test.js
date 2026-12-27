@@ -1,0 +1,110 @@
+// Start screen (PRD S1): vehicle cards (ship and rocket "coming soon", disabled), Mission and
+// Free fly buttons, a language toggle, a way to the passport. A tiny fake DOM, as for the
+// other screens; i18n and the registry are the real ones.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { EN, ZH_TW } from '../js/i18n/strings.js';
+import { createI18n } from '../js/i18n/i18n.js';
+import { REGISTRY } from '../js/vehicles/registry.js';
+import { renderStart, showScreen } from '../js/ui/screens.js';
+
+/** @typedef {{ tag: string; type: string; className: string; textContent: string; innerHTML: string; lang: string; hidden: boolean; disabled: boolean; attrs: Record<string, string>; children: Fake[]; listeners: Record<string, Array<() => void>>; setAttribute(k: string, v: string): void; getAttribute(k: string): string | null; replaceChildren(...c: Fake[]): void; append(...c: Fake[]): void; addEventListener(t: string, f: () => void): void; click(): void }} Fake */
+
+/** @returns {Fake} */
+function el(tag = 'x') {
+  /** @type {Fake} */
+  const e = {
+    tag, type: '', className: '', textContent: '', innerHTML: '', lang: '', hidden: false, disabled: false, attrs: {}, children: [], listeners: {},
+    setAttribute(k, v) { this.attrs[k] = v; },
+    getAttribute(k) { return this.attrs[k] ?? null; },
+    replaceChildren(...c) { this.children = c; },
+    append(...c) { this.children.push(...c); },
+    addEventListener(t, f) { (this.listeners[t] ??= []).push(f); },
+    click() { if (!this.disabled) for (const f of this.listeners['click'] ?? []) f(); },
+  };
+  return e;
+}
+const makeRoot = () => Object.assign(el('root'), { ownerDocument: { createElement: (/** @type {string} */ t) => el(t) } });
+
+/** @param {Fake} node @param {string} cls @returns {Fake[]} */
+function byClass(node, cls) {
+  return [...(node.className.split(' ').includes(cls) ? [node] : []), ...node.children.flatMap((c) => byClass(c, cls))];
+}
+
+function setup(lang = /** @type {'en' | 'zh-tw'} */ ('en')) {
+  const root = makeRoot();
+  /** @type {string[]} */
+  const log = [];
+  renderStart(/** @type {any} */ (root), {
+    registry: REGISTRY, i18n: createI18n(lang),
+    onStart: (mode, vehicle) => log.push(`start:${mode}:${vehicle}`),
+    onLang: () => log.push('lang'),
+    onPassport: () => log.push('passport'),
+  });
+  return { root, log };
+}
+
+test('start: one card per registry vehicle; ship and rocket are disabled and say coming soon', () => {
+  const { root } = setup();
+  const cards = byClass(root, 'vehicle-card');
+  assert.deepEqual(cards.map((c) => c.attrs['data-vehicle']), REGISTRY.map((r) => r.id));
+  for (const card of cards) {
+    const entry = REGISTRY.find((r) => r.id === card.attrs['data-vehicle']);
+    assert.equal(card.disabled, !entry?.available, `${entry?.id} disabled iff unavailable`);
+    const soon = byClass(card, 'coming-soon');
+    assert.equal(soon.length, entry?.available ? 0 : 1);
+    if (!entry?.available) assert.equal(soon[0]?.textContent, EN.comingSoon);
+  }
+  const plane = cards.find((c) => c.attrs['data-vehicle'] === 'airplane');
+  assert.equal(plane?.attrs['aria-pressed'], 'true', 'the airplane is the selected vehicle');
+});
+
+test('start: one tap on Mission or Free fly starts that mode with the airplane', () => {
+  const { root, log } = setup();
+  const [mission] = byClass(root, 'mode-mission');
+  const [free] = byClass(root, 'mode-free');
+  assert.equal(mission?.textContent, EN.mode_mission);
+  assert.equal(free?.textContent, EN.mode_free);
+  free?.click();
+  assert.deepEqual(log, ['start:free:airplane']);
+  mission?.click();
+  assert.deepEqual(log, ['start:free:airplane', 'start:mission:airplane']);
+});
+
+test('start: a disabled vehicle card never starts anything', () => {
+  const { root, log } = setup();
+  for (const card of byClass(root, 'vehicle-card')) card.click();
+  assert.deepEqual(log, []);
+});
+
+test('start: the language toggle names the other language; the passport button opens the passport', () => {
+  const en = setup('en');
+  assert.equal(byClass(en.root, 'lang-toggle')[0]?.textContent, EN.lang_toggle);
+  byClass(en.root, 'lang-toggle')[0]?.click();
+  byClass(en.root, 'passport-button')[0]?.click();
+  assert.deepEqual(en.log, ['lang', 'passport']);
+  assert.equal(byClass(en.root, 'passport-button')[0]?.textContent, EN.nav_passport);
+  const zh = setup('zh-tw');
+  assert.match(byClass(zh.root, 'mode-free')[0]?.innerHTML ?? '', /zy-b/, 'zh-TW carries zhuyin');
+  assert.equal(ZH_TW.lang_toggle.includes('English'), true);
+});
+
+test('start: every button is a real button with a label (touch size comes from the css)', () => {
+  const { root } = setup();
+  const buttons = ['vehicle-card', 'mode-mission', 'mode-free', 'lang-toggle', 'passport-button'].flatMap((c) => byClass(root, c));
+  assert.ok(buttons.length >= 7);
+  for (const b of buttons) {
+    assert.equal(b.tag, 'button');
+    assert.equal(b.type, 'button');
+  }
+});
+
+test('showScreen: shows exactly the named screen', () => {
+  const screens = ['start', 'flight', 'passport'].map((name) => Object.assign(el('div'), { attrs: { 'data-screen': name } }));
+  const root = Object.assign(el('body'), { querySelectorAll: () => screens });
+  showScreen(/** @type {any} */ (root), 'flight');
+  assert.deepEqual(screens.map((s) => s.hidden), [true, false, true]);
+  showScreen(/** @type {any} */ (root), 'start');
+  assert.deepEqual(screens.map((s) => s.hidden), [false, true, true]);
+});
