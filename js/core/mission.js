@@ -84,8 +84,11 @@ export function arrow(state, target) {
 
 /**
  * Whether the plane is on the approach or past it over the runway: in the approach corridor,
- * or above or on the runway strip beyond the aim point (where the corridor ends), so the
- * arrow does not swing back to the corridor's far end during the flare and the rollout.
+ * or above or on the runway itself between the aim point (where the corridor ends) and the
+ * runway's north end, so the arrow does not swing back to the corridor's far end during the
+ * flare and the rollout. Only the runway's own width counts: a plane over the field but off
+ * the runway is not lined up, and pointing it at the runway middle would keep it circling
+ * there instead of leading it to the corridor (#65 review, B1).
  * @param {BaseVehicleState} state
  * @returns {boolean}
  */
@@ -93,7 +96,7 @@ function onApproach(state) {
   if (inApproachCorridor(state)) return true;
   const f = approachFrame(state.pos, state.heading);
   return f.toAim <= 0 && f.toAim >= -(RUNWAY.length - APPROACH.aimAlong)
-    && Math.abs(f.across) <= APPROACH.corridorHalfWidth;
+    && Math.abs(f.across) <= RUNWAY.width / 2;
 }
 
 /**

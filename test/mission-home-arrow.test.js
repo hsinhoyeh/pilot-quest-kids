@@ -68,11 +68,23 @@ const POINT_CASES = [
   { name: 'home, north of the runway: the corridor far end', s: air(2000, 4000, Math.PI), m: homebound('taipei101'), want: 'far' },
   { name: 'home, beside the corridor: the corridor far end', s: air(APPROACH.corridorHalfWidth + 50, AIM_Z - 3000, 0), m: homebound('eiffel'), want: 'far' },
   { name: 'home, on the centreline but facing away: the corridor far end', s: air(0, AIM_Z - 3000, Math.PI), m: homebound('fuji'), want: 'far' },
-  { name: 'home, past the corridor far end: the corridor far end', s: air(0, AIM_Z - APPROACH.corridorLength - 500, 0), m: homebound('fuji'), want: 'far' },
+  { name: 'home, past the corridor far end: the corridor far end', s: air(300, AIM_Z - APPROACH.corridorLength - 500, 0), m: homebound('fuji'), want: 'far' },
   { name: 'home, in the corridor: the runway', s: air(0, AIM_Z - 3000, 0), m: homebound('taipei101'), want: 'runway' },
   { name: 'home, corridor edge angled in: the runway', s: air(-400, AIM_Z - APPROACH.corridorLength + 10, 30 * DEG), m: homebound('liberty'), want: 'runway' },
   { name: 'home, over the runway past the aim point: still the runway', s: air(5, AIM_Z + 300, 0), m: homebound('taipei101'), want: 'runway' },
-  { name: 'home, rolling out on the runway: still the runway', s: { ...air(0, AIM_Z + 500, 0), onGround: true }, m: homebound('taipei101'), want: 'runway' },
+  // Between the aim point and the runway middle, where the runway is ahead and the far end
+  // behind. Past the middle both are behind the plane, so a row there could not tell them apart.
+  { name: 'home, rolling out on the runway: still the runway', s: { ...air(0, AIM_Z + 200, 0), onGround: true }, m: homebound('taipei101'), want: 'runway' },
+  // B1: over the field but not lined up on the runway, the child must be led to the corridor,
+  // or it circles the runway middle.
+  { name: 'home, over the field off the runway: the corridor far end', s: air(300, AIM_Z + 300, 0), m: homebound('taipei101'), want: 'far' },
+  // The runway-strip clause's bounds: half the runway width either side, the north end of the runway.
+  { name: 'home, over the strip just inside its east edge: the runway', s: air(RUNWAY.width / 2 - 2, AIM_Z + 300, 0), m: homebound('taipei101'), want: 'runway' },
+  { name: 'home, over the strip just inside its west edge: the runway', s: air(-(RUNWAY.width / 2 - 2), AIM_Z + 300, 0), m: homebound('taipei101'), want: 'runway' },
+  { name: 'home, just outside the strip\'s east edge: the corridor far end', s: air(RUNWAY.width / 2 + 2, AIM_Z + 300, 0), m: homebound('taipei101'), want: 'far' },
+  { name: 'home, just outside the strip\'s west edge: the corridor far end', s: air(-(RUNWAY.width / 2 + 2), AIM_Z + 300, 0), m: homebound('taipei101'), want: 'far' },
+  { name: 'home, over the strip just short of the runway\'s north end: the runway', s: air(20, AIM_Z + RUNWAY.length - APPROACH.aimAlong - 10, 0), m: homebound('taipei101'), want: 'runway' },
+  { name: 'home, just past the runway\'s north end, near the centreline: the corridor far end', s: air(20, AIM_Z + RUNWAY.length - APPROACH.aimAlong + 10, 0), m: homebound('taipei101'), want: 'far' },
 ];
 for (const c of POINT_CASES) {
   test(`home arrow: ${c.name}`, () => {
@@ -80,6 +92,11 @@ for (const c of POINT_CASES) {
     assert.ok(lm);
     const at = { landmark: lm.pos, far: APPROACH_FAR_END, runway: HOME_POS }[c.want];
     assert.ok(at);
+    if (c.want !== 'landmark') {
+      // The row pins a choice only where the two home targets give different arrows.
+      const gap = Math.abs(arrow(c.s, APPROACH_FAR_END) - arrow(c.s, HOME_POS));
+      assert.ok(gap > 1, `far end and runway arrows differ here (by ${gap.toFixed(2)}°)`);
+    }
     assert.equal(missionArrow(c.m, c.s), arrow(c.s, at));
   });
 }
@@ -171,6 +188,37 @@ for (const lm of LANDMARKS) {
       assert.notEqual(corridorAt, null, `reached the approach corridor within 600 s (${where})`);
       for (const k of PROMPTS) assert.ok(said.includes(k), `the co-pilot said ${k} (${where})`);
       assert.ok(f.toAim > -RUNWAY.length, `still short of the runway's far end (${where})`);
+    });
+  }
+}
+
+// B1: a child who is north of the field when it turns for home (an overshoot, a go-around past
+// the north end, or a home leg on a slightly different line) must still be led to the
+// corridor, not into circles over the runway middle.
+const NORTH_STARTS = [
+  { x: 0, z: 900, heading: 0, why: 'just overflew the runway northbound' },
+  ...[-500, -300, 300, 500].flatMap((x) => [900, 2000].flatMap((z) => [0, Math.PI].map((heading) => ({ x, z, heading, why: 'north of the field' })))),
+  ...[-1000, 1000].flatMap((x) => [0, Math.PI].map((heading) => ({ x, z: 5000, heading, why: '5 km north, off the line' }))),
+];
+for (const p of NORTH_STARTS) {
+  for (const seed of [1, 2, 3]) {
+    const facing = p.heading === 0 ? 'N' : 'S';
+    test(`arrow-only child, home from x=${p.x} z=${p.z} facing ${facing}, ${p.why} (seed ${seed}): reaches the approach corridor within 600 s`, () => {
+      const pilot = arrowChild(seed);
+      const mission = homebound('taipei101');
+      let s = air(p.x, p.z, p.heading);
+      /** @type {CopilotState} */
+      let cs = { ...createCopilot('mission', 0), stepIndex: indexOf('headHome') };
+      let reached = false;
+      for (let i = 0; i < 600 / DT && !reached; i++) {
+        const out = stepFlight(AIRPLANE, s, cs, pilot(s, stepId(cs), missionArrow(mission, s)), CTX, mission);
+        assert.equal(out.bumped, false, `no bump (${stepId(cs)} at ${(i * DT).toFixed(0)} s)`);
+        s = /** @type {PlaneState} */ (out.state);
+        cs = out.copilot;
+        reached = inApproachCorridor(s);
+      }
+      const f = approachFrame(s.pos, s.heading);
+      assert.ok(reached, `reached the approach corridor within 600 s (ended at x=${s.pos.x.toFixed(0)}, toAim=${f.toAim.toFixed(0)})`);
     });
   }
 }
