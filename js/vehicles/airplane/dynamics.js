@@ -194,9 +194,11 @@ export function stepPlane(s, input, ctx) {
   }
 
   let accel = (throttle * TUNING.vMax - s.speed) / TUNING.speedTau - TUNING.g * Math.sin(pitch);
-  // While the edge assist turns the plane back it does not speed up (a dive holds its speed), so
-  // the turn it started at this speed stays inside the edgeZone it started from (#51).
-  if (edge !== null) accel = Math.min(accel, 0);
+  // In the edge zone, while the plane still heads outward (its velocity has a component away
+  // from the centre), it does not speed up: a dive holds its speed, so the turn back it started
+  // at this speed stays inside the edgeZone it started from (#51). Once it points inward again
+  // the throttle works as anywhere else (#96).
+  if (edge !== null && Math.sin(s.heading) * s.pos.x + Math.cos(s.heading) * s.pos.z > 0) accel = Math.min(accel, 0);
   // No stall: in the air the speed never falls below vMinAir.
   const speed = Math.max(s.speed + accel * dt, onGround ? 0 : TUNING.vMinAir);
   if (!onGround) heading = wrap(heading + TUNING.kTurn * TUNING.g * Math.tan(bank) / speed * dt);
