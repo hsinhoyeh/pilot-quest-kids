@@ -1,0 +1,154 @@
+// The ship's camera views (#108, camera views slice C; feature request #78): the outside views
+// tuned for an 80 m × 20 m hull in the harbor and at the four docks. Every threshold here is a
+// literal number written for the harbor as it is drawn (js/view/harbor.js: the quay deck's top
+// at 1.2 m, the terminal 14 m high, the berths), not read from the implementation's constants,
+// so retuning the offsets cannot move the goalposts. The poses are projected with the real
+// vendored Three.js camera (60° vertical field of view, 16:9 and 4:3).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { register } from 'node:module';
+
+register('./support/three-hook.js', import.meta.url);
+
+const THREE = await import('three');
+const { VIEWS, cameraPose, defaultView } = await import('../js/core/camera.js');
+const { SHIP } = await import('../js/vehicles/ship/index.js');
+const { SHIP_PADS } = await import('../js/world/ship-pads.js');
+const { HARBOR_SPAWN, WATER_LEVEL, WORLD } = await import('../js/world/terrain.js');
+
+/** @typedef {import('../types/contracts.js').BaseVehicleState} BaseVehicleState */
+/** @typedef {import('../types/contracts.js').Vec3} Vec3 */
+
+const DEG = Math.PI / 180;
+/** The straight west coast's waterline (m, x), as drawn. */
+const SHORE_X = -10048.5;
+/** The hull's own half-extents (m): 80 m long, 20 m wide, keel at -4 m, mast top at 25 m. */
+const HULL = { halfBeam: 10, halfLength: 40, keel: -4, mast: 25 };
+
+/** @param {Vec3} pos @param {number} heading @returns {BaseVehicleState} */
+const at = (pos, heading) => ({ pos, heading, pitch: 0, bank: 0, speed: 0, onGround: true, tick: 0 });
+
+/**
+ * The camera a pose gives, as the view sets it up: position, up, lookAt(target), 60° vertical.
+ * @param {import('../types/contracts.js').CameraPose} p
+ * @param {number} aspect
+ */
+function poseCamera(p, aspect) {
+  const c = new THREE.PerspectiveCamera(60, aspect, 0.3, 30000);
+  c.position.set(p.pos.x, p.pos.y, -p.pos.z);
+  c.up.set(p.up.x, p.up.y, -p.up.z);
+  c.lookAt(p.target.x, p.target.y, -p.target.z);
+  c.updateMatrixWorld();
+  c.updateProjectionMatrix();
+  return c;
+}
+
+/**
+ * Where the hull sits in a view: the origin's height down the picture (0 top, 1 bottom) and
+ * the largest |ndc| any hull corner reaches on each axis, with the camera's own projection.
+ * @param {string} view
+ * @param {BaseVehicleState} s
+ * @param {number} aspect
+ */
+function framing(view, s, aspect) {
+  const c = poseCamera(cameraPose(/** @type {any} */ (view), s, SHIP, WORLD), aspect);
+  /** @param {number} x @param {number} y @param {number} z */
+  const project = (x, y, z) => new THREE.Vector3(x, y, -z).project(c);
+  const o = project(s.pos.x, s.pos.y, s.pos.z);
+  let maxX = 0;
+  let maxY = 0;
+  let lowest = 1;
+  let highest = 0;
+  const cos = Math.cos(s.heading);
+  const sin = Math.sin(s.heading);
+  for (const lx of [-HULL.halfBeam, HULL.halfBeam]) {
+    for (const ly of [HULL.keel, HULL.mast]) {
+      for (const lz of [-HULL.halfLength, HULL.halfLength]) {
+        // local x right, nose along -z; heading clockwise from north (sim x east, z north)
+        const q = project(s.pos.x + lx * cos - lz * sin, s.pos.y + ly, s.pos.z - lx * sin - lz * cos);
+        maxX = Math.max(maxX, Math.abs(q.x));
+        maxY = Math.max(maxY, Math.abs(q.y));
+        lowest = Math.max(lowest, (1 - q.y) / 2);
+        highest = Math.min(highest, (1 - q.y) / 2);
+      }
+    }
+  }
+  return { originDown: (1 - o.y) / 2, maxX, maxY, lowest, highest };
+}
+
+/** Every place the ship is judged: the harbor spawn and each dock, both ways along the quay. */
+const PLACES = [
+  { label: 'harbor spawn', s: at(HARBOR_SPAWN.pos, HARBOR_SPAWN.heading) },
+  ...SHIP_PADS.flatMap((pad) => [0, Math.PI].map((h) => ({
+    label: `dock ${pad.landmarkId} hdg ${h.toFixed(2)}`, s: at(pad.dockPos, pad.dockHeading + h),
+  }))),
+];
+
+test('the ship starts in the chase view', () => {
+  assert.equal(defaultView('ship'), 'chase');
+});
+
+test('chase: the hull sits in the lower third of the picture, whole, at every dock and the harbor', () => {
+  for (const aspect of [16 / 9, 4 / 3]) {
+    for (const { label, s } of PLACES) {
+      const f = framing('chase', s, aspect);
+      assert.ok(f.originDown >= 0.68 && f.originDown <= 0.80, `${label} @${aspect.toFixed(2)}: hull origin ${(f.originDown * 100).toFixed(0)}% down, want 68..80%`);
+      assert.ok(f.maxX <= 0.6, `${label}: the hull's width fills at most 60% of the half-width (${f.maxX.toFixed(2)})`);
+      assert.ok(f.maxY <= 0.95, `${label}: the whole hull, mast and keel inside the picture (${f.maxY.toFixed(2)})`);
+    }
+  }
+});
+
+test('chase: the hull is a clear shape, not a speck: its mast-to-keel height is at least 20% of the picture', () => {
+  for (const { label, s } of PLACES) {
+    const f = framing('chase', s, 16 / 9);
+    assert.ok(f.lowest - f.highest >= 0.2, `${label}: ${(100 * (f.lowest - f.highest)).toFixed(0)}% of the picture`);
+  }
+});
+
+test('side and top-down keep the whole hull in the picture at every dock and the harbor', () => {
+  for (const view of ['side', 'top-down']) {
+    for (const { label, s } of PLACES) {
+      const f = framing(view, s, 16 / 9);
+      assert.ok(f.maxX <= 0.95 && f.maxY <= 0.95, `${view} ${label}: hull inside the picture (${f.maxX.toFixed(2)}, ${f.maxY.toFixed(2)})`);
+    }
+  }
+});
+
+test('docked bow south, the side camera is inland of the waterline, 80..110 m east of it and 15..25 m above the water', () => {
+  for (const pad of SHIP_PADS) {
+    const p = cameraPose('side', at(pad.dockPos, Math.PI), SHIP, WORLD);
+    const east = p.pos.x - SHORE_X;
+    assert.ok(east >= 80 && east <= 110, `${pad.landmarkId}: ${east.toFixed(1)} m inland of the waterline`);
+    const up = p.pos.y - WATER_LEVEL;
+    assert.ok(up >= 15 && up <= 25, `${pad.landmarkId}: ${up.toFixed(1)} m up`);
+    assert.ok(Math.abs(p.pos.z - pad.dockPos.z) < 2, `${pad.landmarkId}: abeam of the ship`);
+  }
+});
+
+test('docked bow north, the side camera is out over the water, off the quay', () => {
+  for (const pad of SHIP_PADS) {
+    const p = cameraPose('side', at(pad.dockPos, 0), SHIP, WORLD);
+    assert.ok(p.pos.x < SHORE_X - 80, `${pad.landmarkId}: ${(SHORE_X - p.pos.x).toFixed(0)} m off the waterline`);
+  }
+});
+
+test('no outside camera at a dock or the harbor is inside the quay, a berth, the terminal or a landmark pad', () => {
+  for (const view of VIEWS) {
+    if (view === 'cockpit') continue;
+    for (const { label, s } of PLACES) {
+      const p = cameraPose(view, s, SHIP, WORLD).pos;
+      const onQuayStrip = p.x >= SHORE_X && p.x <= SHORE_X + 45 && Math.abs(p.z + 5500) <= 160;
+      const onBerth = p.x >= SHORE_X && p.x <= SHORE_X + 25 && SHIP_PADS.some((pad) => Math.abs(p.z - pad.dockPos.z) <= 55);
+      if (onQuayStrip || onBerth) assert.ok(p.y >= 1.4 + 1, `${view} ${label}: ${p.y.toFixed(1)} m is inside or on the deck (top 1.4 m)`);
+      const inTerminal = p.x >= SHORE_X + 58 && p.x <= SHORE_X + 97 && Math.abs(p.z + 5500) <= 52;
+      if (inTerminal) assert.ok(p.y >= 14 + 1, `${view} ${label}: inside the terminal (14 m)`);
+      // The landmark stands 248 m inland of the waterline: the camera never gets within 100 m of it.
+      for (const pad of SHIP_PADS) {
+        assert.ok(Math.hypot(p.x - pad.pos.x, p.z - pad.pos.z) >= 100, `${view} ${label}: within 100 m of the ${pad.landmarkId} model`);
+      }
+      // And always clear of the ground and the sea.
+      assert.ok(p.y >= Math.max(WORLD.heightAt(p.x, p.z), WATER_LEVEL) + 1 - 1e-9, `${view} ${label}: above the ground`);
+    }
+  }
+});
