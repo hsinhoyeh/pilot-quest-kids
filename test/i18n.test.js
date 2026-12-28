@@ -137,3 +137,12 @@ test('pickLang: the saved choice wins, then a Chinese browser, then English', ()
   assert.equal(pickLang(null, 'en-US'), 'en');
   assert.equal(pickLang(null, undefined), 'en');
 });
+
+test('vehicle wording: the passport line is vehicle-neutral and the ship card never says fly (#91)', () => {
+  assert.doesNotMatch(zh('passport_empty'), /[飛開船]/);
+  assert.equal(zh('passport_empty'), '🗺️ 去地標，就能蓋章！');
+  for (const k of ['passport_empty', 'mission_sailTo']) {
+    for (const ch of zh(k)) if (isHan(ch)) assert.ok(CHARS[ch], `${k}: ${ch} has zhuyin`);
+  }
+  assert.doesNotMatch(en('mission_sailTo'), /fly/i);
+});

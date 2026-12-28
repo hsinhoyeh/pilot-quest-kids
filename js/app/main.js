@@ -225,7 +225,7 @@ function startFlight(doc, mode, vehicle, registry, i18n, port, onLanded) {
     const phase = module.guidance[copilot.mode][copilot.stepIndex]?.phase ?? 'done';
     if (hud) renderHud(hud, module.gauges(state, phase), arrow);
     if (celebration && flybyLeft > 0 && (flybyLeft -= steps * DT) <= 0) clearFlyby(celebration);
-    if (card) renderTargetCard(card, mission === null ? null : landmarkById(mission.target), arrow, mission?.heading === 'home', i18n);
+    if (card) renderTargetCard(card, mission === null ? null : landmarkById(mission.target), arrow, mission?.heading === 'home', i18n, vehicle);
     const alpha = acc / DT;
     const shown = followCamera(follow, view, lerpState(prev, state, alpha), module, WORLD, seconds);
     follow = shown.follow;

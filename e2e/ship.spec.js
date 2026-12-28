@@ -96,6 +96,10 @@ test('happy path ship: start → ship → mission → cast off → sail from the
   await page.locator('.mode-mission').click();
   await expect(page.locator('#flight')).toHaveAttribute('data-vehicle', 'ship');
   await expect(page.locator('#target-card')).toBeVisible();
+  // The ship's card says "Sail to" (#91), not "Fly to"; the zh-TW label carries zhuyin ruby.
+  await expect(page.locator('#target-card .target-label')).toContainText('開');
+  await expect(page.locator('#target-card .target-label')).toContainText('船');
+  await expect(page.locator('#target-card .target-label')).not.toContainText('飛');
   let snap = await advance(page, 0);
   expect(snap.stepId).toBe('castOff');
   expect(snap.mission?.target).toBe('sydney'); // the first ship landmark without a stamp
