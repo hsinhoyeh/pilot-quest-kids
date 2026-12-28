@@ -170,6 +170,7 @@ There are nine components. They are listed in dependency order.
      - Procedural landmark models built from Three.js primitives, hand-made and license-free per the PRD. Each model has a budget of ≤ 2,000 triangles and the whole scene ≤ 60,000.
      - An aircraft mesh, a runway outline, and a glide path marker (S6).
    - **Camera:** a cockpit view with the window frame as a DOM overlay. An optional chase view is a later idea, not MVP.
+   - **Camera views (#78, slice A #106):** a pure `cameraPose(view, vehicleState, vehicleModule, world)` in `js/core/camera.js` for `VIEWS` = cockpit, chase, side, top-down, from the module's `cameraOffsets` (declared next to its `modelId`; a module without them gets `DEFAULT_CAMERA_OFFSETS`). The cockpit pose is today's eye riding in the vehicle (`COCKPIT_EYE` and `BRIDGE_EYE` now read from the offsets); the outside views follow the heading, look at a point just above the vehicle, sit farther out than its mesh bounds and climb over the ground and the water (≥ `CAMERA_CLEARANCE`). `defaultView`: cockpit for the airplane, chase for the ship (#108). The button and the wiring are slice B (#107).
    - **Quality tiers:** `quality.js` has a pure `chooseTier(frameTimesMs)` that measures the first 3 s. The low tier caps pixel ratio at 1, halves the clouds and brings the fog closer.
    - **Harbor world (#69):** `stage.js` builds everything the scene draws for one vehicle, so the budget test counts exactly that. The vehicle's `modelId` picks its mesh and camera (`vehicle-models.js`: the box plane with the cockpit eye, the low-poly cruise ship with the bridge eye); an unknown id throws. Water is one plane at `WATER_LEVEL` (−1 m) over the world and the open sea, so the drawn waterline is where the terrain dips under −1 m, the line `isWater` uses (within 25 m along the harbor coast, tested by raycasting the terrain mesh). The high tier adds moving wave crests in the Lambert shader (lighting and fog kept, so the shared sun lights the water); the low tier draws a flat tinted plane (`TIERS[tier].waves`). The ship's stage adds the harbor quay, a berth per ship pad and the four ship pads' landmark models.
    - **UI:** `ui/` holds the start screen, the flight HUD (speed and altitude gauges with green, yellow and red zones, the target card with picture and arrow, the co-pilot bubble, the sun icon), the fly-by celebration and the passport.
@@ -372,6 +373,7 @@ export interface VehicleModule<S extends BaseVehicleState = BaseVehicleState> {
   gauges(s: S, phase: Phase): readonly GaugeReading[];
   readonly guidance: GuidanceScript<S>;
   readonly modelId: string;           // view picks the mesh builder by this id
+  readonly cameraOffsets?: CameraOffsets; // per-view camera offsets (#106); missing → DEFAULT_CAMERA_OFFSETS
 }
 export interface RegistryEntry { readonly id: VehicleId; readonly available: boolean; readonly module?: VehicleModule }
 

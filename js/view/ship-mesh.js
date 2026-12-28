@@ -5,10 +5,11 @@
 // waterline sits at local y = 0 (the ship's pos.y is the water surface plus the wave bob).
 
 import * as THREE from 'three';
+import { SHIP_CAMERA } from '../vehicles/ship/camera.js';
 import { TUNING } from '../vehicles/ship/dynamics.js';
 
-/** Where the captain's eye sits on the bridge, in the ship's local frame, in metres. */
-export const BRIDGE_EYE = Object.freeze({ x: 0, y: 17.5, z: -11.5 });
+/** Where the captain's eye sits on the bridge, in the ship's local frame, in metres: the module's cockpit offset (#106). */
+export const BRIDGE_EYE = SHIP_CAMERA.cockpit;
 
 const NAVY = 0x1d3557;
 const WHITE = 0xf8f9fa;

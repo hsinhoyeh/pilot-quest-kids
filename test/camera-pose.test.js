@@ -94,9 +94,9 @@ for (let x = -10500; x <= 10500; x += 3000) {
     const floor = Math.max(WORLD.heightAt(x, z), WATER_LEVEL);
     for (const agl of [12, 80]) {
       for (const heading of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
-        for (const [pitch, bank] of [[0, 0], [15 * DEG, -30 * DEG], [-15 * DEG, 30 * DEG]]) {
+        for (const [pitch, bank] of /** @type {Array<[number, number]>} */ ([[0, 0], [15 * DEG, -30 * DEG], [-15 * DEG, 30 * DEG]])) {
           PLANE_POSES.push({ label: `air (${x}, ${z}) agl ${agl} hdg ${heading.toFixed(2)} p ${pitch.toFixed(2)} b ${bank.toFixed(2)}`,
-            s: state({ pos: { x, y: floor + agl, z }, heading, pitch: /** @type {number} */ (pitch), bank: /** @type {number} */ (bank), speed: 40 }) });
+            s: state({ pos: { x, y: floor + agl, z }, heading, pitch, bank, speed: 40 }) });
         }
       }
     }
@@ -115,9 +115,11 @@ for (let x = -10500; x <= 10500; x += 3000) {
   }
   slopes.sort((a, b) => b.slope - a.slope);
   for (const p of slopes.slice(0, 12)) {
-    for (const heading of [p.up, p.up + Math.PI, p.up + Math.PI / 2]) {
-      PLANE_POSES.push({ label: `hill slope ${p.slope.toFixed(2)} at (${p.x}, ${p.z}) hdg ${heading.toFixed(2)}`,
-        s: state({ pos: { x: p.x, y: WORLD.heightAt(p.x, p.z) + 12, z: p.z }, heading, pitch: -10 * DEG, speed: 40 }) });
+    for (const heading of [p.up, p.up + Math.PI, p.up + Math.PI / 2, p.up - Math.PI / 2]) {
+      for (const agl of [4, 12]) { // 4 m: low enough that the outside cameras must climb over the slope
+        PLANE_POSES.push({ label: `hill slope ${p.slope.toFixed(2)} at (${p.x}, ${p.z}) agl ${agl} hdg ${heading.toFixed(2)}`,
+          s: state({ pos: { x: p.x, y: WORLD.heightAt(p.x, p.z) + agl, z: p.z }, heading, pitch: -10 * DEG, speed: 40 }) });
+      }
     }
   }
 }
@@ -200,9 +202,10 @@ test('the declared mesh bounds contain the mesh the view draws', () => {
     const o = mod.cameraOffsets;
     assert.ok(o, `${id}: offsets`);
     const box = new THREE.Box3().setFromObject(build());
+    const f32 = 1e-6; // the mesh's vertices are float32
     for (const axis of /** @type {const} */ (['x', 'y', 'z'])) {
-      assert.ok(o.bounds.min[axis] <= box.min[axis] + 1e-9, `${id}: bounds.min.${axis} ${o.bounds.min[axis]} ≤ mesh ${box.min[axis]}`);
-      assert.ok(o.bounds.max[axis] >= box.max[axis] - 1e-9, `${id}: bounds.max.${axis} ${o.bounds.max[axis]} ≥ mesh ${box.max[axis]}`);
+      assert.ok(o.bounds.min[axis] <= box.min[axis] + f32, `${id}: bounds.min.${axis} ${o.bounds.min[axis]} ≤ mesh ${box.min[axis]}`);
+      assert.ok(o.bounds.max[axis] >= box.max[axis] - f32, `${id}: bounds.max.${axis} ${o.bounds.max[axis]} ≥ mesh ${box.max[axis]}`);
     }
   }
 });
@@ -264,7 +267,12 @@ test('the cockpit pose is exactly today\'s camera (airplane cockpit and ship bri
       assert.ok(wp.distanceTo(gp) < 1e-9, `${id} ${label}: position off by ${wp.distanceTo(gp)} m`);
       const wq = want.getWorldQuaternion(new THREE.Quaternion());
       const gq = got.getWorldQuaternion(new THREE.Quaternion());
-      assert.ok(wq.angleTo(gq) < 1e-9, `${id} ${label}: orientation off by ${wq.angleTo(gq)} rad`);
+      // Component-wise (q and -q are the same turn): angleTo's acos cannot resolve below ~3e-8 rad.
+      const dq = Math.min(
+        Math.hypot(wq.x - gq.x, wq.y - gq.y, wq.z - gq.z, wq.w - gq.w),
+        Math.hypot(wq.x + gq.x, wq.y + gq.y, wq.z + gq.z, wq.w + gq.w),
+      );
+      assert.ok(dq < 1e-12, `${id} ${label}: orientation off by ${dq} (quaternion distance)`);
     }
   }
 });
