@@ -66,6 +66,8 @@ test('passport: an empty save shows every slot empty and a nudge to go and fly',
   assert.equal(byClass(root, 'stamp-got').length, 0);
   assert.equal(byClass(root, 'stamp-empty').length, LANDMARKS.length);
   assert.deepEqual(byClass(root, 'passport-empty').map((t) => t.textContent), [EN.passport_empty]);
+  assert.equal(EN.passport_empty, '🗺️ Visit a landmark to get a stamp!');
+  assert.doesNotMatch(EN.passport_empty, /fly|sail|plane|ship/i, 'vehicle-neutral');
 });
 
 test('passport: only unknown ids still draws the empty passport; nothing is dropped from the save', () => {

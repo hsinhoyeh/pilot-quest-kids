@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { EN } from '../js/i18n/strings.js';
+import { EN, ZH_TW } from '../js/i18n/strings.js';
 
 import { clearFlyby, showFlyby } from '../js/ui/flyby.js';
 import { renderTargetCard } from '../js/ui/target-card.js';
@@ -56,6 +56,27 @@ test('target card: the arrow turns without redrawing, and home swaps the label',
   renderTargetCard(asRoot(root), LM, 0, true);
   assert.equal(root.replaced, 2);
   assert.equal(root.children.find((c) => c.className === 'target-label')?.textContent, EN.mission_flyHome);
+});
+
+test('target card: a ship mission says Sail to, in English and zh-TW, never Fly to', () => {
+  const root = fakeRoot();
+  renderTargetCard(asRoot(root), LM, 30, false, undefined, 'ship');
+  const label = root.children.find((c) => c.className === 'target-label');
+  assert.equal(label?.textContent, '🎯 Sail to');
+  assert.equal(ZH_TW.mission_sailTo, '🎯 開船去');
+  assert.doesNotMatch(String(label?.textContent), /fly/i);
+  assert.doesNotMatch(ZH_TW.mission_sailTo ?? '', /飛/);
+  // the airplane's card still says Fly to
+  const plane = fakeRoot();
+  renderTargetCard(asRoot(plane), LM, 30, false, undefined, 'airplane');
+  assert.equal(plane.children.find((c) => c.className === 'target-label')?.textContent, '🎯 Fly to');
+});
+
+test('target card: switching vehicle on the same root redraws the label', () => {
+  const root = fakeRoot();
+  renderTargetCard(asRoot(root), LM, 30, false, undefined, 'airplane');
+  renderTargetCard(asRoot(root), LM, 30, false, undefined, 'ship');
+  assert.equal(root.children.find((c) => c.className === 'target-label')?.textContent, '🎯 Sail to');
 });
 
 test('target card: a missing picture hides itself and leaves the rest', () => {
