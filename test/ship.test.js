@@ -2,7 +2,7 @@
 // ship approaches slowly, the rudder turns it slowly (faster with way on, a bow thruster's
 // worth when stopped), a gentle wave bob that is a pure function of time and position, no
 // failure, and touching the shore or a pier is a gentle bump with a reset keyed by the
-// co-pilot's checkpoint (#34). The registry entry stays unavailable until #72.
+// co-pilot's checkpoint (#34). The registry offers the ship since #72.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -133,11 +133,11 @@ const ALL_WATER = { ...WORLD, isWater: () => true, distanceToShore: () => 5000 }
 
 // ---- registry, spawn, controls ------------------------------------------------
 
-test('registry: ship carries its module and stays unavailable until #72', () => {
+test('registry: ship carries its module and is available since #72', () => {
   const entry = REGISTRY.find((e) => e.id === 'ship');
-  assert.equal(entry?.available, false);
+  assert.equal(entry?.available, true);
   assert.equal(entry?.module, SHIP);
-  assert.equal(spawnVehicle('ship', HARBOR_SPAWN), null, 'still cannot spawn from the start screen');
+  assert.equal(spawnVehicle('ship', HARBOR_SPAWN)?.module, SHIP, 'spawns from the start screen, at the harbor');
 });
 
 test('ship: id, model and controls are throttle and rudder only', () => {

@@ -27,19 +27,19 @@ function numbers(v, path = 'state') {
   return [];
 }
 
-test('registry: airplane is available, ship and rocket are listed and not spawnable', () => {
+test('registry: airplane and ship are available; rocket is listed and not spawnable', () => {
   const byId = new Map(REGISTRY.map((e) => [e.id, e]));
   assert.deepEqual([...byId.keys()].sort(), ['airplane', 'rocket', 'ship']);
   assert.equal(byId.get('airplane')?.available, true);
   assert.ok(byId.get('airplane')?.module, 'airplane has a module');
-  for (const id of /** @type {const} */ (['ship', 'rocket'])) {
-    assert.equal(byId.get(id)?.available, false, `${id} is not available`);
-    assert.equal(spawnVehicle(id, HOME_RUNWAY_START), null, `${id} cannot spawn`);
-    assert.equal(spawnVehicle(id, WORLD.harborSpawn), null, `${id} cannot spawn at the harbor either`);
-  }
   assert.ok(spawnVehicle('airplane', HOME_RUNWAY_START), 'airplane spawns');
-  // #67: the ship's contract slice registers a stub module, still unavailable.
-  assert.ok(byId.get('ship')?.module, 'ship carries a (stub) module');
+  // #72: the ship flow works end to end, so the ship is offered in normal play.
+  assert.equal(byId.get('ship')?.available, true, 'ship is available');
+  assert.ok(byId.get('ship')?.module, 'ship carries its module');
+  assert.equal(spawnVehicle('ship', WORLD.harborSpawn)?.module.id, 'ship', 'ship spawns at the harbor');
+  assert.equal(byId.get('rocket')?.available, false, 'rocket is not available');
+  assert.equal(spawnVehicle('rocket', HOME_RUNWAY_START), null, 'rocket cannot spawn');
+  assert.equal(spawnVehicle('rocket', WORLD.harborSpawn), null, 'rocket cannot spawn at the harbor either');
 });
 
 /** Where each vehicle starts in the conformance run: its own home in the world. */

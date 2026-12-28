@@ -52,9 +52,10 @@ export function installTestHook(win, params, api) {
 }
 
 /**
- * The registry for this page: with `?test=1&ship=1` the ship is switched on, so a test can
- * reach the ship card and flight before the real registry offers it (#71). Without the test
- * flag the registry is returned untouched, so normal play never sees the override.
+ * The registry for this page: with `?test=1&ship=1` the ship is switched on, so a test could
+ * reach the ship card and flight before the real registry offered it (#71; the real one does
+ * since #72). Without the test flag the registry is returned untouched, so normal play never
+ * sees the override.
  * @param {URLSearchParams} params
  * @param {readonly import('../../types/contracts.js').RegistryEntry[]} registry
  * @returns {readonly import('../../types/contracts.js').RegistryEntry[]}

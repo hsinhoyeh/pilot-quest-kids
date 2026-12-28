@@ -2,7 +2,8 @@
 // Slice 3: keyboard in, fixed-step airplane sim, cockpit view out. Slice 8 adds the co-pilot
 // bubble, the gauges and the bump reset (stepFlight). Slice 7 adds the touch controls.
 // Slice 12: the stamp award is saved, the passport shows it once the plane has stopped, and
-// ?test=1 runs the flight on the test hook's manual clock.
+// ?test=1 runs the flight on the test hook's manual clock. #72: the ship's soft dock at the
+// target stamps too, and the flight ends once the ship has stopped in the berth (flightOver).
 
 import { DT, accumulate } from '../core/clock.js';
 import { NEUTRAL_MAP, mapInput, withInput } from '../core/input-map.js';
@@ -12,7 +13,7 @@ import { attachSunButton } from '../ui/sun-button.js';
 import { tierFlag } from '../view/quality.js';
 import { createCopilot } from '../core/copilot.js';
 import { createMission, landmarkById, missionArrow, pickTarget } from '../core/mission.js';
-import { stepFlight, stepMission } from './flight.js';
+import { flightOver, stepFlight, stepMission } from './flight.js';
 import { saveStamp } from './stamp.js';
 import { createStorage, loadSave, writeSave } from './storage.js';
 import { installTestHook, testHookWanted, testRegistry } from './test-hook.js';
@@ -25,7 +26,6 @@ import { renderStart, showScreen } from '../ui/screens.js';
 import { renderTargetCard } from '../ui/target-card.js';
 import { createView } from '../view/scene.js';
 import { REGISTRY, spawnVehicle } from '../vehicles/registry.js';
-import { LANDING_TUNING } from '../vehicles/airplane/guidance.js';
 import { SHIP_ORDER, shipArrowTarget } from '../vehicles/ship/index.js';
 import { ORDER } from '../world/landmarks.js';
 import { HARBOR_SPAWN, HOME_RUNWAY_START, WORLD } from '../world/terrain.js';
@@ -112,7 +112,7 @@ export function main(doc) {
  * @param {readonly RegistryEntry[]} registry
  * @param {ReturnType<typeof createI18n>} i18n
  * @param {StoragePort} port where an awarded stamp is saved
- * @param {(stamp: string) => void} onLanded once the plane has stopped after a stamp; the flight ends
+ * @param {(stamp: string) => void} onLanded once the vehicle has stopped after a stamp (the plane on the runway, the ship in the berth); the flight ends
  * @returns {void}
  */
 function startFlight(doc, mode, vehicle, registry, i18n, port, onLanded) {
@@ -189,7 +189,7 @@ function startFlight(doc, mode, vehicle, registry, i18n, port, onLanded) {
       mission = m.mission;
       if (m.flyby !== null && celebration) { showFlyby(celebration, m.flyby, i18n); flybyLeft = FLYBY_SHOW_S; }
       if (m.award !== null) { saveStamp(port, m.award); stamped = m.award; } // data flow step 4
-      if (stamped !== null && state.onGround && state.speed <= LANDING_TUNING.stopSpeed) landed = true;
+      if (stamped !== null && flightOver(module, state)) landed = true; // the plane stopped, or the ship in the berth
     }
   };
 

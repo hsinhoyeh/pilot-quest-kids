@@ -1,7 +1,7 @@
 // Harbor world e2e (#69, ship slice 3): the ship flight renders the water, the harbor and the
 // cruise ship in both quality tiers in a real browser (software WebGL), with no console error
-// (a broken wave shader would log one) and no request to another origin. The ship is switched
-// on by the test-only flag ?test=1&ship=1 (the registry keeps it unavailable until #72).
+// (a broken wave shader would log one) and no request to another origin. The registry offers
+// the ship since #72; ?test=1 adds the hook that drives it.
 // Frame rate is not measured here: no CI runner is a tablet (verification ticket #2).
 import { expect, test } from '@playwright/test';
 
@@ -22,7 +22,7 @@ for (const tier of ['high', 'low']) {
       if (url.protocol !== 'data:' && url.protocol !== 'blob:' && url.origin !== origin) foreign.push(r.url());
     });
 
-    await page.goto(`/?test=1&ship=1&tier=${tier}`);
+    await page.goto(`/?test=1&tier=${tier}`);
     await page.locator('.vehicle-card[data-vehicle="ship"]').click();
     await page.locator('.mode-free').click();
     await expect(page.locator('#flight')).toHaveAttribute('data-vehicle', 'ship');
