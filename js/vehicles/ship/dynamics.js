@@ -43,6 +43,7 @@ export const TUNING = Object.freeze({
   runMax: 600,           // m, longest run a reset measures
   searchStep: 25,        // m between the rings a reset searches
   searchMax: 3000,       // m, furthest a reset in place looks before it sends the ship home
+  searchQueries: 16000,  // most world queries a reset in place makes in the frame loop before it sends the ship home (#77)
 });
 
 const DEG = Math.PI / 180;
@@ -54,6 +55,15 @@ const RING_STEP = 20;
 const RESET_HEADINGS = 16;
 /** Most candidate spots a reset tries per search ring. */
 const SEARCH_BEARINGS = 32;
+/**
+ * The most `isWater` queries one candidate spot can cost: the open-water test (the centre and
+ * its rings), a clear run for every heading (three points per RING_STEP out to `runMax`) and
+ * the hull. A reset starts a spot only while this much of `searchQueries` is left (#77).
+ */
+const SPOT_QUERIES = 1
+  + Math.ceil((TUNING.halfLength + TUNING.openMargin) / RING_STEP) * RING_BEARINGS
+  + RESET_HEADINGS * 3 * Math.floor(TUNING.runMax / RING_STEP)
+  + 8;
 
 /**
  * @param {number} v
@@ -209,7 +219,8 @@ export function stepShip(s, input, ctx) {
 
 /**
  * Open water at (x, z): the centre and rings every RING_STEP metres out to the hull's half
- * length plus `openMargin` are all sea.
+ * length plus `openMargin` are all sea. The outer ring goes first: near the shore it is the
+ * one that finds land, in fewer queries (#77).
  * @param {WorldQuery} world
  * @param {number} x
  * @param {number} z
@@ -218,8 +229,9 @@ export function stepShip(s, input, ctx) {
 function openAt(world, x, z) {
   if (!world.isWater(x, z)) return false;
   const R = TUNING.halfLength + TUNING.openMargin;
-  for (let step = 1; step * RING_STEP < R + RING_STEP; step++) {
-    const r = Math.min(R, step * RING_STEP);
+  const rings = Math.ceil(R / RING_STEP);
+  for (let i = 0; i < rings; i++) {
+    const r = i === 0 ? R : i * RING_STEP;
     for (let k = 0; k < RING_BEARINGS; k++) {
       const a = (k / RING_BEARINGS) * 2 * Math.PI;
       if (!world.isWater(x + r * Math.sin(a), z + r * Math.cos(a))) return false;
@@ -254,7 +266,11 @@ function clearRun(world, x, z, heading) {
 /**
  * The nearest open-water pose to (x, z): a spot with the margin all round and the longest
  * clear run ahead (at least `runMin`), turning as little as possible from facing back the
- * way the ship came. Null when there is none within `searchMax`.
+ * way the ship came. Null when there is none within `searchMax`, or when finding one would
+ * take more than `searchQueries` world queries: this runs inside the frame loop, so its work
+ * is bounded (#77). Within the bound it picks the same pose as the unbounded search of #68.
+ * The headings are tried from the least turn up (ties in the order of #68), so the first one
+ * with a full `runMax` run is the best and the rest are skipped.
  * @param {WorldQuery} world
  * @param {number} x
  * @param {number} z
@@ -262,28 +278,33 @@ function clearRun(world, x, z, heading) {
  * @returns {{ readonly x: number; readonly z: number; readonly heading: number } | null}
  */
 function openPose(world, x, z, heading) {
+  let queries = 0;
+  /** @type {WorldQuery} */
+  const counted = { ...world, isWater: (px, pz) => { queries++; return world.isWater(px, pz); } };
   const back = wrap(heading + Math.PI);
+  const headings = Array.from({ length: RESET_HEADINGS }, (_, j) => wrap(back + (j / RESET_HEADINGS) * 2 * Math.PI))
+    .map((h, j) => ({ h, j, turn: Math.abs(wrap(h - back)) }))
+    .sort((a, b) => a.turn - b.turn || a.j - b.j)
+    .map((e) => e.h);
   for (let r = 0; r <= TUNING.searchMax; r += TUNING.searchStep) {
     const n = r === 0 ? 1 : Math.min(SEARCH_BEARINGS, Math.max(8, Math.ceil((2 * Math.PI * r) / TUNING.searchStep)));
     for (let k = 0; k < n; k++) {
+      if (queries + SPOT_QUERIES > TUNING.searchQueries) return null;
       const a = back + (k % 2 === 0 ? 1 : -1) * Math.ceil(k / 2) * ((2 * Math.PI) / n);
       const cx = x + r * Math.sin(a);
       const cz = z + r * Math.cos(a);
-      if (!openAt(world, cx, cz)) continue;
+      if (!openAt(counted, cx, cz)) continue;
       let best = null;
       let bestRun = 0;
-      let bestTurn = Infinity;
-      for (let j = 0; j < RESET_HEADINGS; j++) {
-        const h = wrap(back + (j / RESET_HEADINGS) * 2 * Math.PI);
-        const run = clearRun(world, cx, cz, h);
-        const turn = Math.abs(wrap(h - back));
-        if (run > bestRun || (run === bestRun && turn < bestTurn)) {
+      for (const h of headings) {
+        const run = clearRun(counted, cx, cz, h);
+        if (run > bestRun) {
           best = h;
           bestRun = run;
-          bestTurn = turn;
+          if (run >= TUNING.runMax) break;
         }
       }
-      if (best !== null && bestRun >= TUNING.runMin && afloat(world, cx, cz, best)) return { x: cx, z: cz, heading: best };
+      if (best !== null && bestRun >= TUNING.runMin && afloat(counted, cx, cz, best)) return { x: cx, z: cz, heading: best };
     }
   }
   return null;
@@ -291,8 +312,9 @@ function openPose(world, x, z, heading) {
 
 /**
  * A calm ship after a bump, at the co-pilot's checkpoint (#34). 'none' keeps it where it
- * was, moved the least distance to open water and turned toward the longest clear run. Any
- * other checkpoint is the home checkpoint: the world's harbor spawn. (`dock-approach`, the
+ * was, moved the least distance to open water and turned toward the longest clear run; when
+ * there is none within `searchMax`, or the search would pass its `searchQueries` budget
+ * (#77), it is the home checkpoint too. Any other checkpoint is the home checkpoint: the world's harbor spawn. (`dock-approach`, the
  * docking steps' checkpoint, is the module's: index.js puts the ship at a dock's approach
  * start, #70, and comes here only when there are no docks.) Stopped, throttle idle,
  * rudder centred, level; the tick carries on.
