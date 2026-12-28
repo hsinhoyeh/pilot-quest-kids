@@ -1,8 +1,9 @@
 // Camera views in a real browser (#107, feature request #78): the view button (≥ 48 px, an icon
 // and a label, clear of the other controls) and the V key cycle cockpit → chase → side →
-// top-down → cockpit; each view draws from a different camera pose; tapping never changes the
-// flight; and a flight with the views switched mid-flight ends exactly where the same flight
-// with no switching does. Runs on the ?test=1 manual clock, with no console error.
+// top-down → cockpit; each view draws from a different camera pose; and a mission flown with the
+// real controls while switching views matches the same mission with no switching, step by step:
+// the flight, the co-pilot bubble, the HUD, the target card, the mission and the throttle. Runs
+// on the ?test=1 manual clock, with no console error.
 import { expect, test } from '@playwright/test';
 
 /** @typedef {import('@playwright/test').Page} Page */
@@ -71,33 +72,98 @@ test('the view button: ≥ 48 px, an icon and a label, clear of the other contro
   expect(errors).toEqual([]);
 });
 
-test('tap the view button 4 times: the flight is unchanged and each view has its own camera', async ({ page }) => {
-  /** @type {string[]} */
-  const errors = [];
-  await startFlight(page, errors);
-  const before = await advance(page, 20); // airborne
-  expect(before.vehicle.onGround, 'airborne after 20 s').toBe(false);
-  expect(before.view).toBe('cockpit');
-  /** @type {Array<import('../types/contracts.js').CameraPose | null>} */
-  const poses = [before.camera];
-  const btn = page.locator('.view-button');
-  for (let i = 1; i <= 4; i++) {
-    await btn.click();
-    const snap = await advance(page, 0); // draw the frame, no fixed step
-    expect(snap.view, `tap ${i}`).toBe(ORDER[i]);
-    await expect(btn).toHaveAttribute('data-view', /** @type {string} */ (ORDER[i]));
-    expect(snap.vehicle, `tap ${i}: the flight state is unchanged`).toEqual(before.vehicle);
-    expect(snap.stepId).toBe(before.stepId);
-    poses.push(snap.camera);
-  }
-  for (let i = 0; i < 4; i++) {
-    for (let j = i + 1; j < 4; j++) {
-      expect(moved(poses[i] ?? null, poses[j] ?? null), `${ORDER[i]} and ${ORDER[j]} draw from different places`).toBeGreaterThan(1);
+/**
+ * A mission flown with the real controls, no test pilot (fix round 1, B3): the throttle slider
+ * dragged to full once, then `W` held for a while to pull up. A view change that touched the
+ * controls (cut the throttle, say) would change the flight, since nothing puts them back.
+ * @param {Page} page
+ * @param {string[]} errors
+ */
+async function startMission(page, errors) {
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/?mode=mission&test=1');
+  await page.waitForFunction(() => 'pqk' in window);
+  const track = await page.locator('#controls .throttle-track').boundingBox();
+  if (!track) throw new Error('no throttle track');
+  const x = track.x + track.width / 2;
+  await page.mouse.move(x, track.y + track.height - 2);
+  await page.mouse.down();
+  await page.mouse.move(x, track.y + 1, { steps: 5 });
+  await page.mouse.up();
+}
+
+/**
+ * Everything a child sees besides the camera, read off the page, and the sim.
+ * @param {Page} page
+ * @param {TestSnapshot} snap
+ */
+async function seen(page, snap) {
+  const text = (/** @type {string} */ sel) => page.locator(sel).evaluate((el) => el.outerHTML);
+  return {
+    vehicle: snap.vehicle, stepId: snap.stepId, phase: snap.phase, mission: snap.mission, seconds: snap.seconds,
+    copilot: await text('#copilot'), hud: await text('#hud'), card: await text('#target-card'),
+    throttle: await page.locator('#controls [data-control="throttle"]').getAttribute('aria-valuenow'),
+  };
+}
+
+/** The mission's script: `W` (pull up) held between these simulated seconds. */
+const PULL = { from: 14, to: 17 };
+
+/**
+ * Flies the script in `chunk`-second steps for `chunks` chunks; before each chunk `tap(i)` says
+ * whether to tap the view button. Returns what the child saw after every chunk, and the camera
+ * just before and just after each tap (drawn on the same fixed step).
+ * @param {Page} page
+ * @param {number} chunks
+ * @param {number} chunk
+ * @param {(i: number) => boolean} tap
+ */
+async function flyScript(page, chunks, chunk, tap) {
+  const out = [];
+  /** @type {Array<{ from: string; to: string; before: import('../types/contracts.js').CameraPose | null; after: import('../types/contracts.js').CameraPose | null }>} */
+  const taps = [];
+  let t = 0;
+  for (let i = 0; i < chunks; i++) {
+    const before = await advance(page, 0); // a draw only: no fixed step, both runs alike
+    if (tap(i)) {
+      await page.locator('.view-button').click();
+      const after = await advance(page, 0);
+      taps.push({ from: before.view, to: after.view, before: before.camera, after: after.camera });
     }
+    if (t >= PULL.from && t < PULL.from + chunk) await page.keyboard.down('w');
+    if (t >= PULL.to && t < PULL.to + chunk) await page.keyboard.up('w');
+    const snap = await advance(page, chunk); // real fixed steps
+    t += chunk;
+    out.push({ view: snap.view, seen: await seen(page, snap) });
   }
-  expect(poses[4], 'four taps are back in the cockpit').toEqual(poses[0]);
-  await page.screenshot({ path: `test-results/views-${test.info().project.name}.png` });
-  expect(errors).toEqual([]);
+  return { out, taps };
+}
+
+test('tap the view button 4 times: each view has its own camera, the flight runs on as with no taps', async ({ context }) => {
+  /** @param {boolean} tapping */
+  const fly = async (tapping) => {
+    const page = await context.newPage();
+    /** @type {string[]} */
+    const errors = [];
+    await startMission(page, errors);
+    await advance(page, 6); // rolling down the runway
+    // Taps between short runs of fixed steps (0.25 s each): the step must not depend on the view.
+    const run = await flyScript(page, 5, 0.25, (i) => tapping && i < 4);
+    if (tapping) await page.screenshot({ path: `test-results/views-${test.info().project.name}.png` });
+    await page.close();
+    return { ...run, errors };
+  };
+  const plain = await fly(false);
+  const tapped = await fly(true);
+  expect(tapped.taps.map((x) => x.to)).toEqual(ORDER.slice(1));
+  for (const { from, to, before, after } of tapped.taps) {
+    expect(moved(before, after), `${from} and ${to} draw from different places on the same step`).toBeGreaterThan(1);
+  }
+  for (let i = 0; i < plain.out.length; i++) {
+    expect(tapped.out[i]?.seen, `after tap ${i + 1} and its fixed steps: the same as never tapping`).toEqual(plain.out[i]?.seen);
+  }
+  expect([...plain.errors, ...tapped.errors]).toEqual([]);
 });
 
 test('the V key cycles the views too', async ({ page }) => {
@@ -116,27 +182,27 @@ test('the V key cycles the views too', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test('switching views mid-flight: the same flight as never switching', async ({ context }) => {
+test('switching views mid-mission: the flight, co-pilot, HUD, target card and mission as never switching', async ({ context }) => {
   /** @param {boolean} switching */
   const fly = async (switching) => {
     const page = await context.newPage();
     /** @type {string[]} */
     const errors = [];
-    await startFlight(page, errors);
-    for (let i = 0; i < 12; i++) {
-      await advance(page, 2.5);
-      if (switching) await page.locator('.view-button').click();
-    }
-    const snap = await advance(page, 2.5);
+    await startMission(page, errors);
+    // 13 taps, one per 2 s chunk: every view is on screen for a while, and it ends in chase.
+    const run = await flyScript(page, 14, 2, (i) => switching && i < 13);
     await page.close();
-    return { snap, errors };
+    return { ...run, errors };
   };
   const plain = await fly(false);
   const switched = await fly(true);
-  expect(switched.snap.view).toBe('cockpit'); // 12 taps: three times round
-  expect(switched.snap.vehicle).toEqual(plain.snap.vehicle);
-  expect(switched.snap.stepId).toBe(plain.snap.stepId);
-  expect(switched.snap.seconds).toBe(plain.snap.seconds);
-  expect(plain.snap.vehicle.onGround, 'the flight flew').toBe(false);
+  expect(switched.out.map((x) => x.view)).toEqual([...Array(14).keys()].map((i) => ORDER[(i < 13 ? i + 1 : 13) % 4]));
+  for (let i = 0; i < plain.out.length; i++) {
+    expect(switched.out[i]?.seen, `after ${2 * (i + 1)} s (${switched.out[i]?.view})`).toEqual(plain.out[i]?.seen);
+  }
+  const last = plain.out[plain.out.length - 1]?.seen;
+  expect(last?.vehicle.onGround, 'the plane took off').toBe(false);
+  expect(new Set(plain.out.map((x) => x.seen.stepId)).size, 'the co-pilot moved through steps').toBeGreaterThan(2);
+  expect(last?.card ?? '', 'the target card is up').not.toContain('hidden');
   expect([...plain.errors, ...switched.errors]).toEqual([]);
 });

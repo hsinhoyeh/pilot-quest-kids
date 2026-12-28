@@ -185,3 +185,62 @@ test('the ship: in the harbor the shown camera is the exact pose', () => {
     assert.ok(dist(f.pose.pos, cameraPose(view, s, SHIP, WORLD).pos) < 1e-6, view);
   }
 });
+
+// ---- the floor under an easing camera (fix round 1, B1) -----------------------------
+
+/**
+ * A follow left far under the vehicle (as after a climb the ease has not caught up with): the
+ * next frames would put the camera under the ground or the water, so it is lifted. The floor is
+ * worked out here with a literal 1 m clearance, not the implementation's CAMERA_CLEARANCE.
+ * @param {import('../types/contracts.js').WorldQuery} world
+ * @param {BaseVehicleState} s
+ */
+function sunkFollow(world, s) {
+  /** @type {ReturnType<typeof followCamera>['follow']} */
+  let follow = { view: 'chase', rel: { x: 0, y: -40, z: -20 } };
+  let lifted = 0;
+  for (let i = 0; i < 30; i++) {
+    const f = followCamera(follow, 'chase', s, AIRPLANE, world, DT);
+    follow = f.follow;
+    const ground = world.heightAt(f.pose.pos.x, f.pose.pos.z);
+    const floor = Math.max(ground, WATER_LEVEL) + 1;
+    assert.ok(f.pose.pos.y >= floor - 1e-9, `tick ${i}: camera ${f.pose.pos.y.toFixed(2)} under the floor ${floor.toFixed(2)}`);
+    if (Math.abs(f.pose.pos.y - floor) < 1e-9) lifted++;
+  }
+  return lifted;
+}
+
+test('an easing camera that would sink into the ground is lifted to 1 m above it', () => {
+  const ground = { ...WORLD, heightAt: () => 20 };
+  const s = state({ pos: { x: 0, y: 24, z: 0 }, heading: 0.4 });
+  assert.ok(sunkFollow(ground, s) > 0, 'the case really hits the floor');
+});
+
+test('over deep water the floor is the water surface + 1 m, not the sea bed', () => {
+  const sea = { ...WORLD, heightAt: () => -50 };
+  const s = state({ pos: { x: 0, y: 3, z: 0 }, heading: -1.2 });
+  assert.ok(sunkFollow(sea, s) > 0, 'the case really hits the water');
+});
+
+// ---- the cockpit shows the exact pose every frame (fix round 1, B2) ------------------
+
+test('the cockpit shows exactly cameraPose every frame, rolling, pitching and turning hard', () => {
+  /** @type {BaseVehicleState[]} */
+  const frames = [];
+  // In the air: 60° bank swings and 25° pitch swings each frame, so an eased camera would lag.
+  for (let i = 0; i < 20; i++) {
+    frames.push(state({ pos: { x: 10 * i, y: 400, z: 0 }, heading: 0.3 * i, pitch: (i % 2 ? 25 : -25) * DEG, bank: (i % 2 ? 60 : -60) * DEG }));
+  }
+  // On the runway: rotating for takeoff and back.
+  for (let i = 0; i < 10; i++) {
+    const z = -1000 + 5 * i;
+    frames.push(state({ pos: { x: 0, y: WORLD.heightAt(0, z), z }, heading: 0, pitch: (i % 2 ? 12 : 0) * DEG, onGround: true }));
+  }
+  /** @type {ReturnType<typeof followCamera>['follow'] | null} */
+  let follow = null;
+  for (const [i, s] of frames.entries()) {
+    const f = followCamera(follow, 'cockpit', s, AIRPLANE, WORLD, DT);
+    follow = f.follow;
+    assert.deepEqual(f.pose, cameraPose('cockpit', s, AIRPLANE, WORLD), `frame ${i}`);
+  }
+});
