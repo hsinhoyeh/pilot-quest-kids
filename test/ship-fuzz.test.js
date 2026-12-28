@@ -124,13 +124,12 @@ function check(s, where) {
   assert.ok(s.speed >= 0 && s.speed <= TUNING.vMax, `${where}: speed in range (${s.speed})`);
 }
 
-/** Per-seed floors: every seed must meet the shore and reset in place, not just the total. */
+/** Per-seed floor: every seed must meet the shore at least once, not just the total. */
 const MIN_BUMPS = 1;
-const MIN_RESETS_IN_PLACE = 1;
 let totalBumps = 0;
 let resetsInPlace = 0;
 let nearResets = 0;
-/** @type {Map<number, {bumps: number, inPlace: number}>} */
+/** @type {Map<number, {bumps: number}>} */
 const perSeed = new Map();
 
 for (let seed = 1; seed <= 12; seed++) {
@@ -140,8 +139,7 @@ for (let seed = 1; seed <= 12; seed++) {
     check(s, 'start');
     const helmAt = randomHelm(rand);
     let bumps = 0;
-    let inPlace = 0;
-    perSeed.set(seed, { bumps: 0, inPlace: 0 });
+    perSeed.set(seed, { bumps: 0 });
     for (let i = 0; i < 12000; i++) {
       const out = ship.step(s, helmAt(i, s), { world: WORLD, dt: DT });
       check(out.state, `step ${i}`);
@@ -149,7 +147,8 @@ for (let seed = 1; seed <= 12; seed++) {
       if (out.events.some((e) => e.type === 'bump')) {
         bumps++;
         totalBumps++;
-        // The first bump of every seed resets in place, so no seed skips that path; the rest are random.
+        // The first bump of every seed is forced to reset in place, so every seed that bumps takes
+        // that path (the per-seed bump floor is what guarantees it bumps); the rest are random.
         const pick = CHECKPOINTS[Math.floor(rand() * CHECKPOINTS.length)];
         const cp = /** @type {Checkpoint} */ (bumps === 1 ? 'none' : pick);
         const before = s;
@@ -157,12 +156,11 @@ for (let seed = 1; seed <= 12; seed++) {
         check(s, `reset ${cp} after step ${i}`);
         if (cp === 'none') {
           resetsInPlace++;
-          inPlace++;
           if (Math.hypot(s.pos.x - before.pos.x, s.pos.z - before.pos.z) <= 400) nearResets++;
         }
       }
     }
-    perSeed.set(seed, { bumps, inPlace });
+    perSeed.set(seed, { bumps });
     // Not stuck: full ahead, rudder centred, reset in place on any bump, reaches open water.
     const from = s.pos;
     let reached = false;
@@ -184,7 +182,6 @@ test('the fuzz is not vacuous: it meets the shore often, and resets in place sta
   assert.equal(perSeed.size, 12, 'every seed ran');
   for (const [seed, c] of perSeed) {
     assert.ok(c.bumps >= MIN_BUMPS, `seed ${seed}: ${c.bumps} bumps, floor ${MIN_BUMPS}`);
-    assert.ok(c.inPlace >= MIN_RESETS_IN_PLACE, `seed ${seed}: ${c.inPlace} resets in place, floor ${MIN_RESETS_IN_PLACE}`);
   }
   assert.equal(nearResets, resetsInPlace, 'every reset in place found open water within 400 m (never the harbor fallback)');
 });
