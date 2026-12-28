@@ -28,7 +28,7 @@ Free fly never gives a stamp. Once the vehicle has stopped after a stamp, the fl
 
 ### Saved data
 
-Your stamps and your language choice are saved in the browser's localStorage on this device, and nowhere else. There are no accounts and no tracking, and the game sends nothing over the network. Clearing the browser's site data erases them, and another browser or device starts empty. If the saved data is ever unreadable, the game keeps a few rolling backup copies of it before saving again.
+Your stamps, your language choice and the vehicle you chose last are saved in the browser's localStorage on this device, and nowhere else. There are no accounts and no tracking, and the game sends nothing over the network. Clearing the browser's site data erases them, and another browser or device starts empty. If the saved data is ever unreadable, the game keeps a few rolling backup copies of it before saving again.
 
 ### Skipping the start screen
 
@@ -73,7 +73,7 @@ A held button builds up to full over about 0.3 seconds and drops back to zero wh
 | Pitch up / down (airplane) | `Up` / `Down` arrows, or `W` / `S` |
 | Bank left / right (airplane), rudder left / right (ship) | `Left` / `Right` arrows, or `A` / `D` |
 | Throttle up (airplane and ship) | `+` or `=`, or `Page Up` |
-| Throttle down (airplane and ship) | `-`, or `Page Down` |
+| Throttle down (airplane and ship) | `-` or `_` (Shift and the minus key), or `Page Down` |
 | Flaps on / off (airplane) | `F` |
 | Gear up / down (airplane) | `G` |
 | Next camera view (airplane and ship) | `V` |

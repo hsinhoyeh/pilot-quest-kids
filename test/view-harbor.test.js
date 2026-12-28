@@ -192,6 +192,75 @@ test('the triangle lookup reads the same drawn height as a ray down onto the mes
   }
 });
 
+// No cracks (#86): a coastal cell is drawn as smaller sub-cells, its neighbours as two triangles.
+// Where the two meet, each side's own triangles must give the same height along the shared edge.
+// The coastal/whole split is read off the mesh itself (a whole cell holds 2 triangles, a split
+// one more), not from terrain-mesh.js. The 128-cell grid is the documented value, written here
+// again rather than imported; a mesh on any other grid fails the triangle-count and edge-count
+// checks below. The drawn height is taken per
+// cell, from the triangles whose centroid lies in that cell, so a lookup that picks whichever
+// triangle comes first cannot hide a gap.
+test('coastal and whole terrain cells share a straight edge: the heights on it agree within 1 mm', () => {
+  const pos = terrain.geometry.getAttribute('position');
+  const H = WORLD.halfSize;
+  const cells = 128; // the grid the mesh is documented to use: 2H / 128 per cell side
+  const size = (2 * H) / cells;
+  assert.ok(pos.count / 3 >= 2 * cells * cells, `the mesh has at least 2 triangles per cell of a ${cells}-cell grid (${pos.count / 3} triangles)`);
+  /** @type {Map<number, Float64Array[]>} cell index -> triangles, each [x0,y0,z0,x1,y1,z1,x2,y2,z2] in three.js axes */
+  const byCell = new Map();
+  for (let t = 0; t < pos.count / 3; t++) {
+    const v = new Float64Array(9);
+    for (let k = 0; k < 3; k++) v.set([pos.getX(t * 3 + k), pos.getY(t * 3 + k), pos.getZ(t * 3 + k)], k * 3);
+    const cx = ((v[0] ?? 0) + (v[3] ?? 0) + (v[6] ?? 0)) / 3;
+    const cz = ((v[2] ?? 0) + (v[5] ?? 0) + (v[8] ?? 0)) / 3;
+    const key = Math.floor((cx + H) / size) + cells * Math.floor((cz + H) / size);
+    const list = byCell.get(key) ?? [];
+    list.push(v);
+    byCell.set(key, list);
+  }
+  /**
+   * Height of the cell's own triangles at three.js (x, z), or NaN if none covers it.
+   * @type {(key: number, x: number, z: number) => number}
+   */
+  const inCell = (key, x, z) => {
+    for (const tri of byCell.get(key) ?? []) {
+      const [ax, ay, az, bx, by, bz, cx, cy, cz] = /** @type {[number, number, number, number, number, number, number, number, number]} */ (Array.from(tri));
+      const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+      const l1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / d;
+      const l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d;
+      const l3 = 1 - l1 - l2;
+      if (l1 >= -1e-6 && l2 >= -1e-6 && l3 >= -1e-6) return l1 * ay + l2 * by + l3 * cy;
+    }
+    return NaN;
+  };
+  const POINTS = 16;
+  let edges = 0;
+  let worst = 0;
+  for (let iy = 0; iy < cells; iy++) {
+    for (let ix = 0; ix < cells; ix++) {
+      const a = ix + cells * iy;
+      const split = (byCell.get(a)?.length ?? 0) > 2;
+      // The east and the south neighbour; the shared edge is x = const or z = const.
+      for (const [dx, dz] of /** @type {const} */ ([[1, 0], [0, 1]])) {
+        if (ix + dx >= cells || iy + dz >= cells) continue;
+        const b = a + dx + cells * dz;
+        if (split === ((byCell.get(b)?.length ?? 0) > 2)) continue;
+        edges++;
+        for (let i = 0; i <= POINTS; i++) {
+          const f = i / POINTS;
+          const x = dx ? -H + (ix + 1) * size : -H + (ix + f) * size;
+          const z = dx ? -H + (iy + f) * size : -H + (iy + 1) * size;
+          const [ha, hb] = [inCell(a, x, z), inCell(b, x, z)];
+          assert.ok(Number.isFinite(ha) && Number.isFinite(hb), `cells ${a}/${b} cover the edge point (${x}, ${z})`);
+          worst = Math.max(worst, Math.abs(ha - hb));
+        }
+      }
+    }
+  }
+  assert.ok(edges >= 100, `the coast has coastal/whole shared edges to check (${edges})`);
+  assert.ok(worst < 1e-3, `worst edge gap ${worst} m over ${edges} edges`);
+});
+
 /**
  * Bisects for the x where `wet(x)` flips, west (wet) to east (dry).
  * @param {(x: number) => boolean} wet
@@ -326,8 +395,26 @@ for (const modelId of ['airplane', 'ship']) {
     test(`scene budget (${modelId}, ${tier} tier): everything the stage draws ≤ ${SCENE_BUDGET} triangles`, () => {
       const stage = buildStage(WORLD, modelId);
       stage.setTier(tier);
+      // The airplane's worst frame is the approach, when the glide-path hoops are shown
+      // (scene.js turns them on from frame.glidePath); the ship never lands, so its
+      // corridor stays hidden and its worst case is the plain scene.
+      stage.glidePath.visible = modelId === 'airplane';
       const total = stage.objects.reduce((n, o) => n + triangles(o), 0) + triangles(stage.vehicle);
       assert.ok(total <= SCENE_BUDGET, `${total} triangles`);
     });
   }
 }
+
+// The hoops are 24 tori of 6 x 16 segments = 192 triangles each = 4,608; the figure is
+// written out here, not read back from the geometry, so a change to the hoops must be seen.
+test('the airplane approach frame adds the 4,608 glide-path hoop triangles to the budget count', () => {
+  for (const tier of /** @type {const} */ (['high', 'low'])) {
+    const stage = buildStage(WORLD, 'airplane');
+    stage.setTier(tier);
+    const count = () => stage.objects.reduce((n, o) => n + triangles(o), 0) + triangles(stage.vehicle);
+    stage.glidePath.visible = false;
+    const cruise = count();
+    stage.glidePath.visible = true;
+    assert.equal(count() - cruise, 4608, `${tier}: hoops counted when shown`);
+  }
+});

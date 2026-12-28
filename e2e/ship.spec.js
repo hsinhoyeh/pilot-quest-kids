@@ -170,6 +170,13 @@ test('happy path ship: start → ship → mission → cast off → sail from the
   await expect(page.locator('#passport .stamp-new[data-landmark="sydney"]')).toBeVisible();
   await screenshot('stamp-on-passport');
 
+  // 7b. Back on the passport reloads the page; the ship stays the chosen vehicle (#92).
+  await page.locator('#passport .back-button').click();
+  await expect(page.locator('#start')).toBeVisible();
+  await expect(page.locator('.vehicle-card[data-vehicle="ship"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.vehicle-card[data-vehicle="airplane"]')).toHaveAttribute('aria-pressed', 'false');
+  await screenshot('back-keeps-ship');
+
   // 8. After a reload the stamp is still on the passport (real localStorage), saved once.
   await page.goto('/');
   await expect(page.locator('#start')).toBeVisible();
