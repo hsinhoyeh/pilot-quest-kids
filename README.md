@@ -62,6 +62,7 @@ Controls are drawn on the flight screen. Every touch target is at least 48 px (t
 - **Pitch**: hold the up button (nose up) or the down button (nose down). Airplane only.
 - **Bank / rudder**: hold the left or right button. On the airplane this banks the plane; on the ship it is the rudder.
 - **Flaps** and **gear**: tap the button to switch it on or off. Airplane only.
+- **View** (🎥, top right, beside the sun): tap to move the camera to the next view: inside (the cockpit or the bridge), behind, from the side, from above, and back inside. It only moves the camera: the flight, the co-pilot, the gauges and the mission carry on as before. The airplane starts inside, the ship behind; each new flight starts there again. The views are made for a landscape screen (a tablet held sideways); on a phone held upright the side view cuts off the nose and the tail.
 
 A held button builds up to full over about 0.3 seconds and drops back to zero when you let go.
 
@@ -75,8 +76,9 @@ A held button builds up to full over about 0.3 seconds and drops back to zero wh
 | Throttle down (airplane and ship) | `-`, or `Page Down` |
 | Flaps on / off (airplane) | `F` |
 | Gear up / down (airplane) | `G` |
+| Next camera view (airplane and ship) | `V` |
 
-Throttle keys change the throttle gradually (idle to full in about 2 seconds while held). Each press of `F` or `G` flips its switch once.
+Throttle keys change the throttle gradually (idle to full in about 2 seconds while held). Each press of `F` or `G` flips its switch once, and each press of `V` moves to the next view.
 
 ### Letting go
 

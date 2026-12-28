@@ -176,6 +176,8 @@ export interface SkyState { readonly sunDir: Vec3; readonly skyTop: number; read
 export interface FrameModel {
   readonly vehicle: BaseVehicleState; readonly prev: BaseVehicleState;
   readonly sky: SkyState; readonly arrow: number | null; readonly glidePath: boolean;
+  /** The camera to draw from (#107): the shown pose of the current view (js/core/camera-follow.js). */
+  readonly camera: CameraPose;
 }
 export type Tier = 'high' | 'low';
 // `View` names HTMLCanvasElement, so it lives in types/view.d.ts, which only the

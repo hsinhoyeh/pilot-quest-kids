@@ -57,6 +57,19 @@ const KEYS = Object.freeze({
   gear: ['g'],
 });
 
+/** KeyboardEvent.key values (lower-case) that move the camera to the next view (#107). */
+const VIEW_KEYS = Object.freeze(['v']);
+
+/**
+ * Whether the view key is down (or was tapped) in a keyboard read. It changes the camera
+ * only, never a control: mapInput ignores it. The caller flips the view once per press.
+ * @param {readonly string[]} keys KeyboardEvent.key values, as RawControls.keys
+ * @returns {boolean}
+ */
+export function viewKeyDown(keys) {
+  return keys.some((k) => VIEW_KEYS.includes(k.toLowerCase()));
+}
+
 /** @type {readonly Toggle[]} */
 const TOGGLES = ['flaps', 'gear'];
 

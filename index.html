@@ -14,6 +14,11 @@
     canvas#view { display: block; width: 100vw; height: 100vh; touch-action: none; }
     .sun-button { position: fixed; top: 12px; right: 12px; width: 64px; height: 64px; border: 0; border-radius: 50%;
                   font-size: 36px; line-height: 64px; padding: 0; background: rgba(255, 255, 255, .55); cursor: pointer; }
+    /* The view button (#107): beside the sun, icon over label, at least 64 px. */
+    .view-button { position: fixed; top: 12px; right: 88px; min-width: 64px; min-height: 64px; padding: 4px 10px; border: 0; border-radius: 16px;
+                   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+                   background: rgba(255, 255, 255, .7); color: #222; font: 14px sans-serif; cursor: pointer; touch-action: manipulation; }
+    .view-icon { font-size: 28px; line-height: 1; }
     #target-card { position: fixed; top: 12px; left: 12px; display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #fffd; border-radius: 12px; font: 20px sans-serif; }
     #hud { position: fixed; bottom: 16px; left: 16px; display: flex; gap: 16px; }
     .gauge { width: 140px; height: 28px; border: 3px solid #fffd; border-radius: 14px; background: #0006; overflow: hidden; }
