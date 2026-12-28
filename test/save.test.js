@@ -191,7 +191,7 @@ test('storage: when the backup only reached memory, the unreadable save stays on
   assert.equal(reloaded.recovered, true, 'after a reload the original is still there to recover');
 });
 
-test('storage: the backup run stops at the first write that only reached memory, so no older copy is pushed out', () => {
+test('storage: the backup run stops at the first write that only reached memory, so the ring never loses more than a full rotation would drop', () => {
   // The ring is full ([A,B,C]) and only the oldest slot refuses writes. Writing on past it
   // would shift the copies down the ring ([D,A,C] on disk) and lose B after a reload.
   /** @type {Map<string, string>} */
