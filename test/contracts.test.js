@@ -8,6 +8,7 @@ import { HOME_RUNWAY_START, WORLD } from '../js/world/terrain.js';
 import { DT } from '../js/core/clock.js';
 import { NEUTRAL_INPUT } from '../js/core/input-map.js';
 import { createMission } from '../js/core/mission.js';
+import { VIEWS, boundsRadius, cameraPose } from '../js/core/camera.js';
 import { EN, ZH_TW } from '../js/i18n/strings.js';
 import {
   coreFiles, dtsAny, escapeHatches, importSpecifiers, listDts, listJs, purityViolations, read,
@@ -40,6 +41,9 @@ test('registry: airplane and ship are available; rocket is listed and not spawna
   assert.equal(byId.get('rocket')?.available, false, 'rocket is not available');
   assert.equal(spawnVehicle('rocket', HOME_RUNWAY_START), null, 'rocket cannot spawn');
   assert.equal(spawnVehicle('rocket', WORLD.harborSpawn), null, 'rocket cannot spawn at the harbor either');
+  // #106: the rocket has no module, so no camera offsets either; nothing can ask it for a pose.
+  // A module that leaves cameraOffsets out gets DEFAULT_CAMERA_OFFSETS (test/camera-pose.test.js).
+  assert.equal(byId.get('rocket')?.module, undefined, 'rocket has no module (and no camera offsets)');
 });
 
 /** Where each vehicle starts in the conformance run: its own home in the world. */
@@ -58,6 +62,24 @@ test('every registry vehicle with a module satisfies the VehicleModule contract'
     assert.equal(mod.id, entry.id, `${entry.id}: module id matches its registry id`);
     assert.ok(mod.controls.length > 0, `${entry.id}: declares its controls`);
     assert.ok(mod.modelId.length > 0, `${entry.id}: names a model for the view`);
+
+    // Camera offsets next to modelId (#106): declared, finite, the outside views farther out
+    // than the mesh bounds, and a pose for every view at the vehicle's home.
+    const cam = mod.cameraOffsets;
+    assert.ok(cam, `${entry.id}: declares cameraOffsets next to its modelId`);
+    for (const [path, n] of numbers(cam, 'cameraOffsets')) assert.ok(Number.isFinite(n), `${entry.id}: ${path} is finite`);
+    for (const axis of /** @type {const} */ (['x', 'y', 'z'])) {
+      assert.ok(cam.bounds.min[axis] < cam.bounds.max[axis], `${entry.id}: bounds.${axis} is not empty`);
+    }
+    for (const orbit of [cam.chase, cam.side, cam.topDown]) {
+      assert.ok(orbit.distance > boundsRadius(cam.bounds), `${entry.id}: an outside view starts outside the mesh bounds`);
+    }
+    const home = mod.spawn(HOME[entry.id]);
+    for (const view of VIEWS) {
+      for (const [path, n] of numbers(cameraPose(view, home, mod, WORLD), view)) {
+        assert.ok(Number.isFinite(n), `${entry.id}: ${path} is finite`);
+      }
+    }
 
     let s = mod.spawn(HOME[entry.id]);
     for (let i = 0; i < 600; i++) {
