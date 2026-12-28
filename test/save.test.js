@@ -191,6 +191,34 @@ test('storage: when the backup only reached memory, the unreadable save stays on
   assert.equal(reloaded.recovered, true, 'after a reload the original is still there to recover');
 });
 
+test('storage: the backup run stops at the first write that only reached memory, so no older copy is pushed out', () => {
+  // The ring is full ([A,B,C]) and only the oldest slot refuses writes. Writing on past it
+  // would shift the copies down the ring ([D,A,C] on disk) and lose B after a reload.
+  /** @type {Map<string, string>} */
+  const disk = new Map([
+    [SAVE_KEY, 'D'],
+    [BACKUP_KEYS[0] ?? '', 'A'],
+    [BACKUP_KEYS[1] ?? '', 'B'],
+    [BACKUP_KEYS[2] ?? '', 'C'],
+  ]);
+  const refused = BACKUP_KEYS[2] ?? '';
+  /** @type {string[]} */
+  const attempts = [];
+  const backing = {
+    getItem: (/** @type {string} */ k) => disk.get(k) ?? null,
+    setItem: (/** @type {string} */ k, /** @type {string} */ v) => { attempts.push(k); if (k === refused) throw new Error('quota'); disk.set(k, v); },
+  };
+  const port = createStorage(backing);
+  loadSave(port);
+  assert.deepEqual(attempts, [refused], 'the run stopped at the first refused write');
+  const onDisk = BACKUP_KEYS.map((k) => disk.get(k) ?? null);
+  assert.deepEqual(onDisk, ['A', 'B', 'C'], 'disk still holds every older copy');
+  assert.equal(disk.get(SAVE_KEY), 'D', 'the unreadable save itself is untouched');
+  const reloaded = createStorage(backing);
+  loadSave(reloaded);
+  assert.deepEqual(BACKUP_KEYS.map((k) => disk.get(k) ?? null), ['A', 'B', 'C'], 'still intact after a reload (B not lost)');
+});
+
 test('storage: a key whose read threw is kept in memory, so a later write cannot overwrite what was unreadable', () => {
   /** @type {string[]} */
   const disk = [];
