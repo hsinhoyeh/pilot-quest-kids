@@ -6,10 +6,18 @@ import { readFileSync } from 'node:fs';
 import { NEUTRAL_MAP, mapInput, viewKeyDown } from '../js/core/input-map.js';
 
 const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
-const start = readme.indexOf('\n## Controls');
-const next = readme.indexOf('\n## ', start + 1);
-// The Controls section ends at the next `## ` heading, so later sections cannot satisfy it.
-const section = readme.slice(start, next === -1 ? undefined : next);
+/**
+ * The Controls section of a README: from its `## Controls` heading to the next `## ` heading,
+ * so later sections cannot satisfy the checks.
+ * @param {string} text
+ * @returns {string}
+ */
+function controlsSection(text) {
+  const start = text.indexOf('\n## Controls');
+  const next = text.indexOf('\n## ', start + 1);
+  return text.slice(start, next === -1 ? undefined : next);
+}
+const section = controlsSection(readme);
 
 const NAMED = { Up: 'ArrowUp', Down: 'ArrowDown', Left: 'ArrowLeft', Right: 'ArrowRight', 'Page Up': 'PageUp', 'Page Down': 'PageDown' };
 /** @param {string} token the README's backticked name for a key @returns {string} KeyboardEvent.key */
@@ -90,6 +98,13 @@ test('README controls: each row names the full set of keys for its action', () =
 });
 
 test('README controls: the section ends at the next ## heading', () => {
-  assert.ok(!section.slice(1).includes('\n## '), 'no ## heading inside the section');
-  assert.ok(section.includes('### Keyboard'));
+  const sample = [
+    '# T', '', '## Controls', '', '### Keyboard', '', '| Action | Keys |', '| --- | --- |', '| Flaps | `F` |', '',
+    '## Later', '', '| Action | Keys |', '| --- | --- |', '| Gear | `Z` |', '',
+  ].join('\n');
+  const got = controlsSection(sample);
+  assert.ok(got.includes('`F`'));
+  assert.ok(!got.includes('`Z`'), 'a later section is not part of Controls');
+  assert.ok(!got.includes('## Later'));
+  assert.ok(section.includes('### Keyboard'), 'the real README Controls section has the Keyboard table');
 });
