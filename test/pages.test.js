@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 
 const read = (/** @type {string} */ p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
@@ -60,7 +60,11 @@ test('the Playwright image in the Dockerfile matches the pinned @playwright/test
   assert.equal(lock.packages['node_modules/@playwright/test'].version, pinned, 'the lockfile resolves the same version');
 });
 
-// --- Deploy gate: no workflow construct may let a failed check or e2e still deploy (#62) -----------------
+// --- Deploy gate (#62, #100): pins the constructs listed below, not every way a workflow could deploy --------
+// Pinned: (1) in test.yml, neither job has a job-level `if` or continue-on-error, no step sets continue-on-error
+// or a `shell:` override, and each test step is unconditional; (2) deploy.yml has exactly the jobs `check` and
+// `deploy`, `deploy` needs `check` and has no job-level `if`/continue-on-error or status-function step `if`;
+// (3) across every file in .github/workflows, only the `deploy` job of deploy.yml uses actions/deploy-pages.
 // A minimal YAML reader for the subset these workflows use (block maps, block lists, `|`/`>` scalars,
 // plain scalars). It throws on any line it did not read. No YAML dependency is installed, and a regex on the raw text cannot tell a job-level
 // key from a step-level one.
@@ -144,6 +148,7 @@ function maskingProblems(/** @type {string} */ name, /** @type {Yaml} */ job) {
   for (const s of job.steps ?? []) {
     const label = `${name} step "${s.name ?? s.uses ?? s.run}"`;
     if ('continue-on-error' in s && s['continue-on-error'] !== 'false') bad.push(`${label}: continue-on-error`);
+    if ('shell' in s) bad.push(`${label}: shell override (${s.shell})`);
   }
   return bad;
 }
@@ -165,6 +170,7 @@ test('test.yml: neither the check nor the e2e job can be made non-blocking or sk
 function deployProblems(/** @type {string} */ text) {
   /** @type {string[]} */ const bad = [];
   const jobs = parseYaml(text).jobs;
+  if (JSON.stringify(Object.keys(jobs).sort()) !== '["check","deploy"]') bad.push(`deploy.yml jobs are not exactly check and deploy: ${Object.keys(jobs)}`);
   if (jobs.check?.uses !== './.github/workflows/test.yml') bad.push('check does not call the test workflow');
   if ('if' in jobs.check) bad.push('the test workflow call has an if');
   if ('continue-on-error' in jobs.check) bad.push('the test workflow call has continue-on-error');
@@ -201,4 +207,50 @@ test('a deploy.yml with `-   uses:` steps and if: always() on deploy is caught, 
     try { return deployProblems(mutated); } catch (e) { return [String(e)]; }
   })();
   assert.ok(found.some((p) => /job-level if \(always\(\)\)/.test(p)), `caught: ${found.join('; ')}`);
+});
+
+const WF = '.github/workflows';
+/** @returns {{ [file: string]: string }} */
+const workflowFiles = () =>
+  Object.fromEntries(readdirSync(new URL(`../${WF}`, import.meta.url)).filter((f) => /\.ya?ml$/.test(f)).map((f) => [f, read(`${WF}/${f}`)]));
+
+/** Every place, in any workflow file, that references actions/deploy-pages other than deploy.yml's `deploy` job. */
+function deployPagesProblems(/** @type {{ [file: string]: string }} */ files) {
+  /** @type {string[]} */ const bad = [];
+  for (const [file, text] of Object.entries(files)) {
+    const jobs = parseYaml(text).jobs ?? {};
+    for (const [name, job] of Object.entries(/** @type {Yaml} */ (jobs))) {
+      const uses = [job.uses, ...(job.steps ?? []).map((/** @type {Yaml} */ s) => s.uses)];
+      if (uses.some((u) => /^actions\/deploy-pages(@|$)/.test(String(u ?? ''))) && !(file === 'deploy.yml' && name === 'deploy')) {
+        bad.push(`${file} job ${name} uses actions/deploy-pages`);
+      }
+    }
+    const mentions = text.split('actions/deploy-pages').length - 1;
+    if (mentions !== (file === 'deploy.yml' ? 1 : 0)) bad.push(`${file} mentions actions/deploy-pages ${mentions} time(s)`);
+  }
+  if (!('deploy.yml' in files)) bad.push('deploy.yml is missing');
+  return bad;
+}
+
+test('only the deploy job of deploy.yml uses actions/deploy-pages, across every workflow file', () => {
+  const files = workflowFiles();
+  assert.ok(Object.keys(files).includes('deploy.yml') && Object.keys(files).includes('test.yml'));
+  assert.deepEqual(deployPagesProblems(files), []);
+});
+
+test('a second deploy-pages user is caught: a workflow_run workflow, or an extra job in deploy.yml', () => {
+  const files = workflowFiles();
+  const extra = 'name: x\non:\n  workflow_run:\n    workflows: [test]\njobs:\n  d:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/deploy-pages@v4\n';
+  assert.ok(deployPagesProblems({ ...files, 'pages2.yml': extra }).some((p) => /pages2\.yml job d/.test(p)));
+  const real = files['deploy.yml'] ?? '';
+  const job = '\n  again:\n    needs: check\n    if: always()\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/deploy-pages@v4\n';
+  assert.ok(deployPagesProblems({ ...files, 'deploy.yml': real + job }).some((p) => /deploy\.yml job again/.test(p)));
+  assert.ok(deployProblems(real + job).some((p) => /not exactly check and deploy/.test(p)));
+});
+
+test('a `shell: true {0}` step in the e2e job is caught', () => {
+  const real = read(`${WF}/test.yml`);
+  const mutated = real.replace('        run: docker compose run --rm e2e\n', '        shell: true {0}\n        run: docker compose run --rm e2e\n');
+  assert.notEqual(mutated, real);
+  assert.ok(maskingProblems('e2e', parseYaml(mutated).jobs.e2e).some((p) => /shell override/.test(p)));
 });
