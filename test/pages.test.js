@@ -64,7 +64,8 @@ test('the Playwright image in the Dockerfile matches the pinned @playwright/test
 // Pinned: (1) in test.yml, neither job has a job-level `if` or continue-on-error, no step sets continue-on-error
 // or a `shell:` override, and each test step is unconditional; (2) deploy.yml has exactly the jobs `check` and
 // `deploy`, `deploy` needs `check` and has no job-level `if`/continue-on-error or status-function step `if`;
-// (3) across every file in .github/workflows, only the `deploy` job of deploy.yml uses actions/deploy-pages.
+// (3) across every file in .github/workflows, only the `deploy` job of deploy.yml uses actions/deploy-pages
+// (any letter case; a file with a backslash escape inside a double-quoted value is rejected, as it could hide the name).
 // A minimal YAML reader for the subset these workflows use (block maps, block lists, `|`/`>` scalars,
 // plain scalars). It throws on any line it did not read. No YAML dependency is installed, and a regex on the raw text cannot tell a job-level
 // key from a step-level one.
@@ -221,11 +222,13 @@ function deployPagesProblems(/** @type {{ [file: string]: string }} */ files) {
     const jobs = parseYaml(text).jobs ?? {};
     for (const [name, job] of Object.entries(/** @type {Yaml} */ (jobs))) {
       const uses = [job.uses, ...(job.steps ?? []).map((/** @type {Yaml} */ s) => s.uses)];
-      if (uses.some((u) => /^actions\/deploy-pages(@|$)/.test(String(u ?? ''))) && !(file === 'deploy.yml' && name === 'deploy')) {
+      if (uses.some((u) => /^actions\/deploy-pages(@|$)/i.test(String(u ?? ''))) && !(file === 'deploy.yml' && name === 'deploy')) {
         bad.push(`${file} job ${name} uses actions/deploy-pages`);
       }
     }
-    const mentions = text.split('actions/deploy-pages').length - 1;
+    // This reader cannot decode a YAML escape, so a backslash inside a double-quoted value could hide the name.
+    if (/"[^"\n]*\\[^"\n]*"/.test(text)) bad.push(`${file} has a backslash escape inside a double-quoted value`);
+    const mentions = text.toLowerCase().split('actions/deploy-pages').length - 1;
     if (mentions !== (file === 'deploy.yml' ? 1 : 0)) bad.push(`${file} mentions actions/deploy-pages ${mentions} time(s)`);
   }
   if (!('deploy.yml' in files)) bad.push('deploy.yml is missing');
@@ -246,6 +249,15 @@ test('a second deploy-pages user is caught: a workflow_run workflow, or an extra
   const job = '\n  again:\n    needs: check\n    if: always()\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/deploy-pages@v4\n';
   assert.ok(deployPagesProblems({ ...files, 'deploy.yml': real + job }).some((p) => /deploy\.yml job again/.test(p)));
   assert.ok(deployProblems(real + job).some((p) => /not exactly check and deploy/.test(p)));
+});
+
+test('an escaped or case-varied deploy-pages `uses:` in a new workflow file is caught', () => {
+  const files = workflowFiles();
+  const mk = (/** @type {string} */ uses) =>
+    `name: x\non:\n  workflow_run:\n    workflows: [test]\njobs:\n  d:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ${uses}\n`;
+  for (const uses of ['"actions/deploy-\\x70ages@v4"', '"actions\\/deploy-pages@v4"', 'Actions/Deploy-Pages@v4']) {
+    assert.notEqual(deployPagesProblems({ ...files, 'pages3.yml': mk(uses) }).length, 0, `caught: ${uses}`);
+  }
 });
 
 test('a `shell: true {0}` step in the e2e job is caught', () => {
