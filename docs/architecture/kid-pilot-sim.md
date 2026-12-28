@@ -161,7 +161,7 @@ There are nine components. They are listed in dependency order.
    - It keeps the same `t(key, vars)`, `{var}` interpolation, fallback to `en`, and `set(el, key)` adding zhuyin ruby in zh-TW.
    - `zhuyin.js` copies the sibling's engine and extends the `CHARS` dictionary with flight words (飛, 機, 跑, 道, 降, 落, 油, 門…).
    - **Key parity is checked at compile time:** `EN` is declared `/** @satisfies {Record<string,string>} */`. `ZH_TW` is typed `Record<keyof typeof EN, string>`, so a missing zh-TW key fails `tsc`, not only a test. `StringKey = keyof typeof EN` types every `promptKey` in the guidance scripts.
-   - Language is stored inside `SaveV1`, not under its own key.
+   - Language is stored inside `SaveV1`, not under its own key. The last chosen vehicle is the one exception: it lives under its own key `pqk_vehicle` (a raw `VehicleId`), so it can never touch the stamp save, and `loadVehicle` ignores it unless the registry still offers that vehicle.
 9. **View and app shell** (`js/view/**`, `js/ui/**`, `js/app/main.js`).
    - **View:** `view/` is the only code that imports `three`. It implements `View { init(canvas, world, vehicleId), render(frame, alpha), setTier(tier), dispose() }`.
    - **Scene contents:**
@@ -412,7 +412,7 @@ export interface View {
 | Core and every vehicle | `VehicleModule<S>` | compile time, plus a contract-conformance test that runs over **every** registry entry, so a future ship or rocket is checked automatically |
 | Core and view | `FrameModel`, `View` | compile time only; the view never writes core state |
 | Input adapters and core | `ControlInput` (values clamped by `input-map`) | compile time plus unit tests |
-| `localStorage` and app | `SaveV1`, key `pqk_save`, versioned by the `v` field | **parsed, not cast**: hand-written `parseSave(unknown)` with JSDoc type predicates (`@returns {x is ...}`); see Deviations for why not zod |
+| `localStorage` and app | `SaveV1`, key `pqk_save`, versioned by the `v` field. Also key `pqk_vehicle`: a raw `VehicleId` string, accepted by `loadVehicle` only if an available registry entry has that id, never backed up | **parsed, not cast**: hand-written `parseSave(unknown)` with JSDoc type predicates (`@returns {x is ...}`); see Deviations for why not zod |
 | URL query and app | allowlist `test`, `lang`, `tier` | `parseFlags(URLSearchParams)` keeps known keys and values and ignores the rest |
 | i18n data and UI | `StringKey`, key parity `Record<keyof typeof EN, string>` | compile time plus tests (zhuyin coverage, reading length). This is first-party code, so it is not parsed at runtime |
 
@@ -491,6 +491,7 @@ Runner: **`node --test`**, the sibling convention, with zero dependencies, ESM, 
 - `a corrupt raw save is copied to pqk_save_bak before the first write`
 - `the backups are a rolling set of 3`, `backups are written oldest slot first`, `a write cut short after two copies keeps every copy and the next load collapses the duplicate`, `when the backup only reached memory the unreadable save stays on disk across a reload`, `the backup run stops at the first write that only reached memory, so the ring never loses more than a full rotation would drop`
 - `storage that throws on read or write → an in-memory save, and the game continues`
+- `vehicle choice`: a remembered available vehicle comes back through a fresh port; unknown, unavailable or garbage values are ignored; the key is `pqk_vehicle` and the stamp save is untouched
 
 **8. i18n** (`test/i18n.test.js`). The first two are ported from the sibling's test.
 - `both languages have the same keys` (the runtime check, in addition to compile time)
@@ -562,7 +563,7 @@ Slice 0 is not on the chain. Only its outcome can change Slice 9 (tier defaults 
 | D2 | **Plain JS (ESM) + JSDoc instead of `.ts` source** | Binding Q4 "no build step"; matches the sibling; Pages serves the source as-is | The same `tsc` strict gate in CI (`checkJs`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`); contracts in real `.d.ts`; a test bans `@ts-nocheck`, `@ts-ignore` and exported `any` |
 | D3 | **No Next.js/React/Tailwind**: vanilla DOM UI, plain CSS, Three.js canvas | No server rendering or routing to use; a canvas game loop gains nothing from React reconciliation; Tailwind needs a build or a CDN (network) | UI is limited to `js/ui/**` and fewer than 6 screens; `css/style.css` plus the sibling's `zhuyin.css` |
 | D4 | **Docker for dev and CI only, not the deployable** | The deployable is static files on GitHub Pages; a container adds nothing in production | One dev `Dockerfile` (Playwright base) and three compose services; the deploy workflow does not use Docker |
-| D5 | **No zod: hand-written typed parsers** | Q4 allows exactly one vendored runtime library (Three.js), and there is no build step to bundle zod from npm | Only two runtime inputs (`localStorage` and the URL query), each with one parser, a JSDoc type predicate, and a table test of malformed inputs. i18n data is first-party code, checked at compile time and in tests. See the open decisions |
+| D5 | **No zod: hand-written typed parsers** | Q4 allows exactly one vendored runtime library (Three.js), and there is no build step to bundle zod from npm | Only two runtime inputs (`localStorage` and the URL query), each `localStorage` key and the query with one parser: `parseSave` for `pqk_save`, `loadVehicle` for `pqk_vehicle`, `parseFlags` (the Contracts row) for the query. Each has a table test of malformed inputs. i18n data is first-party code, checked at compile time and in tests. See the open decisions |
 | D6 | **A third-party runtime library (Three.js), against the sibling's "none" rule** | Owner-accepted in Q4: a convincing 3D world is the core value | Vendored and pinned with its license; `import 'three'` is allowed only in `js/view/**`, enforced by `tsconfig.core` (no three types) and the import-scan test |
 | D7 | **ES modules + import map instead of the sibling's IIFE globals** | Current Three.js releases ship as ES modules only; ESM also lets `node --test` import core files directly | Everything is ESM, so module styles are not mixed; the `zhuyin.js` engine is ported unchanged except for its export line |
 | D8 | **Playwright e2e in CI** | No equivalent exists in the sibling; needed to prove the happy path with screenshots | A dev dependency only, run in the pinned Playwright image |

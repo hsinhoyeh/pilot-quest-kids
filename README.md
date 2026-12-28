@@ -28,7 +28,7 @@ Free fly never gives a stamp. Once the vehicle has stopped after a stamp, the fl
 
 ### Saved data
 
-Your stamps and your language choice are saved in the browser's localStorage on this device, and nowhere else. There are no accounts and no tracking, and the game sends nothing over the network. Clearing the browser's site data erases them, and another browser or device starts empty. If the saved data is ever unreadable, the game keeps a few rolling backup copies of it before saving again.
+Your stamps, your language choice and the vehicle you chose last are saved in the browser's localStorage on this device, and nowhere else. There are no accounts and no tracking, and the game sends nothing over the network. Clearing the browser's site data erases them, and another browser or device starts empty. If the saved data is ever unreadable, the game keeps a few rolling backup copies of it before saving again.
 
 ### Skipping the start screen
 
