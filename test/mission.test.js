@@ -127,7 +127,8 @@ test('seeded run: the real airplane flies through a landmark and the fly-by fire
     let m = createMission(id);
     let fires = 0;
     let bestAlt = Infinity;
-    for (let i = 0; i < 90 / DT && !(m.flownBy && fires === 1 && i > 0 && m.heading === 'home'); i++) {
+    // Run the full 90 s, past the fly-by, so a second fire would be counted.
+    for (let i = 0; i < 90 / DT; i++) {
       s = AIRPLANE.step(s, { ...NEUTRAL_INPUT, throttle: 0.7 }, { world: WORLD, dt: DT }).state;
       const next = missionStep(m, s);
       if (flybyLandmark(m, next)) fires++;
@@ -135,6 +136,7 @@ test('seeded run: the real airplane flies through a landmark and the fly-by fire
       bestAlt = Math.min(bestAlt, s.pos.y);
     }
     assert.equal(fires, 1, `run ${run} (${id}): fly-by fired exactly once`);
+    assert.ok(m.flownBy, `run ${run} (${id}): fly-by registered`);
     assert.equal(m.heading, 'home');
     assert.ok(bestAlt <= lm.flybyAltMax + lm.pos.y);
   }
