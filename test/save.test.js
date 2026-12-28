@@ -339,5 +339,7 @@ test('vehicle choice: unknown, unavailable or garbage stored values are ignored,
 test('vehicle choice: does not touch the stamp save', () => {
   const port = fakePort();
   rememberVehicle(port, 'ship');
+  assert.equal(port.map.get('pqk_vehicle'), 'ship', 'the literal key and a raw VehicleId value');
+  assert.equal(port.map.size, 1);
   assert.equal(port.map.has(SAVE_KEY), false);
 });
