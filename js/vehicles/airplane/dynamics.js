@@ -29,7 +29,7 @@ export const TUNING = Object.freeze({
   maxBankDeg: 30,
   levelTau: 0.8,         // s, level-assist time constant
   ceiling: 1500,         // m
-  edgeMargin: 1000,      // m from the world edge where assist turns back
+  edgeMargin: 1000,      // m from the world edge where assist turns back, at least; more when fast (edgeZone)
   softSinkMax: 3,        // m/s
   softSpeedMax: 55,      // m/s
   g: 9.81,               // m/s²
@@ -46,6 +46,7 @@ export const TUNING = Object.freeze({
   noseDownRateDeg: 5,    // °/s the nose lowers by itself (no stall, ceiling)
   ceilingBand: 100,      // m above the ceiling where the nose-up limit reaches -maxPitch
   edgeTurnDeg: 45,       // heading error to the centre that gets full assist bank near the edge
+  edgeSpare: 100,        // m the fastest turn back still leaves before the world edge (#51)
 });
 
 const DEG = Math.PI / 180;
@@ -100,15 +101,34 @@ function noseLimit(speed, y) {
 }
 
 /**
- * The bank input the world-edge assist gives within `edgeMargin` of the edge, turning the
- * plane toward the centre; null farther in, where the pilot's input stands.
+ * How far in from the world edge the assist starts turning back at this speed (#51). At
+ * full assist bank the plane turns on a circle of radius R = v²/(kTurn·g·tan(maxBank)), so
+ * R grows with the square of the speed: about 480 m at 90 m/s, 1,170 m at the 141 m/s a
+ * sustained dive reaches. The worst case is heading straight into a corner: the centre is
+ * then right behind, and the half circle back carries the plane (1 + √½)·R further out
+ * along one axis. Add the straight run while the bank rolls in (a full roll over, from the
+ * opposite bank, at bankRate) and `edgeSpare`. Never less than `edgeMargin`, so at cruise
+ * and below (up to about 90 m/s) the zone is the fixed 1 km it always was.
+ * @param {number} speed m/s
+ * @returns {number} metres in from the edge
+ */
+export function edgeZone(speed) {
+  const maxBank = TUNING.maxBankDeg * DEG;
+  const radius = speed * speed / (TUNING.kTurn * TUNING.g * Math.tan(maxBank));
+  const rollIn = speed * 2 * TUNING.maxBankDeg / TUNING.bankRateDeg;
+  return Math.max(TUNING.edgeMargin, (1 + Math.SQRT1_2) * radius + rollIn + TUNING.edgeSpare);
+}
+
+/**
+ * The bank input the world-edge assist gives within `edgeZone(speed)` of the edge, turning
+ * the plane toward the centre; null farther in, where the pilot's input stands.
  * @param {PlaneState} s
  * @param {WorldQuery} world
  * @returns {number | null}
  */
 function edgeAssist(s, world) {
   const { x, z } = s.pos;
-  if (Math.max(Math.abs(x), Math.abs(z)) <= world.halfSize - TUNING.edgeMargin) return null;
+  if (Math.max(Math.abs(x), Math.abs(z)) <= world.halfSize - edgeZone(s.speed)) return null;
   const err = wrap(Math.atan2(-x, -z) - s.heading);
   return clamp(err / (TUNING.edgeTurnDeg * DEG), -1, 1);
 }
@@ -152,6 +172,8 @@ export function stepPlane(s, input, ctx) {
   let pitch = s.pitch;
   let bank = 0;
   let heading = s.heading;
+  /** @type {number | null} */
+  let edge = null;
   if (onGround) {
     // Liftoff needs rotate speed (checked on the speed entering this step) and nose-up input.
     if (s.speed >= TUNING.vRotate && pitchIn > TUNING.pitchInputMin) {
@@ -166,11 +188,17 @@ export function stepPlane(s, input, ctx) {
     // No stall and ceiling: the nose cannot rise past the limit, and above it lowers gently.
     const limit = noseLimit(s.speed, s.pos.y);
     if (pitch > limit) pitch = Math.min(pitch, Math.max(limit, s.pitch - TUNING.noseDownRateDeg * DEG * dt));
-    const bankIn = edgeAssist(s, world) ?? clamp(input.bank, -1, 1);
+    edge = edgeAssist(s, world);
+    const bankIn = edge ?? clamp(input.bank, -1, 1);
     bank = attitude(s.bank, bankIn, TUNING.bankRateDeg * DEG, TUNING.maxBankDeg * DEG, dt);
   }
 
-  const accel = (throttle * TUNING.vMax - s.speed) / TUNING.speedTau - TUNING.g * Math.sin(pitch);
+  let accel = (throttle * TUNING.vMax - s.speed) / TUNING.speedTau - TUNING.g * Math.sin(pitch);
+  // In the edge zone, while the plane still heads outward (its velocity has a component away
+  // from the centre), it does not speed up: a dive holds its speed, so the turn back it started
+  // at this speed stays inside the edgeZone it started from (#51). Once it points inward again
+  // the throttle works as anywhere else (#96).
+  if (edge !== null && Math.sin(s.heading) * s.pos.x + Math.cos(s.heading) * s.pos.z > 0) accel = Math.min(accel, 0);
   // No stall: in the air the speed never falls below vMinAir.
   const speed = Math.max(s.speed + accel * dt, onGround ? 0 : TUNING.vMinAir);
   if (!onGround) heading = wrap(heading + TUNING.kTurn * TUNING.g * Math.tan(bank) / speed * dt);
