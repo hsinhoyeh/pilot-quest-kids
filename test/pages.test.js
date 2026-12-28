@@ -62,7 +62,7 @@ test('the Playwright image in the Dockerfile matches the pinned @playwright/test
 
 // --- Deploy gate: no workflow construct may let a failed check or e2e still deploy (#62) -----------------
 // A minimal YAML reader for the subset these workflows use (block maps, block lists, `|`/`>` scalars,
-// plain scalars). No YAML dependency is installed, and a regex on the raw text cannot tell a job-level
+// plain scalars). It throws on any line it did not read. No YAML dependency is installed, and a regex on the raw text cannot tell a job-level
 // key from a step-level one.
 /** @typedef {{ [k: string]: any }} Yaml */
 /** @param {string} text @returns {Yaml} */
@@ -87,10 +87,11 @@ function parseYaml(text) {
   function list(/** @type {number} */ i, /** @type {number} */ indent) {
     /** @type {any[]} */ const out = [];
     for (i = skip(i); i < lines.length && at(i).indent === indent && at(i).text.startsWith('- '); i = skip(i)) {
-      const rest = at(i).text.slice(2);
+      const rest = at(i).text.replace(/^-\s+/, '');
+      const gap = at(i).text.length - rest.length; // columns from the dash to the item's content
       if (/^[\w.-]+:(\s|$)/.test(rest)) {
-        lines[i] = { raw: '', indent: indent + 2, text: rest }; // `- k: v` is a map starting two columns in
-        const [v, n] = map(i, indent + 2);
+        lines[i] = { raw: '', indent: indent + gap, text: rest }; // `- k: v` is a map starting `gap` columns in
+        const [v, n] = map(i, indent + gap);
         out.push(v);
         i = n;
       } else {
@@ -129,7 +130,10 @@ function parseYaml(text) {
     }
     return [out, i];
   }
-  return block(0, 0)[0];
+  const [doc, end] = block(0, 0);
+  const rest = skip(end);
+  if (rest < lines.length) throw new Error(`unparsed workflow line ${rest + 1}: ${at(rest).text}`);
+  return doc;
 }
 
 /** Problems that would let a job's failure be swallowed or the job be skipped (a skipped job reads as success). */
@@ -157,14 +161,44 @@ test('test.yml: neither the check nor the e2e job can be made non-blocking or sk
   }
 });
 
+/** Everything that would let deploy run after a failed check; empty when the workflow is sound. */
+function deployProblems(/** @type {string} */ text) {
+  /** @type {string[]} */ const bad = [];
+  const jobs = parseYaml(text).jobs;
+  if (jobs.check?.uses !== './.github/workflows/test.yml') bad.push('check does not call the test workflow');
+  if ('if' in jobs.check) bad.push('the test workflow call has an if');
+  if ('continue-on-error' in jobs.check) bad.push('the test workflow call has continue-on-error');
+  if (![jobs.deploy.needs].flat().includes('check')) bad.push('deploy does not need check');
+  if ('if' in jobs.deploy) bad.push(`deploy has a job-level if (${jobs.deploy.if})`);
+  if ('continue-on-error' in jobs.deploy && jobs.deploy['continue-on-error'] !== 'false') bad.push('deploy has continue-on-error');
+  for (const s of jobs.deploy.steps) {
+    if (/always\(\)|failure\(\)|cancelled\(\)/.test(s.if ?? '')) bad.push(`deploy step "${s.name ?? s.uses}" has a status-function if`);
+  }
+  return bad;
+}
+
 test('deploy.yml: deploy needs the test workflow call and has no if: that could run it after a failed check', () => {
-  const jobs = parseYaml(read('.github/workflows/deploy.yml')).jobs;
-  assert.equal(jobs.check.uses, './.github/workflows/test.yml');
-  assert.ok(!('if' in jobs.check), 'the test workflow call is unconditional');
-  assert.ok(!('continue-on-error' in jobs.check), 'the test workflow call is not allowed to fail softly');
-  const needs = [jobs.deploy.needs].flat();
-  assert.ok(needs.includes('check'), 'deploy needs check');
-  assert.ok(!('if' in jobs.deploy), `deploy has no job-level if (found: ${jobs.deploy.if})`);
-  assert.ok(!('continue-on-error' in jobs.deploy) || jobs.deploy['continue-on-error'] === 'false');
-  for (const s of jobs.deploy.steps) assert.ok(!/always\(\)|failure\(\)|cancelled\(\)/.test(s.if ?? ''), `deploy step "${s.name ?? s.uses}" has no status-function if`);
+  assert.deepEqual(deployProblems(read('.github/workflows/deploy.yml')), []);
+});
+
+test('the YAML reader refuses to stop partway through a file', () => {
+  assert.throws(() => parseYaml('a:\n  b: 1\n   c: 2\n'), /unparsed workflow line 3/);
+});
+
+test('the YAML reader reads a list item with extra spaces after the dash and a nested mapping', () => {
+  const y = parseYaml('steps:\n  -   uses: x@v1\n      with:\n        path: p\n  - run: z\n');
+  assert.deepEqual(y, { steps: [{ uses: 'x@v1', with: { path: 'p' } }, { run: 'z' }] });
+});
+
+test('a deploy.yml with `-   uses:` steps and if: always() on deploy is caught, not silently half-read', () => {
+  const real = read('.github/workflows/deploy.yml');
+  const mutated = `${real.replace(/\n$/, '')}\n    if: always()\n`.replace(
+    '      - uses: actions/checkout@v4\n',
+    '      -   uses: actions/checkout@v4\n          with:\n            fetch-depth: 1\n',
+  );
+  assert.notEqual(mutated, real);
+  const found = (() => {
+    try { return deployProblems(mutated); } catch (e) { return [String(e)]; }
+  })();
+  assert.ok(found.some((p) => /job-level if \(always\(\)\)/.test(p)), `caught: ${found.join('; ')}`);
 });
