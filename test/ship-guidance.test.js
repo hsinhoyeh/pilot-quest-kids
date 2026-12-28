@@ -350,11 +350,20 @@ test('hard dock: bump → co-pilot back to slowDown, ship at the approach start,
   assert.equal(flight.input, NEUTRAL_INPUT, 'the held input is let go');
 });
 
-test('shore bump on a docking step resets at the approach start of the nearest dock', () => {
+test('shore bump on a docking step resets at the approach start of the mission\'s target dock, even when another dock is nearer', () => {
   const s = nearDock({ along: 60, across: 0, offDeg: 90, speed: 0 });
-  const r = SHIP.resetAfterBump({ ...s, pos: { x: -30, y: WATER_LEVEL, z: 2900 } }, 'dock-approach', COAST);
-  const other = dockApproachStart(/** @type {ShipDock} */ (PADS[1]), { x: -5000, z: 3000 });
-  assert.ok(Math.hypot(r.pos.x - other.x, r.pos.z - other.z) < 1e-9, 'liberty\'s approach start: the nearest dock');
+  const nearLiberty = { ...s, pos: { x: -30, y: WATER_LEVEL, z: 2900 } };
+  const r = SHIP.resetAfterBump(nearLiberty, 'dock-approach', COAST, TO_P);
+  assert.ok(Math.hypot(r.pos.x - A.x, r.pos.z - A.z) < 1e-9, 'sydney\'s approach start: the target, not the nearest dock');
+  assert.equal(r.heading, P.dockHeading, 'facing in');
+  const toLiberty = SHIP.resetAfterBump({ ...s, pos: { x: -30, y: WATER_LEVEL, z: 100 } }, 'dock-approach', COAST, TO_OTHER);
+  const libertyStart = dockApproachStart(/** @type {ShipDock} */ (PADS[1]), { x: -5000, z: 3000 });
+  assert.ok(Math.hypot(toLiberty.pos.x - libertyStart.x, toLiberty.pos.z - libertyStart.z) < 1e-9, 'liberty\'s approach start when liberty is the target');
+  // No target dock (no mission, or a landmark the ship does not visit): the nearest dock.
+  for (const m of [null, NOT_A_PAD, undefined]) {
+    const n = SHIP.resetAfterBump(nearLiberty, 'dock-approach', COAST, m);
+    assert.ok(Math.hypot(n.pos.x - libertyStart.x, n.pos.z - libertyStart.z) < 1e-9, `no target dock (${m?.target ?? m}): the nearest dock`);
+  }
   for (const id of DOCKING_IDS) {
     const out = copilotStep(copilotAt(id), SCRIPT, s, NEUTRAL_INPUT, [{ type: 'bump', reason: 'shore' }], TO_P);
     assert.equal(stepId(out.copilot), 'slowDown', `${id} → slowDown`);

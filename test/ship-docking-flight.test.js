@@ -144,14 +144,16 @@ function scriptedChild(seed) {
 }
 
 /**
- * Sails one mission from the harbor spawn the way the app would run it.
+ * Sails one mission the way the app would run it: from the harbor spawn, or from `from` (a
+ * ship and the co-pilot it carries on with).
  * @param {LandmarkId} target
  * @param {number} seed
+ * @param {{ readonly s: ShipState; readonly cs: CopilotState }} [from]
  */
-function sail(target, seed) {
+function sail(target, seed, from) {
   const child = scriptedChild(seed);
-  let s = ship.spawn(HARBOR_SPAWN);
-  let cs = createCopilot('mission', s.tick);
+  let s = from?.s ?? ship.spawn(HARBOR_SPAWN);
+  let cs = from?.cs ?? createCopilot('mission', s.tick);
   const mission = createMission(target);
   /** @type {SimEvent[]} */
   const events = [];
@@ -196,6 +198,63 @@ test('scripted ship: the same seed sails the same mission, bit for bit; seeds di
   const c = sail(target, 2);
   assert.deepEqual(b.s, a.s);
   assert.notDeepEqual(c.s, a.s);
+});
+
+// ---- the dock-approach reset goes to the mission's target (#34) ----------------------------
+
+/**
+ * The real docks stand 350 to 400 m apart and an approach counts out to 400 m, so a bump on
+ * the target's approach can be nearer a neighbour's dock. The reset must still put the ship
+ * at the target's approach start, facing in, where the co-pilot rewound to: then the child
+ * docks at the target with no second bump.
+ */
+const TARGET_RESETS = /** @type {const} */ ([
+  // The judge's probe (#80, judgment 1): on Big Ben's north approach, nearer Taipei 101's dock.
+  { target: 'bigben', pos: { x: -10070, z: -4805 }, heading: Math.PI },
+  // About 300 m out on Sydney's north approach (the first mission's): nearer Liberty's dock.
+  { target: 'sydney', north: 300 },
+]);
+
+for (const c of TARGET_RESETS) {
+  const pad = /** @type {(typeof SHIP_PADS)[number]} */ (SHIP_PADS.find((p) => p.landmarkId === c.target));
+  const north = /** @type {number} */ (approachHeadings(pad).find((h) => Math.cos(h) < 0));
+  const pos = 'pos' in c ? c.pos : { x: pad.dockPos.x - Math.sin(north) * c.north, z: pad.dockPos.z - Math.cos(north) * c.north };
+  const heading = 'heading' in c ? c.heading : north;
+  for (const seed of [1, 2, 3]) {
+    test(`dock-approach reset on the way into ${c.target} (${pos.x.toFixed(0)}, ${pos.z.toFixed(0)}): at ${c.target}'s approach start, facing in, then docks with no second bump: seed ${seed}`, () => {
+      const mission = createMission(c.target);
+      const bumped = { ...ship.spawn(HARBOR_SPAWN), pos: { x: pos.x, y: 0, z: pos.z }, heading, speed: 0, tick: 9 };
+      assert.ok(afloat(pos.x, pos.z, heading), 'the bump point is afloat');
+      const r = ship.resetAfterBump(bumped, 'dock-approach', WORLD, mission);
+      const start = dockApproachStart(pad, { x: pad.dockPos.x - Math.sin(north) * 2000, z: pad.dockPos.z - Math.cos(north) * 2000 });
+      assert.ok(Math.hypot(r.pos.x - start.x, r.pos.z - start.z) < 1e-9,
+        `at ${c.target}'s north approach start (${start.x.toFixed(0)}, ${start.z.toFixed(0)}), not (${r.pos.x.toFixed(0)}, ${r.pos.z.toFixed(0)})`);
+      assert.equal(r.heading, north, 'facing in along the approach');
+      assert.deepEqual([r.speed, r.throttle, r.rudder, r.tick], [0, 0, 0, 9]);
+      // The co-pilot after a bump on a docking step: back on slowDown (bumpCheckpoint → dock-approach).
+      const cs = { ...createCopilot('mission', r.tick), stepIndex: MISSION_IDS.indexOf('slowDown') };
+      const run = sail(c.target, seed, { s: r, cs });
+      assert.equal(run.bumps, 0, 'no second bump');
+      assert.deepEqual(run.visited, ['slowDown', 'lineUp', 'dock', 'stop', 'end']);
+      assert.deepEqual(run.events, [{ type: 'docked', at: c.target }], 'one soft dock, at the target');
+    });
+  }
+}
+
+test('stepFlight passes the mission to the reset, so a bump resets at the target\'s approach', () => {
+  /** @type {unknown[][]} */
+  const calls = [];
+  const spy = { ...ship, resetAfterBump: (/** @type {unknown[]} */ ...args) => { calls.push(args); return /** @type {ShipState} */ (args[0]); } };
+  const mission = createMission('bigben');
+  const s = { ...ship.spawn(HARBOR_SPAWN), pos: { x: HARBOR_SPAWN.pos.x + 100000, y: 0, z: HARBOR_SPAWN.pos.z }, heading: 0, speed: 0 };
+  const cs = { ...createCopilot('mission', s.tick), stepIndex: MISSION_IDS.indexOf('dock') };
+  // A module whose step always bumps: the reset is what this checks.
+  const bumpy = { ...spy, step: (/** @type {ShipState} */ st) => ({ state: st, events: [{ type: /** @type {const} */ ('bump'), reason: /** @type {const} */ ('dock') }] }) };
+  const flight = stepFlight(/** @type {import('../types/contracts.js').VehicleModule} */ (/** @type {unknown} */ (bumpy)), s, cs, NEUTRAL_INPUT, CTX, mission);
+  assert.equal(flight.bumped, true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]?.[1], 'dock-approach');
+  assert.equal(calls[0]?.[3], mission, 'the mission is the reset\'s fourth argument');
 });
 
 // ---- go-around in the real world -----------------------------------------------------------

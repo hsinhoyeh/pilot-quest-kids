@@ -8,7 +8,8 @@
 // The ship docks at the ship pads (js/world/ship-pads.js, #69). One step is the dynamics'
 // step, then the berth contact: coming into a dock's berth softly is a `docked` event, too
 // fast or too steep a gentle `bump{dock}` that stops the ship where it was. The reset keys on
-// the co-pilot's checkpoint (#34): `dock-approach` is the approach start of the nearest dock.
+// the co-pilot's checkpoint (#34): `dock-approach` is the approach start of the mission's
+// target dock, the dock the co-pilot's docking steps read.
 
 import { SHIP_PADS } from '../../world/ship-pads.js';
 import { resetShipAfterBump, spawnShip, stepShip } from './dynamics.js';
@@ -42,8 +43,8 @@ export function createShip(pads) {
         events: [{ type: 'bump', reason: 'dock' }],
       };
     },
-    resetAfterBump(s, checkpoint, world) {
-      const atDock = checkpoint === 'dock-approach' ? resetAtDockApproach(s, pads) : null;
+    resetAfterBump(s, checkpoint, world, mission = null) {
+      const atDock = checkpoint === 'dock-approach' ? resetAtDockApproach(s, pads, mission?.target ?? null) : null;
       return atDock ?? resetShipAfterBump(s, checkpoint, world);
     },
     gauges: shipGauges,

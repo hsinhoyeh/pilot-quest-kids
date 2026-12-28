@@ -78,7 +78,7 @@ export interface GaugeReading { readonly kind: 'speed' | 'altitude'; readonly va
 export type Phase = 'takeoff' | 'cruise' | 'landing' | 'done';
 /**
  * Where a bump puts the vehicle back. 'none' (cruise): it stays where it is, lifted clear.
- * 'dock-approach' (#70): the ship's docking steps; back to the start of the nearest dock's approach.
+ * 'dock-approach' (#70): the ship's docking steps; back to the start of the mission's target dock's approach.
  */
 export type Checkpoint = 'runway-start' | 'approach-start' | 'dock-approach' | 'none';
 export interface GuidanceStep<S extends BaseVehicleState> {
@@ -108,9 +108,13 @@ export interface VehicleModule<S extends BaseVehicleState = BaseVehicleState> {
   /**
    * A calm state after a bump, at `checkpoint`: the checkpoint of the step the co-pilot
    * rewound to (`bumpCheckpoint` in js/core/copilot.js), not the bump reason, so a takeoff
-   * bump and a landing bump with the same reason go to different places (#34).
+   * bump and a landing bump with the same reason go to different places (#34). `mission` is
+   * the flight's mission (null in free fly), so a checkpoint that depends on the target goes
+   * where the co-pilot's steps point: the ship's `dock-approach` is the approach start of the
+   * mission's target dock (#70). A vehicle whose checkpoints do not depend on it (the
+   * airplane) ignores it.
    */
-  resetAfterBump(s: S, checkpoint: Checkpoint, world: WorldQuery): S;
+  resetAfterBump(s: S, checkpoint: Checkpoint, world: WorldQuery, mission?: MissionState | null): S;
   gauges(s: S, phase: Phase): readonly GaugeReading[];
   readonly guidance: GuidanceScript<S>;
   readonly modelId: string;           // view picks the mesh builder by this id

@@ -7,6 +7,7 @@ import { REGISTRY, spawnVehicle } from '../js/vehicles/registry.js';
 import { HOME_RUNWAY_START, WORLD } from '../js/world/terrain.js';
 import { DT } from '../js/core/clock.js';
 import { NEUTRAL_INPUT } from '../js/core/input-map.js';
+import { createMission } from '../js/core/mission.js';
 import { EN, ZH_TW } from '../js/i18n/strings.js';
 import {
   coreFiles, dtsAny, escapeHatches, importSpecifiers, listDts, listJs, purityViolations, read,
@@ -67,8 +68,18 @@ test('every registry vehicle with a module satisfies the VehicleModule contract'
     for (const [path, n] of numbers(s)) assert.ok(Number.isFinite(n), `${entry.id}: ${path} is finite (${n})`);
 
     for (const checkpoint of /** @type {const} */ (['runway-start', 'approach-start', 'dock-approach', 'none'])) {
-      const reset = mod.resetAfterBump(s, checkpoint, WORLD);
-      for (const [path, n] of numbers(reset)) assert.ok(Number.isFinite(n), `${entry.id}: reset at ${checkpoint} ${path} is finite`);
+      // The mission is optional (#70): without one, in free fly, and on a mission.
+      for (const [label, reset] of /** @type {const} */ ([
+        ['no mission', mod.resetAfterBump(s, checkpoint, WORLD)],
+        ['free fly', mod.resetAfterBump(s, checkpoint, WORLD, null)],
+        ['a mission', mod.resetAfterBump(s, checkpoint, WORLD, createMission('sydney'))],
+      ])) {
+        for (const [path, n] of numbers(reset)) assert.ok(Number.isFinite(n), `${entry.id}: reset at ${checkpoint} (${label}) ${path} is finite`);
+      }
+      if (entry.id === 'airplane') {
+        assert.deepEqual(mod.resetAfterBump(s, checkpoint, WORLD, createMission('sydney')), mod.resetAfterBump(s, checkpoint, WORLD),
+          `airplane: the reset at ${checkpoint} ignores the mission`);
+      }
     }
 
     const kinds = mod.gauges(s, 'takeoff').map((g) => g.kind);

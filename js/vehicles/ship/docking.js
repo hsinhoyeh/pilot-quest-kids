@@ -254,14 +254,18 @@ export function nearAnyDock(s, pads) {
 
 /**
  * The calm ship the `dock-approach` checkpoint puts back: at the approach start (the nearer
- * one) of the dock nearest to where it bumped, on the approach heading, stopped, throttle idle, rudder centred, level.
- * Null when there are no docks.
+ * one) of the target's dock, on the approach heading, stopped, throttle idle, rudder
+ * centred, level. The target is the mission's, the dock the co-pilot's docking steps read
+ * (#34): the real docks stand closer together than an approach is long, so the dock nearest
+ * the bump can be a neighbour's. With no target dock (no mission, or a landmark the ship does
+ * not visit) it is the dock nearest to where it bumped. Null when there are no docks.
  * @param {ShipState} s
  * @param {readonly ShipDock[]} pads
+ * @param {LandmarkId | null} [target]
  * @returns {ShipState | null}
  */
-export function resetAtDockApproach(s, pads) {
-  const pad = nearestDock(s.pos, pads);
+export function resetAtDockApproach(s, pads, target = null) {
+  const pad = pads.find((p) => p.landmarkId === target) ?? nearestDock(s.pos, pads);
   if (pad === null) return null;
   const at = dockApproachStart(pad, s.pos);
   return {
