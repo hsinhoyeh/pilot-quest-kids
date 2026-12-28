@@ -73,7 +73,7 @@ A held button builds up to full over about 0.3 seconds and drops back to zero wh
 | Pitch up / down (airplane) | `Up` / `Down` arrows, or `W` / `S` |
 | Bank left / right (airplane), rudder left / right (ship) | `Left` / `Right` arrows, or `A` / `D` |
 | Throttle up (airplane and ship) | `+` or `=`, or `Page Up` |
-| Throttle down (airplane and ship) | `-`, or `Page Down` |
+| Throttle down (airplane and ship) | `-` or `_` (Shift and the minus key), or `Page Down` |
 | Flaps on / off (airplane) | `F` |
 | Gear up / down (airplane) | `G` |
 | Next camera view (airplane and ship) | `V` |
