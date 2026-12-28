@@ -245,7 +245,7 @@ function startFlight(doc, mode, vehicle, registry, i18n, port, onLanded) {
       },
       snapshot() {
         const phase = module.guidance[copilot.mode][copilot.stepIndex]?.phase ?? 'done';
-        return { vehicle: state, stepId: stepId(), phase, mission, seconds: ticks * DT, view, camera: shownPose };
+        return { vehicle: state, stepId: stepId(), phase, mission, seconds: ticks * DT, view, camera: shownPose, rendered: scene.renderedCamera() };
       },
       setPilot(fn) { pilot = fn; },
     });

@@ -137,6 +137,11 @@ export function createView() {
       renderer.render(scene, camera);
     },
 
+    renderedCamera() {
+      if (!renderer) return null;
+      return { projection: [...camera.projectionMatrix.elements], worldInverse: [...camera.matrixWorldInverse.elements] };
+    },
+
     setTier(t) {
       tierLocked = true; // an explicit tier (the ?tier= flag) wins over measuring
       applyTier(t);

@@ -1,6 +1,6 @@
 // Ship camera views in a real browser (#108, criterion 2, feature request #78): pick the ship,
 // start a mission, and check through the real UI (the view button and the V key) and the
-// ?test=1 snapshot's camera pose that the ship is in frame in every view: it starts in chase;
+// ?test=1 snapshot, read off the page's real three camera (its matrices after the render) that the ship is in frame in every view: it starts in chase;
 // chase, side and top-down show the whole hull, not a speck and not cut off at the edge; the
 // cockpit eye sits on the bridge. One screenshot per view is attached to the report. Cycling
 // the views leaves the HUD, the co-pilot bubble and the flight as they were.
@@ -12,15 +12,12 @@ import { expect, test } from '@playwright/test';
 /** @typedef {import('@playwright/test').Page} Page */
 /** @typedef {import('../js/app/test-hook.js').TestApi} TestApi */
 /** @typedef {import('../js/app/test-hook.js').TestSnapshot} TestSnapshot */
-/** @typedef {import('../types/contracts.js').CameraPose} CameraPose */
 /** @typedef {{ x: number; y: number; z: number }} V3 */
 
 test.use({ locale: 'zh-TW' });
 
 /** The hull as the test knows it (80 m × 20 m, keel at -4 m, mast top at 25 m): local x right, y up, z ahead. */
 const HULL = { halfLength: 40, halfBeam: 10, keel: -4, mast: 25 };
-/** The camera's vertical field of view, degrees (the page's three camera). */
-const FOV_DEG = 60;
 /** The hull's box must stay inside this fraction of the half-picture (not cut off at the edge). */
 const EDGE = 0.95;
 /** The hull's box must fill at least this fraction of the picture's height or width (not a speck). */
@@ -41,15 +38,6 @@ function advance(page, seconds) {
     return hook.snapshot();
   }, seconds);
 }
-
-/** @param {V3} a @param {V3} b @returns {V3} */
-const sub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
-/** @param {V3} a @param {V3} b */
-const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
-/** @param {V3} a @param {V3} b @returns {V3} */
-const cross = (a, b) => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
-/** @param {V3} a @returns {V3} */
-const unit = (a) => { const n = Math.hypot(a.x, a.y, a.z); return { x: a.x / n, y: a.y / n, z: a.z / n }; };
 
 /**
  * The eight corners of the hull's box in the world (sim axes: x east, y up, z north; heading
@@ -74,22 +62,21 @@ function hullCorners(pos, heading) {
 }
 
 /**
- * The corners as the camera sees them: normalised device coordinates (-1..1 both ways) for a
- * pinhole of FOV_DEG over the picture's aspect, or null for a corner behind the camera.
- * @param {CameraPose} cam
- * @param {number} aspect width / height
+ * The corners as the page's real three camera drew them: the projection and world-inverse
+ * matrices read off the camera after the render (the ?test=1 snapshot's `rendered`), applied
+ * to each corner (three's z is south, so the sim's z is negated). Normalised device
+ * coordinates (-1..1 both ways), or null for a corner behind the camera.
+ * @param {NonNullable<TestSnapshot['rendered']>} cam
  * @param {V3[]} points
  */
-function project(cam, aspect, points) {
-  const f = unit(sub(cam.target, cam.pos));
-  const r = unit(cross(cam.up, f)); // sim axes are left-handed (z north), so up × forward is right
-  const u = cross(f, r);
-  const t = Math.tan((FOV_DEG / 2) * Math.PI / 180);
+function project(cam, points) {
+  /** @param {readonly number[]} m @param {number[]} v */
+  const mul = (m, v) => [0, 1, 2, 3].map((row) => [0, 1, 2, 3].reduce((acc, col) => acc + (m[col * 4 + row] ?? 0) * (v[col] ?? 0), 0));
   return points.map((p) => {
-    const d = sub(p, cam.pos);
-    const depth = dot(d, f);
-    if (depth <= 0.3) return null;
-    return { x: dot(d, r) / (depth * t * aspect), y: dot(d, u) / (depth * t) };
+    const c = mul(cam.projection, mul(cam.worldInverse, [p.x, p.y, -p.z, 1]));
+    const w = c[3] ?? 0;
+    if (w <= 0.3) return null;
+    return { x: (c[0] ?? 0) / w, y: (c[1] ?? 0) / w };
   });
 }
 
@@ -136,10 +123,7 @@ test('ship: starts in chase, and every view has the ship in frame, with a screen
   /** @type {string[]} */
   const errors = [];
   await startShip(page, errors);
-  const canvas = await page.locator('#flight canvas').first().boundingBox();
-  expect(canvas, 'the canvas is laid out').not.toBeNull();
-  const aspect = (canvas?.width ?? 1) / (canvas?.height ?? 1);
-  expect(aspect, 'a landscape picture').toBeGreaterThan(1);
+  let shot = 0;
 
   /** @param {string} view */
   const check = async (view) => {
@@ -147,8 +131,10 @@ test('ship: starts in chase, and every view has the ship in frame, with a screen
     expect(snap.view, 'the view on screen').toBe(view);
     await expect(page.locator('.view-button')).toHaveAttribute('data-view', view);
     const cam = snap.camera;
+    const rendered = snap.rendered;
+    expect(rendered, 'the renderer drew a frame').not.toBeNull();
     expect(cam, 'a camera was drawn').not.toBeNull();
-    if (!cam) return;
+    if (!cam || !rendered) return;
     expect(cam.pos.y, `${view}: the camera is above the water`).toBeGreaterThan(1);
     const eye = Math.hypot(cam.pos.x - snap.vehicle.pos.x, cam.pos.z - snap.vehicle.pos.z);
     if (view === 'cockpit') {
@@ -156,7 +142,7 @@ test('ship: starts in chase, and every view has the ship in frame, with a screen
       expect(eye, 'cockpit: the eye is within 40 m of the ship centre').toBeLessThan(40);
       expect(cam.pos.y - snap.vehicle.pos.y, 'cockpit: the eye is above the deck').toBeGreaterThan(5);
     } else {
-      const pts = project(cam, aspect, hullCorners(snap.vehicle.pos, snap.vehicle.heading));
+      const pts = project(rendered, hullCorners(snap.vehicle.pos, snap.vehicle.heading));
       expect(pts.every((p) => p !== null), `${view}: the whole hull is in front of the camera`).toBe(true);
       const xs = pts.map((p) => p?.x ?? 99);
       const ys = pts.map((p) => p?.y ?? 99);
@@ -168,8 +154,8 @@ test('ship: starts in chase, and every view has the ship in frame, with a screen
       const hFill = (box.y1 - box.y0) / 2;
       expect(Math.max(wFill, hFill), `${view}: the hull fills ${Math.max(wFill, hFill).toFixed(3)} of the picture, not a speck`).toBeGreaterThan(MIN_FILL);
     }
-    const png = await page.screenshot({ path: info.outputPath(`ship-${view}.png`) });
-    await info.attach(`ship-${view}`, { body: png, contentType: 'image/png' });
+    const png = await page.screenshot({ path: info.outputPath(`${++shot}-ship-${view}.png`) });
+    await info.attach(`${shot}-ship-${view}`, { body: png, contentType: 'image/png' });
   };
 
   // The ship starts in chase (owner decision on #108), before any tap.
