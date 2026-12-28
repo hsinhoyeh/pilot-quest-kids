@@ -32,6 +32,10 @@ function value(rand) {
   return r < 0.3 ? Math.round(rand()) * (rand() < 0.5 ? -1 : 1) : 2 * rand() - 1;
 }
 
+/** Seek segments that kept a raw negative or a non-finite throttle (counted by the helm). */
+let seekNegative = 0;
+let seekGarbage = 0;
+
 /**
  * Every 0.1 to 4 seconds a new random throttle and rudder (pitch, flaps and gear too: the ship
  * must ignore them). Most segments (70%) seek the land instead: the rudder steers for the
@@ -46,8 +50,14 @@ function randomHelm(rand) {
   return (i, s) => {
     if (i >= next) {
       seek = rand() < 0.7;
-      current = { throttle: Math.abs(value(rand)), pitch: value(rand), bank: value(rand), flaps: rand() < 0.5, gear: rand() < 0.5 };
-      if (seek) current = { ...current, throttle: 0.3 + 0.7 * rand() };
+      current = { throttle: value(rand), pitch: value(rand), bank: value(rand), flaps: rand() < 0.5, gear: rand() < 0.5 };
+      // A seek segment keeps its raw throttle (negative, NaN, huge) one time in five.
+      if (seek && rand() >= 0.2) current = { ...current, throttle: 0.3 + 0.7 * rand() };
+      else if (seek) {
+        const t = current.throttle;
+        if (!Number.isFinite(t)) seekGarbage++;
+        else if (t < 0) seekNegative++;
+      }
       next = i + 6 + Math.floor(rand() * 234);
     }
     if (!seek) return current;
@@ -114,9 +124,14 @@ function check(s, where) {
   assert.ok(s.speed >= 0 && s.speed <= TUNING.vMax, `${where}: speed in range (${s.speed})`);
 }
 
+/** Per-seed floors: every seed must meet the shore and reset in place, not just the total. */
+const MIN_BUMPS = 1;
+const MIN_RESETS_IN_PLACE = 1;
 let totalBumps = 0;
 let resetsInPlace = 0;
 let nearResets = 0;
+/** @type {Map<number, {bumps: number, inPlace: number}>} */
+const perSeed = new Map();
 
 for (let seed = 1; seed <= 12; seed++) {
   test(`fuzz seed ${seed}: random helm never leaves the world, never grounds, never gets stuck`, () => {
@@ -125,6 +140,8 @@ for (let seed = 1; seed <= 12; seed++) {
     check(s, 'start');
     const helmAt = randomHelm(rand);
     let bumps = 0;
+    let inPlace = 0;
+    perSeed.set(seed, { bumps: 0, inPlace: 0 });
     for (let i = 0; i < 12000; i++) {
       const out = ship.step(s, helmAt(i, s), { world: WORLD, dt: DT });
       check(out.state, `step ${i}`);
@@ -132,16 +149,20 @@ for (let seed = 1; seed <= 12; seed++) {
       if (out.events.some((e) => e.type === 'bump')) {
         bumps++;
         totalBumps++;
-        const cp = /** @type {Checkpoint} */ (CHECKPOINTS[Math.floor(rand() * CHECKPOINTS.length)]);
+        // The first bump of every seed resets in place, so no seed skips that path; the rest are random.
+        const pick = CHECKPOINTS[Math.floor(rand() * CHECKPOINTS.length)];
+        const cp = /** @type {Checkpoint} */ (bumps === 1 ? 'none' : pick);
         const before = s;
         s = ship.resetAfterBump(s, cp, WORLD);
         check(s, `reset ${cp} after step ${i}`);
         if (cp === 'none') {
           resetsInPlace++;
+          inPlace++;
           if (Math.hypot(s.pos.x - before.pos.x, s.pos.z - before.pos.z) <= 400) nearResets++;
         }
       }
     }
+    perSeed.set(seed, { bumps, inPlace });
     // Not stuck: full ahead, rudder centred, reset in place on any bump, reaches open water.
     const from = s.pos;
     let reached = false;
@@ -158,6 +179,13 @@ for (let seed = 1; seed <= 12; seed++) {
 test('the fuzz is not vacuous: it meets the shore often, and resets in place stay near the bump', () => {
   assert.ok(totalBumps >= 20, `${totalBumps} bumps across the seeds`);
   assert.ok(resetsInPlace >= 10, `${resetsInPlace} resets in place`);
+  assert.ok(seekNegative >= 5, `${seekNegative} seek segments with a raw negative throttle`);
+  assert.ok(seekGarbage >= 2, `${seekGarbage} seek segments with a NaN or infinite throttle`);
+  assert.equal(perSeed.size, 12, 'every seed ran');
+  for (const [seed, c] of perSeed) {
+    assert.ok(c.bumps >= MIN_BUMPS, `seed ${seed}: ${c.bumps} bumps, floor ${MIN_BUMPS}`);
+    assert.ok(c.inPlace >= MIN_RESETS_IN_PLACE, `seed ${seed}: ${c.inPlace} resets in place, floor ${MIN_RESETS_IN_PLACE}`);
+  }
   assert.equal(nearResets, resetsInPlace, 'every reset in place found open water within 400 m (never the harbor fallback)');
 });
 
