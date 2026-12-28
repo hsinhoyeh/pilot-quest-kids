@@ -12,8 +12,7 @@ register('./support/three-hook.js', import.meta.url);
 
 const THREE = await import('three');
 const {
-  DEFAULT_CAMERA_OFFSETS, FRAME_HALF_ANGLE_DEG, VIEWS,
-  boundsRadius, cameraOffsetsOf, cameraPose, defaultView, toLocal,
+  DEFAULT_CAMERA_OFFSETS, VIEWS, cameraOffsetsOf, cameraPose, defaultView,
 } = await import('../js/core/camera.js');
 const { AIRPLANE } = await import('../js/vehicles/airplane/index.js');
 const { SHIP } = await import('../js/vehicles/ship/index.js');
@@ -37,6 +36,11 @@ const DEG = Math.PI / 180;
  * camera's near plane is 0.3 m.
  */
 const MIN_CLEARANCE_M = 1;
+/**
+ * Every corner of the vehicle stays within this angle of an outside view's axis: the camera's
+ * vertical field of view is 60°. Fixed here, not read from the implementation.
+ */
+const FRAME_HALF_ANGLE_LIMIT_DEG = 28;
 
 /**
  * @param {Partial<BaseVehicleState> & { pos: Vec3 }} s
@@ -77,6 +81,35 @@ function cornersInWorld(s, o) {
     out.push({ x: v.x, y: v.y, z: -v.z });
   }
   return out;
+}
+
+/**
+ * A world point (sim axes) in the vehicle's local frame, worked out with three.js (the vehicle
+ * group as scene.js builds it), not with the implementation's own helper.
+ * @param {Vec3} p
+ * @param {BaseVehicleState} s
+ * @returns {Vec3}
+ */
+function worldToVehicle(p, s) {
+  const g = new THREE.Object3D();
+  g.rotation.order = 'YXZ';
+  g.rotation.set(s.pitch, -s.heading, -s.bank);
+  g.position.set(s.pos.x, s.pos.y, -s.pos.z);
+  g.updateMatrixWorld();
+  const v = g.worldToLocal(new THREE.Vector3(p.x, p.y, -p.z));
+  return { x: v.x, y: v.y, z: v.z };
+}
+
+/**
+ * The distance from the local origin to the bounds' farthest corner.
+ * @param {CameraOffsets['bounds']} b
+ */
+function farthestCorner(b) {
+  let r = 0;
+  for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) {
+    r = Math.max(r, Math.hypot(x, y, z));
+  }
+  return r;
 }
 
 // ---- the poses the grid runs over ------------------------------------------------
@@ -328,17 +361,17 @@ for (const { id, mod, poses } of VEHICLES) {
         // The whole vehicle inside the field of view (60° vertical; ≥ 60° horizontal on a landscape screen).
         for (const c of cornersInWorld(s, o)) {
           const a = angleDeg(fwd, sub(c, p.pos));
-          assert.ok(a <= FRAME_HALF_ANGLE_DEG, `${label}: a corner of the vehicle is ${a.toFixed(1)}° off the view axis`);
+          assert.ok(a <= FRAME_HALF_ANGLE_LIMIT_DEG, `${label}: a corner of the vehicle is ${a.toFixed(1)}° off the view axis`);
         }
         // Not inside the mesh: the camera in the vehicle's frame is outside its bounds.
-        const l = toLocal(p.pos, s);
+        const l = worldToVehicle(p.pos, s);
         const { min, max } = o.bounds;
         const inside = l.x > min.x && l.x < max.x && l.y > min.y && l.y < max.y && l.z > min.z && l.z < max.z;
         assert.ok(!inside, `${label}: camera inside the vehicle's bounds at local (${l.x.toFixed(1)}, ${l.y.toFixed(1)}, ${l.z.toFixed(1)})`);
         // Not a speck and not in the vehicle's face.
         const d = len(sub(p.pos, s.pos));
         assert.ok(d >= band.min && d <= band.max, `${label}: ${d.toFixed(1)} m from the vehicle, band ${band.min}..${band.max}`);
-        assert.ok(d > boundsRadius(o.bounds), `${label}: farther than the bounds' radius`);
+        assert.ok(d > farthestCorner(o.bounds), `${label}: farther than the bounds' radius`);
       }
     });
   }
