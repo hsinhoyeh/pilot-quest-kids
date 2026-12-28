@@ -19,7 +19,7 @@ const { buildShipPadLandmarks } = await import('../js/view/landmark-models.js');
 const { buildTerrainMesh } = await import('../js/view/terrain-mesh.js');
 const { TIERS } = await import('../js/view/quality.js');
 const { SHIP_PADS } = await import('../js/world/ship-pads.js');
-const { HARBOR, HARBOR_SPAWN, WATER_LEVEL, WORLD, isWater } = await import('../js/world/terrain.js');
+const { HARBOR, HARBOR_SPAWN, WATER_LEVEL, WORLD, distanceToShore, isWater } = await import('../js/world/terrain.js');
 const { AIRPLANE } = await import('../js/vehicles/airplane/index.js');
 const { SHIP } = await import('../js/vehicles/ship/index.js');
 const { TUNING, hullPoints } = await import('../js/vehicles/ship/dynamics.js');
@@ -127,47 +127,143 @@ test('water: waves in the high tier, a flat tinted plane in the low tier; both t
   water.update(12.5, new THREE.Vector3(-10200, 10, 5500));
 });
 
-// The drawn waterline is where the terrain mesh, interpolated between its 187.5 m cells,
-// dips under the water plane; the ship's shore is where heightAt dips under WATER_LEVEL.
-// Along the harbor coast the two must agree, or the ship would bump an invisible shore.
+// The drawn waterline is where the terrain mesh, interpolated between its vertices, dips under
+// the water plane; the ship's shore is where heightAt dips under WATER_LEVEL. Wherever a ship
+// can sail the two must agree, or the ship would bump an invisible shore or sail over sand.
 const terrain = buildTerrainMesh(WORLD);
 terrain.updateMatrixWorld(true);
 const ray = new THREE.Raycaster();
 const DOWN = new THREE.Vector3(0, -1, 0);
 /**
- * The drawn terrain height at sim (x, z).
+ * The drawn terrain height at sim (x, z), by a ray down onto the mesh.
  * @param {number} x
  * @param {number} z
  * @returns {number}
  */
-function drawnHeight(x, z) {
+function raycastHeight(x, z) {
   ray.set(new THREE.Vector3(x, 1000, -z), DOWN);
   const hit = ray.intersectObject(terrain, false)[0];
   assert.ok(hit, `terrain under (${x}, ${z})`);
   return hit.point.y;
 }
+
+/**
+ * The drawn terrain height at sim (x, z), read straight off the mesh's triangles through a
+ * bucket grid: the same surface the ray hits, fast enough to probe the whole sea at 20 m.
+ * @type {(x: number, z: number) => number}
+ */
+const drawnHeight = (() => {
+  const pos = terrain.geometry.getAttribute('position');
+  const H = WORLD.halfSize;
+  const B = 125;
+  const nb = Math.ceil((2 * H) / B);
+  /** @type {number[][]} */
+  const buckets = Array.from({ length: nb * nb }, () => []);
+  /** @type {(v: number) => number} */
+  const bucketOf = (v) => Math.min(nb - 1, Math.max(0, Math.floor((v + H) / B)));
+  // Per triangle: [x, z, y] of each corner, in sim axes (north is -z in three.js).
+  const tri = new Float64Array(pos.count * 3);
+  for (let v = 0; v < pos.count; v++) tri.set([pos.getX(v), -pos.getZ(v), pos.getY(v)], v * 3);
+  for (let t = 0; t < pos.count / 3; t++) {
+    const o = t * 9;
+    const xs = [tri[o], tri[o + 3], tri[o + 6]].map(Number);
+    const zs = [tri[o + 1], tri[o + 4], tri[o + 7]].map(Number);
+    for (let i = bucketOf(Math.min(...xs)); i <= bucketOf(Math.max(...xs)); i++) {
+      for (let j = bucketOf(Math.min(...zs)); j <= bucketOf(Math.max(...zs)); j++) buckets[i + nb * j]?.push(o);
+    }
+  }
+  return (x, z) => {
+    for (const o of buckets[bucketOf(x) + nb * bucketOf(z)] ?? []) {
+      const [ax, az, ay, bx, bz, by, cx, cz, cy] = /** @type {[number, number, number, number, number, number, number, number, number]} */ (Array.from(tri.subarray(o, o + 9)));
+      const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+      const l1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / d;
+      const l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d;
+      const l3 = 1 - l1 - l2;
+      if (l1 >= -1e-9 && l2 >= -1e-9 && l3 >= -1e-9) return l1 * ay + l2 * by + l3 * cy;
+    }
+    assert.fail(`no terrain triangle under (${x}, ${z})`);
+  };
+})();
+
+test('the triangle lookup reads the same drawn height as a ray down onto the mesh', () => {
+  for (const [x, z] of /** @type {const} */ ([[-10080, -6580], [-10060, -3860], [-10180, 9700], [0, 0], [5123, -7777], [11000, 10500]])) {
+    const [a, b] = [drawnHeight(x, z), raycastHeight(x, z)];
+    assert.ok(Math.abs(a - b) < 1e-3, `(${x}, ${z}): ${a} vs ${b}`);
+  }
+});
+
 /**
  * Bisects for the x where `wet(x)` flips, west (wet) to east (dry).
  * @param {(x: number) => boolean} wet
  * @returns {number}
  */
 function shoreX(wet) {
-  let lo = -10600;
+  let lo = -11300;
   let hi = -9800;
   assert.ok(wet(lo) && !wet(hi));
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < 16; i++) {
     const m = (lo + hi) / 2;
     if (wet(m)) lo = m; else hi = m;
   }
   return (lo + hi) / 2;
 }
 
-test('the drawn waterline matches isWater along the harbor coast (within 25 m)', () => {
-  for (let z = -6500; z <= -4500; z += 100) {
+/** How far the drawn waterline may sit from the isWater shore, in metres. */
+const WATERLINE_TOLERANCE = 25;
+
+test(`the drawn waterline matches isWater along the west coast, z -9000..-2000 (within ${WATERLINE_TOLERANCE} m)`, () => {
+  for (let z = -9000; z <= -2000; z += 50) {
     const truth = shoreX((x) => isWater(x, z));
     const drawn = shoreX((x) => drawnHeight(x, z) < WATER_LEVEL);
-    assert.ok(Math.abs(drawn - truth) <= 25, `z=${z}: drawn ${drawn.toFixed(1)} vs isWater ${truth.toFixed(1)}`);
+    assert.ok(Math.abs(drawn - truth) <= WATERLINE_TOLERANCE, `z=${z}: drawn ${drawn.toFixed(1)} vs isWater ${truth.toFixed(1)}`);
   }
+});
+
+// Every sea sample a ship can reach: a flood fill over a 20 m grid covering the whole world
+// square (beyond it there is no ground, only the water plane), from the harbor spawn through
+// isWater samples. At each one the drawn ground must lie under the water plane, or the ship
+// would sail over sand. The tolerance is the waterline's: within WATERLINE_TOLERANCE of the
+// isWater shore the drawn ground may break the surface, by at most SHORE_LIP metres (1.45 m
+// measured; the true ground itself rises up to 3.1 m within 25 m of the sea).
+const SHORE_LIP = 1.5;
+
+test(`every sea sample reachable from the harbor spawn is drawn under the water (${WATERLINE_TOLERANCE} m / ${SHORE_LIP} m at the shore)`, () => {
+  const G = 20;
+  const H = WORLD.halfSize;
+  const n = Math.round((2 * H) / G) + 1;
+  /** @type {(i: number) => number} */
+  const at = (i) => -H + i * G;
+  const seen = new Uint8Array(n * n);
+  const start = Math.round((HARBOR_SPAWN.pos.x + H) / G) + n * Math.round((HARBOR_SPAWN.pos.z + H) / G);
+  seen[start] = 1;
+  const queue = [start];
+  let reached = 0;
+  /** @type {Array<readonly [number, number, number]>} */
+  const above = [];
+  while (queue.length > 0) {
+    const c = /** @type {number} */ (queue.pop());
+    const i = c % n;
+    const j = (c - i) / n;
+    reached++;
+    const h = drawnHeight(at(i), at(j));
+    if (h >= WATER_LEVEL) above.push([at(i), at(j), h]);
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const ii = i + /** @type {number} */ (di);
+      const jj = j + /** @type {number} */ (dj);
+      if (ii < 0 || jj < 0 || ii >= n || jj >= n) continue;
+      const k = ii + n * jj;
+      if (seen[k] || !isWater(at(ii), at(jj))) continue;
+      seen[k] = 1;
+      queue.push(k);
+    }
+  }
+  assert.ok(reached > 200000, `the whole sea ring is reached (${reached} samples)`);
+  const far = above.filter(([x, z]) => distanceToShore(x, z) > WATERLINE_TOLERANCE);
+  const tall = above.filter(([, , h]) => h - WATER_LEVEL > SHORE_LIP);
+  /** @type {(list: Array<readonly [number, number, number]>) => string} */
+  const show = (list) => list.slice(0, 5).map(([x, z, h]) => `(${x}, ${z}) ${(h - WATER_LEVEL).toFixed(2)} m above the water`).join(', ');
+  assert.equal(far.length, 0, `${above.length} of ${reached} reachable sea samples drawn at or above the water, ${far.length} of them more than ${WATERLINE_TOLERANCE} m from the shore: ${show(far)}`);
+  assert.equal(tall.length, 0, `${tall.length} reachable sea samples drawn more than ${SHORE_LIP} m above the water: ${show(tall)}`);
 });
 
 test('a ship moored at each dock, and at the harbor spawn, floats on drawn water', () => {
