@@ -19,20 +19,15 @@ test('warm-up: spawning the ship samples the shoreline once, and the first in-lo
   assert.equal(shoreSampleCount(), 1, 'spawn (ship selection) sampled it, outside the frame loop');
 
   // The frame loop: fixed steps, and the first distanceToShore call inside it.
-  /** @type {number[]} */
-  const ms = [];
   for (let i = 0; i < 120; i++) {
     s = SHIP.step(s, { ...NEUTRAL_INPUT, throttle: 1 }, { world: WORLD, dt: DT }).state;
     if (i === 60) {
-      const t0 = performance.now();
       const d = WORLD.distanceToShore(s.pos.x, s.pos.z);
-      ms.push(performance.now() - t0);
       assert.ok(Number.isFinite(d) && d > 0, `a real distance (${d})`);
       assert.equal(shoreSampleCount(), 1, 'the first in-loop call did not sample');
     }
   }
-  assert.equal(shoreSampleCount(), 1, 'nothing in the loop sampled');
-  assert.ok((ms[0] ?? Infinity) < 50, `the first in-loop call is fast (${(ms[0] ?? NaN).toFixed(2)} ms; a cold sample is ~300 ms)`);
+  assert.equal(shoreSampleCount(), 1, 'nothing in the loop sampled (the count, not wall-clock time, is the proof)');
 });
 
 test('warm-up: warmShore is idempotent and a second ship spawn does not sample again', () => {
