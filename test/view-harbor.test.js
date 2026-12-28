@@ -326,8 +326,26 @@ for (const modelId of ['airplane', 'ship']) {
     test(`scene budget (${modelId}, ${tier} tier): everything the stage draws ≤ ${SCENE_BUDGET} triangles`, () => {
       const stage = buildStage(WORLD, modelId);
       stage.setTier(tier);
+      // The airplane's worst frame is the approach, when the glide-path hoops are shown
+      // (scene.js turns them on from frame.glidePath); the ship never lands, so its
+      // corridor stays hidden and its worst case is the plain scene.
+      stage.glidePath.visible = modelId === 'airplane';
       const total = stage.objects.reduce((n, o) => n + triangles(o), 0) + triangles(stage.vehicle);
       assert.ok(total <= SCENE_BUDGET, `${total} triangles`);
     });
   }
 }
+
+// The hoops are 24 tori of 6 x 16 segments = 192 triangles each = 4,608; the figure is
+// written out here, not read back from the geometry, so a change to the hoops must be seen.
+test('the airplane approach frame adds the 4,608 glide-path hoop triangles to the budget count', () => {
+  for (const tier of /** @type {const} */ (['high', 'low'])) {
+    const stage = buildStage(WORLD, 'airplane');
+    stage.setTier(tier);
+    const count = () => stage.objects.reduce((n, o) => n + triangles(o), 0) + triangles(stage.vehicle);
+    stage.glidePath.visible = false;
+    const cruise = count();
+    stage.glidePath.visible = true;
+    assert.equal(count() - cruise, 4608, `${tier}: hoops counted when shown`);
+  }
+});
