@@ -57,8 +57,8 @@ function framing(view, s, aspect) {
   const o = project(s.pos.x, s.pos.y, s.pos.z);
   let maxX = 0;
   let maxY = 0;
-  let lowest = 1;
-  let highest = 0;
+  let lowest = 0;
+  let highest = 1;
   const cos = Math.cos(s.heading);
   const sin = Math.sin(s.heading);
   for (const lx of [-HULL.halfBeam, HULL.halfBeam]) {
