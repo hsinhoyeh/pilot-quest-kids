@@ -1,9 +1,11 @@
 // Ship reset in place (#77): the search for open water runs inside the frame loop
 // (js/app/flight.js), so its work is bounded. The work is counted, never timed: every world
-// query the reset makes is one unit, and a reset in place spends at most 16,000 of them. Past
-// that it gives up and sends the ship home (the world's harbor spawn), as it does when there
-// is no open water within 3 km. Where the bounded search finds a spot, it is the same spot and
-// heading the unbounded search of #68 found (test/support/ship-reset-reference.js).
+// query the reset makes is one unit, and a reset in place spends at most 16,000 of them. It
+// starts a candidate spot only while the most one spot can cost (1,641) is left, so a spot
+// whose search would need more than the queries left after reserving that worst case is not
+// found: the ship goes home (the world's harbor spawn), as it does when there is no open water
+// within 3 km. Where the bounded search finds a spot, it is the same spot and heading the
+// unbounded search of #68 found (test/support/ship-reset-reference.js, an equivalent copy).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -142,4 +144,55 @@ test('reset in place where the search fits the budget: the same pose as the unbo
     const plain = { ...WORLD, isWater: c.isWater, distanceToShore: () => 5000, harborSpawn: HOME };
     for (const [x, z, h] of c.at) sameAsReference(w, plain, x, z, h, `${c.name} at (${x}, ${z}) heading ${h}`);
   }
+});
+
+// ---- the bound is tight: a spot is started only while its worst case still fits ----------
+
+/** The most queries one candidate spot can cost, from the design doc's numbers: the centre and
+ * four rings of 48 (open water), 16 headings × 30 points × 3 (clear runs), 8 hull points. */
+const SPOT_WORST = 1 + 4 * 48 + 16 * 30 * 3 + 8;
+/** A spot that fails on the last query of its open-water test. */
+const RING_FAIL = 1 + 4 * 48;
+
+/**
+ * An `isWater` that answers by its own query count, not by place. First `fails` spots each
+ * fail on the last query of their open-water test, then `misses` spots fail at the centre,
+ * then one spot costs the most a success can: open water, 15 headings that stop at 580 m
+ * (their 90th query is land), a 16th with the full 600 m run, then the hull.
+ * @param {number} fails
+ * @param {number} misses
+ * @returns {(x: number, z: number) => boolean}
+ */
+function scripted(fails, misses) {
+  let q = 0;
+  return () => {
+    const i = q++;
+    if (i < fails * RING_FAIL) return i % RING_FAIL !== RING_FAIL - 1;
+    const j = i - fails * RING_FAIL;
+    if (j < misses) return false;
+    const k = j - misses - RING_FAIL; // queries into the spot's clear runs
+    if (k < 0) return true;
+    return !(k < 15 * 90 && k % 90 === 89);
+  };
+}
+
+test('the bound is tight: a worst-case spot that ends exactly on 16,000 queries is found', () => {
+  assert.equal(SPOT_WORST, 1641);
+  const fails = 74;
+  const misses = BUDGET - SPOT_WORST - fails * RING_FAIL; // 77: the worst-case spot starts with exactly its cost left
+  assert.equal(misses, 77);
+  const w = counted(scripted(fails, misses));
+  const s = ship.resetAfterBump(shipAt(0, 0, 0), 'none', w.world);
+  assert.notDeepEqual([s.pos.x, s.pos.z], [HOME.pos.x, HOME.pos.z], 'found the spot, not home');
+  assert.equal(w.queries(), BUDGET, 'exactly the budget');
+});
+
+test('the bound is tight: one query later, the worst-case spot is not started and the ship goes home', () => {
+  const fails = 74;
+  const misses = BUDGET - SPOT_WORST - fails * RING_FAIL + 1; // 78: one query short of the spot's worst case
+  const w = counted(scripted(fails, misses));
+  const s = ship.resetAfterBump(shipAt(0, 0, 0), 'none', w.world);
+  assert.deepEqual([s.pos.x, s.pos.z, s.heading], [HOME.pos.x, HOME.pos.z, HOME.heading], 'went home');
+  assert.equal(w.queries(), fails * RING_FAIL + misses, 'gave up before the spot: 14,360 queries');
+  assert.equal(w.queries(), 14360);
 });

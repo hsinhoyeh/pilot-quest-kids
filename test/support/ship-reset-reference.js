@@ -1,5 +1,6 @@
 // The ship's reset-in-place search as it was before #77, frozen here as the tests' reference:
-// the unbounded search of #68 (js/vehicles/ship/dynamics.js at e97b68b/d3366ad). #77 bounds the
+// an equivalent copy (not verbatim: constants as literals, hullPoints inlined) of the
+// unbounded search of #68 (js/vehicles/ship/dynamics.js at e97b68b/d3366ad). #77 bounds the
 // work the search may do inside the frame loop and must keep every pose it finds the same, so
 // the bounded search is compared against this copy, never against itself. The numbers are
 // written out as literals so a change to dynamics.js TUNING does not move the reference.

@@ -266,9 +266,12 @@ function clearRun(world, x, z, heading) {
 /**
  * The nearest open-water pose to (x, z): a spot with the margin all round and the longest
  * clear run ahead (at least `runMin`), turning as little as possible from facing back the
- * way the ship came. Null when there is none within `searchMax`, or when finding one would
- * take more than `searchQueries` world queries: this runs inside the frame loop, so its work
- * is bounded (#77). Within the bound it picks the same pose as the unbounded search of #68.
+ * way the ship came. This runs inside the frame loop, so its work is bounded (#77). Null when
+ * there is none within `searchMax`, or once fewer than `SPOT_QUERIES` (1,641) of the
+ * `searchQueries` budget are left before the next candidate spot: a reset makes at most
+ * `searchQueries` queries and may give up as much as 1,640 short of it, so a spot whose search
+ * would need more than the queries left after reserving that worst case is not found. Where
+ * it finds a spot, it is the same spot and heading as the unbounded search of #68.
  * The headings are tried from the least turn up (ties in the order of #68), so the first one
  * with a full `runMax` run is the best and the rest are skipped.
  * @param {WorldQuery} world
@@ -313,8 +316,9 @@ function openPose(world, x, z, heading) {
 /**
  * A calm ship after a bump, at the co-pilot's checkpoint (#34). 'none' keeps it where it
  * was, moved the least distance to open water and turned toward the longest clear run; when
- * there is none within `searchMax`, or the search would pass its `searchQueries` budget
- * (#77), it is the home checkpoint too. Any other checkpoint is the home checkpoint: the world's harbor spawn. (`dock-approach`, the
+ * there is none within `searchMax`, or fewer than the worst case of one more candidate spot
+ * are left of the search's `searchQueries` budget (#77, see openPose), it is the home
+ * checkpoint too. Any other checkpoint is the home checkpoint: the world's harbor spawn. (`dock-approach`, the
  * docking steps' checkpoint, is the module's: index.js puts the ship at a dock's approach
  * start, #70, and comes here only when there are no docks.) Stopped, throttle idle,
  * rudder centred, level; the tick carries on.
