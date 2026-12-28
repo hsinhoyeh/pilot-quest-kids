@@ -154,13 +154,17 @@ export function flybyLandmark(before, after) {
 }
 
 /**
- * The landmark to stamp, only after a soft touchdown that follows a fly-by, and once.
- * Null in free fly.
+ * The landmark to stamp, once per flight, and null in free fly. The airplane: after a soft
+ * touchdown that follows a fly-by. The ship (#72): on a soft dock at the target's ship pad,
+ * `docked{at}` with `at` the mission's target; the ship fires `docked` on every soft berth
+ * entry at any pad, so a dock at another pad awards nothing.
  * @param {MissionState | null} mission
  * @param {readonly SimEvent[]} events
  * @returns {LandmarkId | null}
  */
 export function stampAward(mission, events) {
-  if (mission === null || !mission.flownBy || mission.awarded !== null) return null;
+  if (mission === null || mission.awarded !== null) return null;
+  if (events.some((e) => e.type === 'docked' && e.at === mission.target)) return mission.target;
+  if (!mission.flownBy) return null;
   return events.some((e) => e.type === 'touchdown') ? mission.target : null;
 }

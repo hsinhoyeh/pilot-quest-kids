@@ -2,10 +2,13 @@
 // reset (design doc, main loop steps 3 and 4). Pure: the composition root owns the loop and
 // the DOM, this owns the order, so the plane and the co-pilot cannot disagree on a bump.
 // Slice 12: stepMission is the mission's part of the same step (fly-by, then stamp award).
+// #72: flightOver says when the vehicle has stopped, so a flight with a stamp can end.
 
 import { bumpCheckpoint, copilotStep } from '../core/copilot.js';
 import { NEUTRAL_INPUT } from '../core/input-map.js';
 import { flybyLandmark, missionStep, stampAward } from '../core/mission.js';
+import { LANDING_TUNING } from '../vehicles/airplane/guidance.js';
+import { DOCKING_TUNING } from '../vehicles/ship/guidance.js';
 
 /** @typedef {import('../../types/contracts.js').BaseVehicleState} BaseVehicleState */
 /** @typedef {import('../../types/contracts.js').ControlInput} ControlInput */
@@ -49,7 +52,8 @@ export function stepFlight(module, state, copilot, input, ctx, mission) {
 
 /**
  * The mission's part of one fixed step, after `stepFlight` (design doc, main loop steps 3
- * and 5): the fly-by, then the stamp, awarded once on a soft touchdown after the fly-by.
+ * and 5): the fly-by, then the stamp, awarded once (`stampAward`: a soft touchdown after the
+ * fly-by, or the ship's soft dock at the target).
  * Free fly (a null mission) does nothing. Saving the award is the caller's (it is IO).
  * @param {MissionState | null} mission
  * @param {BaseVehicleState} state the vehicle after the step
@@ -62,4 +66,17 @@ export function stepMission(mission, state, events) {
   const next = missionStep(mission, state);
   const award = stampAward(next, events);
   return { mission: award === null ? next : { ...next, awarded: award }, flyby: flybyLandmark(mission, next), award };
+}
+
+/**
+ * Whether the vehicle has come to a stop, the end of a flight once its stamp is won (main
+ * loop step 5): the airplane on the ground at its stop step's speed, the ship at its stop
+ * step's speed (#72; it is always afloat, and it stops in the berth after a soft dock).
+ * @param {VehicleModule} module
+ * @param {BaseVehicleState} state
+ * @returns {boolean}
+ */
+export function flightOver(module, state) {
+  if (module.id === 'ship') return state.speed <= DOCKING_TUNING.stopSpeed;
+  return state.onGround && state.speed <= LANDING_TUNING.stopSpeed;
 }

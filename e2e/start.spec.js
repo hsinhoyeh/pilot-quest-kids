@@ -15,10 +15,11 @@ test('free fly starts in one tap and shows no target arrow', async ({ page }, in
   await page.screenshot({ path: info.outputPath('2-flight.png') });
 });
 
-test('ship and rocket are disabled "coming soon"; start buttons are 48 px or bigger', async ({ page }) => {
+test('the rocket is disabled "coming soon", the ship is selectable; start buttons are 48 px or bigger', async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('.vehicle-card[data-vehicle="ship"]')).toBeDisabled();
+  await expect(page.locator('.vehicle-card[data-vehicle="ship"]')).toBeEnabled();
   await expect(page.locator('.vehicle-card[data-vehicle="rocket"]')).toBeDisabled();
+  await expect(page.locator('.vehicle-card[data-vehicle="rocket"] .coming-soon')).toHaveCount(1);
   await expect(page.locator('.vehicle-card[data-vehicle="airplane"]')).toBeEnabled();
   for (const button of await page.locator('#start button').all()) {
     const box = await button.boundingBox();
@@ -62,10 +63,9 @@ test('?mode=mission skips the start screen and shows the target card', async ({ 
   await expect(page.locator('#target-card')).toBeVisible();
 });
 
-// The ship is not offered in normal play (the registry keeps it unavailable until #72); the
-// test-only flag ?test=1&ship=1 switches it on so the card and the flight can be proven.
-test('the ship card starts a ship flight with throttle and rudder only (test override)', async ({ page }, info) => {
-  await page.goto('/?test=1&ship=1');
+// The ship is offered in normal play since #72. ?test=1 only adds the hook, to read the spawn.
+test('the ship card starts a ship flight with throttle and rudder only', async ({ page }, info) => {
+  await page.goto('/?test=1');
   const ship = page.locator('.vehicle-card[data-vehicle="ship"]');
   await expect(ship).toBeEnabled();
   await expect(ship.locator('.coming-soon')).toHaveCount(0);
@@ -92,8 +92,13 @@ test('the ship card starts a ship flight with throttle and rudder only (test ove
   await page.screenshot({ path: info.outputPath('ship-2-flight.png') });
 });
 
-test('without the test flag the ship card stays "coming soon", even with ?ship=1', async ({ page }) => {
-  await page.goto('/?ship=1');
-  await expect(page.locator('.vehicle-card[data-vehicle="ship"]')).toBeDisabled();
-  await expect(page.locator('.vehicle-card[data-vehicle="ship"] .coming-soon')).toHaveCount(1);
+test('in normal play, with no flag at all, the ship card is selectable and starts a ship flight', async ({ page }) => {
+  await page.goto('/');
+  const ship = page.locator('.vehicle-card[data-vehicle="ship"]');
+  await expect(ship).toBeEnabled();
+  await expect(ship.locator('.coming-soon')).toHaveCount(0);
+  await ship.click();
+  await page.locator('.mode-mission').click();
+  await expect(page.locator('#flight')).toHaveAttribute('data-vehicle', 'ship');
+  await expect(page.locator('#target-card')).toBeVisible();
 });

@@ -1,4 +1,4 @@
-// Start screen (PRD S1): vehicle cards (ship and rocket "coming soon", disabled), Mission and
+// Start screen (PRD S1): vehicle cards (the rocket "coming soon", disabled), Mission and
 // Free fly buttons, a language toggle, a way to the passport. A tiny fake DOM, as for the
 // other screens; i18n and the registry are the real ones.
 import { test } from 'node:test';
@@ -45,7 +45,7 @@ function setup(lang = /** @type {'en' | 'zh-tw'} */ ('en')) {
   return { root, log };
 }
 
-test('start: one card per registry vehicle; ship and rocket are disabled and say coming soon', () => {
+test('start: one card per registry vehicle; an unavailable one (the rocket) is disabled and says coming soon', () => {
   const { root } = setup();
   const cards = byClass(root, 'vehicle-card');
   assert.deepEqual(cards.map((c) => c.attrs['data-vehicle']), REGISTRY.map((r) => r.id));
@@ -58,6 +58,8 @@ test('start: one card per registry vehicle; ship and rocket are disabled and say
   }
   const plane = cards.find((c) => c.attrs['data-vehicle'] === 'airplane');
   assert.equal(plane?.attrs['aria-pressed'], 'true', 'the airplane is the selected vehicle');
+  const enabled = cards.filter((c) => !c.disabled).map((c) => c.attrs['data-vehicle']);
+  assert.deepEqual(enabled, ['airplane', 'ship'], 'airplane and ship selectable (#72), the rocket not');
 });
 
 test('start: one tap on Mission or Free fly starts that mode with the airplane', () => {
@@ -111,8 +113,10 @@ test('showScreen: shows exactly the named screen', () => {
 
 // ---- the ship card (#71): selectable only when the registry says available ----------------
 
-/** The registry as a test sees it with the ship switched on (the real one keeps it off until #72). */
-const SHIP_ON = REGISTRY.map((r) => (r.id === 'ship' ? { ...r, available: true } : r));
+/** The registry with the ship switched on: the real one since #72. */
+const SHIP_ON = REGISTRY;
+/** A registry with the ship switched off, to keep proving the card follows `available`. */
+const SHIP_OFF = REGISTRY.map((r) => (r.id === 'ship' ? { ...r, available: false } : r));
 
 /** @param {typeof REGISTRY} registry */
 function setupWith(registry) {
@@ -127,11 +131,12 @@ function setupWith(registry) {
   return { root, log };
 }
 
-test('start: the real registry still keeps the ship unavailable until #72 flips it', () => {
-  assert.equal(REGISTRY.find((r) => r.id === 'ship')?.available, false);
+test('start: the real registry offers the ship (#72) and still not the rocket', () => {
+  assert.equal(REGISTRY.find((r) => r.id === 'ship')?.available, true);
+  assert.equal(REGISTRY.find((r) => r.id === 'rocket')?.available, false);
 });
 
-test('start: with the ship available (test override) its card is enabled, has no coming-soon, and selects on tap', () => {
+test('start: with the real registry the ship card is enabled, has no coming-soon, and selects on tap', () => {
   const { root, log } = setupWith(SHIP_ON);
   const cards = byClass(root, 'vehicle-card');
   const ship = cards.find((c) => c.attrs['data-vehicle'] === 'ship');
@@ -151,8 +156,8 @@ test('start: with the ship available (test override) its card is enabled, has no
   assert.deepEqual(log, ['start:free:ship', 'start:mission:ship']);
 });
 
-test('start: with the real registry the ship card stays disabled and coming soon in both languages', () => {
-  const { root } = setupWith(REGISTRY);
+test('start: with the ship unavailable (a registry fixture) its card is disabled and coming soon', () => {
+  const { root } = setupWith(SHIP_OFF);
   const ship = byClass(root, 'vehicle-card').find((c) => c.attrs['data-vehicle'] === 'ship');
   assert.equal(ship?.disabled, true);
   assert.equal(byClass(/** @type {Fake} */ (ship), 'coming-soon')[0]?.textContent, EN.comingSoon);

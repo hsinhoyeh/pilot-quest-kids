@@ -1,8 +1,8 @@
 // The ship vehicle module. Dynamics (#68, ship slice 2) are in dynamics.js: slow throttle,
 // slow rudder, gentle wave bob, a gentle bump at the shore or a pier. Guidance (#70, ship
 // slice 4): the co-pilot's script in guidance.js, the docks and their contact in docking.js,
-// the gauge zones in gauges.js. It stays `available: false` in the registry until the ship
-// flow works end to end (#72). Controls are throttle and rudder; the rudder reads the
+// the gauge zones in gauges.js. The registry offers it since the ship flow works end to end
+// (#72: a soft dock at the target stamps). Controls are throttle and rudder; the rudder reads the
 // left/right axis (ControlInput.bank).
 //
 // The ship docks at the ship pads (js/world/ship-pads.js, #69). One step is the dynamics'
