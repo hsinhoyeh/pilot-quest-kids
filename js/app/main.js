@@ -20,7 +20,7 @@ import { createCopilot } from '../core/copilot.js';
 import { createMission, landmarkById, missionArrow, pickTarget } from '../core/mission.js';
 import { flightOver, stepFlight, stepMission } from './flight.js';
 import { saveStamp } from './stamp.js';
-import { createStorage, loadSave, writeSave } from './storage.js';
+import { createStorage, loadSave, loadVehicle, rememberVehicle, writeSave } from './storage.js';
 import { installTestHook, testHookWanted, testRegistry } from './test-hook.js';
 import { createI18n, pickLang } from '../i18n/i18n.js';
 import { renderCopilot } from '../ui/copilot-bubble.js';
@@ -91,7 +91,7 @@ export function main(doc) {
   };
   if (flag === 'mission' || flag === 'free') { begin(flag); return; }
   /** @type {VehicleId | undefined} the card the child picked, kept across a language toggle */
-  let chosen;
+  let chosen = loadVehicle(port, registry);
   if (!startRoot || !passportRoot) throw new Error('main: start and passport screens not found');
 
   const showStart = () => {
@@ -99,8 +99,8 @@ export function main(doc) {
     doc.documentElement.lang = lang === 'en' ? 'en' : 'zh-Hant-TW';
     renderStart(startRoot, {
       registry, i18n, ...(chosen ? { selected: chosen } : {}),
-      onSelect: (vehicle) => { chosen = vehicle; },
-      onStart: (mode, vehicle) => { chosen = vehicle; begin(mode, vehicle); },
+      onSelect: (vehicle) => { chosen = vehicle; rememberVehicle(port, vehicle); },
+      onStart: (mode, vehicle) => { chosen = vehicle; rememberVehicle(port, vehicle); begin(mode, vehicle); },
       onLang: () => { lang = lang === 'en' ? 'zh-tw' : 'en'; save = writeSave(port, { ...save, lang }); showStart(); },
       onPassport: () => openPassport(null),
     });

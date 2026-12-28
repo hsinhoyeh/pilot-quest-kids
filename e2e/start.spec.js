@@ -102,3 +102,14 @@ test('in normal play, with no flag at all, the ship card is selectable and start
   await expect(page.locator('#flight')).toHaveAttribute('data-vehicle', 'ship');
   await expect(page.locator('#target-card')).toBeVisible();
 });
+
+test('the chosen vehicle is still chosen after a reload, and a fresh visit still defaults to the airplane', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await expect(page.locator('.vehicle-card[data-vehicle="airplane"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('.vehicle-card[data-vehicle="ship"]').click();
+  await page.reload();
+  await expect(page.locator('.vehicle-card[data-vehicle="ship"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.vehicle-card[data-vehicle="airplane"]')).toHaveAttribute('aria-pressed', 'false');
+});

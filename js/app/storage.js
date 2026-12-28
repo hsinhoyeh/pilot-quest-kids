@@ -111,3 +111,27 @@ export function writeSave(port, save) {
   port.write(SAVE_KEY, serializeSave(merged));
   return merged;
 }
+
+/** Where the last chosen vehicle lives: its own key, so it can never touch the stamp save. */
+const VEHICLE_KEY = 'pqk_vehicle';
+
+/**
+ * The vehicle the child chose last, if it is still one the registry offers.
+ * @param {StoragePort} port
+ * @param {readonly { id: import('../../types/contracts.js').VehicleId; available: boolean }[]} registry
+ * @returns {import('../../types/contracts.js').VehicleId | undefined}
+ */
+export function loadVehicle(port, registry) {
+  const raw = port.read(VEHICLE_KEY);
+  return registry.find((r) => r.available && r.id === raw)?.id;
+}
+
+/**
+ * Remembers the chosen vehicle, so the passport's Back reload shows it selected again.
+ * @param {StoragePort} port
+ * @param {import('../../types/contracts.js').VehicleId} vehicle
+ * @returns {void}
+ */
+export function rememberVehicle(port, vehicle) {
+  port.write(VEHICLE_KEY, vehicle);
+}

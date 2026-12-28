@@ -309,3 +309,35 @@ test('storage: passes through to the real backing when it works', () => {
   assert.equal(m.get('k'), 'x');
   assert.equal(port.read('k'), 'x');
 });
+
+// #92: the chosen vehicle survives the passport's Back reload.
+import { loadVehicle, rememberVehicle } from '../js/app/storage.js';
+import { REGISTRY } from '../js/vehicles/registry.js';
+
+test('vehicle choice: a remembered available vehicle comes back through a fresh port over the same storage', () => {
+  const backing = new Map();
+  const mk = () => createStorage({ getItem: (k) => backing.get(k) ?? null, setItem: (k, v) => { backing.set(k, v); } });
+  assert.equal(loadVehicle(mk(), REGISTRY), undefined, 'first visit: nothing chosen');
+  rememberVehicle(mk(), 'ship');
+  assert.equal(loadVehicle(mk(), REGISTRY), 'ship', 'after a reload (new port) the ship is still chosen');
+  rememberVehicle(mk(), 'airplane');
+  assert.equal(loadVehicle(mk(), REGISTRY), 'airplane');
+});
+
+test('vehicle choice: unknown, unavailable or garbage stored values are ignored, never thrown on', () => {
+  for (const raw of ['rocket', 'submarine', '', '{', '42', 'null']) {
+    const port = fakePort();
+    port.map.set('pqk_vehicle', raw);
+    assert.equal(loadVehicle(port, REGISTRY), undefined, `stored ${JSON.stringify(raw)}`);
+  }
+  const port = fakePort();
+  port.map.set('pqk_vehicle', 'ship');
+  const noShip = REGISTRY.map((r) => (r.id === 'ship' ? { ...r, available: false } : r));
+  assert.equal(loadVehicle(port, noShip), undefined, 'a vehicle that is no longer available is not restored');
+});
+
+test('vehicle choice: does not touch the stamp save', () => {
+  const port = fakePort();
+  rememberVehicle(port, 'ship');
+  assert.equal(port.map.has(SAVE_KEY), false);
+});
