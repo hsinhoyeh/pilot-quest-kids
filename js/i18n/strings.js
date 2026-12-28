@@ -20,6 +20,7 @@ export const EN = /** @type {const} */ ({
 
   // mission
   mission_flyTo: '🎯 Fly to',
+  mission_sailTo: '🎯 Sail to',
   mission_flyHome: '🏠 Fly home',
   mission_arrow: 'Direction to the target',
   flyby_title: '🎉 Fly-by!',
@@ -111,7 +112,7 @@ export const EN = /** @type {const} */ ({
   // passport
   nav_passport: '🛂 Passport',
   passport_title: '🛂 My passport',
-  passport_empty: '✈️ Fly to a landmark to get a stamp!',
+  passport_empty: '🗺️ Visit a landmark to get a stamp!',
   passport_slot_empty: 'Not visited yet',
 
   // no WebGL
@@ -143,6 +144,7 @@ export const ZH_TW = {
   bump_tryAgain: '💥 碰！再試試看。',
 
   mission_flyTo: '🎯 飛去',
+  mission_sailTo: '🎯 開船去',
   mission_flyHome: '🏠 飛回家',
   mission_arrow: '目標的方向',
   flyby_title: '🎉 飛過了！',
@@ -226,7 +228,7 @@ export const ZH_TW = {
 
   nav_passport: '🛂 護照',
   passport_title: '🛂 我的護照',
-  passport_empty: '✈️ 飛到地標，就能蓋章！',
+  passport_empty: '🗺️ 去地標，就能蓋章！',
   passport_slot_empty: '還沒去過',
 
   webgl_unavailable: '😢 這個裝置沒辦法顯示 3D 天空。',
