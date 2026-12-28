@@ -1,4 +1,4 @@
-// sky.js — sky dome with the sun disc, cloud puffs and the open sea around the world.
+// sky.js — sky dome with the sun disc and cloud puffs. The open sea is water.js (#69).
 // View code; may import three. Sim axes x east, y up, z north are drawn as three.js
 // (x, y, -z), as in scene.js.
 
@@ -10,9 +10,7 @@ import { TIERS } from './quality.js';
 
 /** Dome radius: inside the camera's far plane, beyond the fog. */
 const DOME_RADIUS = 20000;
-/** Sea level of the open water outside the terrain square: the terrain's sea floor. */
-const SEA_LEVEL = -12;
-/** The colour of open water, shared with the terrain's sea floor so the coast is seamless. */
+/** The colour of the terrain's sea floor (under the water plane, water.js). */
 export const SEA_COLOR = 0x3f8fd2;
 
 const VERTEX = `
@@ -112,35 +110,4 @@ export function buildClouds(world) {
   }
   clouds.frustumCulled = false; // instances are spread over the whole world
   return clouds;
-}
-
-/**
- * Open water around the terrain square, out past the fog, so the world ends in sea
- * instead of an edge. Four strips that do not overlap the terrain (no z-fighting).
- * @param {WorldQuery} world
- * @returns {THREE.Mesh}
- */
-export function buildSea(world) {
-  const inner = world.halfSize;
-  const outer = inner * 4;
-  const strips = [
-    { x: 0, z: -(inner + outer) / 2, w: 2 * outer, d: outer - inner },
-    { x: 0, z: (inner + outer) / 2, w: 2 * outer, d: outer - inner },
-    { x: -(inner + outer) / 2, z: 0, w: outer - inner, d: 2 * inner },
-    { x: (inner + outer) / 2, z: 0, w: outer - inner, d: 2 * inner },
-  ];
-  const pos = [];
-  for (const s of strips) {
-    const x0 = s.x - s.w / 2;
-    const x1 = s.x + s.w / 2;
-    const z0 = s.z - s.d / 2;
-    const z1 = s.z + s.d / 2;
-    pos.push(x0, SEA_LEVEL, z0, x0, SEA_LEVEL, z1, x1, SEA_LEVEL, z1, x0, SEA_LEVEL, z0, x1, SEA_LEVEL, z1, x1, SEA_LEVEL, z0);
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.computeVertexNormals();
-  const sea = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: SEA_COLOR }));
-  sea.name = 'sea';
-  return sea;
 }

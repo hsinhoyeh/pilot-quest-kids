@@ -2,6 +2,7 @@
 // times. Pure: no three, no DOM (design doc, component 9, "Quality tiers").
 // The tier values follow the Slice 0 spike's high and low configs, scaled to the 24 km
 // world: low caps the pixel ratio at 1, halves the clouds and brings the fog closer.
+// #69: low also draws the water as a flat tinted plane, without the moving wave crests.
 
 /** @typedef {import('../../types/contracts.js').Tier} Tier */
 
@@ -11,12 +12,13 @@
  * @property {number} clouds instanced cloud puffs drawn
  * @property {number} fogNear metres
  * @property {number} fogFar metres
+ * @property {boolean} waves moving wave crests on the water (#69); low draws a flat tinted plane
  */
 
 /** @type {Readonly<Record<Tier, Readonly<TierConfig>>>} */
 export const TIERS = {
-  high: { maxPixelRatio: 1.5, clouds: 30, fogNear: 2500, fogFar: 16000 },
-  low: { maxPixelRatio: 1, clouds: 15, fogNear: 1500, fogFar: 9000 },
+  high: { maxPixelRatio: 1.5, clouds: 30, fogNear: 2500, fogFar: 16000, waves: true },
+  low: { maxPixelRatio: 1, clouds: 15, fogNear: 1500, fogFar: 9000, waves: false },
 };
 
 /** How long the view measures frame times before it picks a tier. */
