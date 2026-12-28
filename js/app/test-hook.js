@@ -20,6 +20,8 @@
  * @property {string} phase the current step's phase ('done' once finished)
  * @property {MissionState | null} mission
  * @property {number} seconds simulated seconds since the flight started
+ * @property {import('../../types/contracts.js').CameraView} view the camera view on screen (#107)
+ * @property {import('../../types/contracts.js').CameraPose | null} camera the pose last drawn, null before the first frame
  */
 
 /**

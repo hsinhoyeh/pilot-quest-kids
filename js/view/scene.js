@@ -4,6 +4,8 @@
 // tiers picked from the first seconds of frame times (quality.js).
 // #69: the vehicle's modelId picks its mesh and camera, and what is drawn comes from
 // buildStage (stage.js): water at the water level, and the harbor for the ship.
+// #107: the camera is no longer a child of the vehicle: each frame it is set from the frame's
+// camera pose (the view on screen; the cockpit pose is exactly the old riding camera).
 //
 // Sim axes are x east, y up, z north; three.js draws them as (x, y, -z) so that
 // "north" is the camera's default forward (-z) and east is on the right.
@@ -103,8 +105,6 @@ export function createView() {
       stage.setTier('high'); // until measuring (or ?tier=) picks one
       scene.add(sky.object, hemi, sun, ...stage.objects);
       vehicle.add(stage.vehicle);
-      camera.position.set(stage.eye.x, stage.eye.y, stage.eye.z);
-      vehicle.add(camera);
       scene.add(vehicle);
       fitToCanvas();
     },
@@ -127,6 +127,11 @@ export function createView() {
       vehicle.position.set(s.pos.x, s.pos.y, -s.pos.z);
       vehicle.rotation.set(s.pitch, -s.heading, -s.bank);
       vehicle.updateMatrixWorld();
+      const p = frame.camera;
+      camera.position.set(p.pos.x, p.pos.y, -p.pos.z);
+      camera.up.set(p.up.x, p.up.y, -p.up.z);
+      camera.lookAt(p.target.x, p.target.y, -p.target.z);
+      camera.updateMatrixWorld();
       sky.update(light, camera.getWorldPosition(eye));
       stage?.water.update(s.tick * DT, eye);
       renderer.render(scene, camera);

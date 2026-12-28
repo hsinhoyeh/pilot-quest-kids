@@ -101,6 +101,13 @@ export const EN = /** @type {const} */ ({
   // sun icon
   sun_button: 'Change the time',
 
+  // view button (#107)
+  view_button: 'Change the view',
+  view_cockpit: 'Inside',
+  view_chase: 'Behind',
+  view_side: 'Side',
+  view_topDown: 'Above',
+
   // passport
   nav_passport: '🛂 Passport',
   passport_title: '🛂 My passport',
@@ -210,6 +217,12 @@ export const ZH_TW = {
   lm_bigben_fact: '大笨鐘是個大時鐘。',
 
   sun_button: '換時間',
+
+  view_button: '換視角',
+  view_cockpit: '裡面',
+  view_chase: '後面',
+  view_side: '旁邊',
+  view_topDown: '上面',
 
   nav_passport: '🛂 護照',
   passport_title: '🛂 我的護照',

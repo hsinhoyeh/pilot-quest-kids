@@ -4,12 +4,17 @@
 // Slice 12: the stamp award is saved, the passport shows it once the plane has stopped, and
 // ?test=1 runs the flight on the test hook's manual clock. #72: the ship's soft dock at the
 // target stamps too, and the flight ends once the ship has stopped in the berth (flightOver).
+// #107: the view button and the V key cycle the camera views; each frame draws from the shown
+// camera (followCamera). The view is a camera setting only: the fixed steps never read it.
 
-import { DT, accumulate } from '../core/clock.js';
-import { NEUTRAL_MAP, mapInput, withInput } from '../core/input-map.js';
+import { defaultView } from '../core/camera.js';
+import { followCamera, nextView } from '../core/camera-follow.js';
+import { DT, MAX_FRAME_DT, accumulate, lerpState } from '../core/clock.js';
+import { NEUTRAL_MAP, mapInput, viewKeyDown, withInput } from '../core/input-map.js';
 import { attachKeyboard } from '../input/keyboard.js';
 import { attachTouch } from '../input/touch.js';
 import { attachSunButton } from '../ui/sun-button.js';
+import { attachViewButton } from '../ui/view-button.js';
 import { tierFlag } from '../view/quality.js';
 import { createCopilot } from '../core/copilot.js';
 import { createMission, landmarkById, missionArrow, pickTarget } from '../core/mission.js';
@@ -130,12 +135,25 @@ function startFlight(doc, mode, vehicle, registry, i18n, port, onLanded) {
   const ctx = { world: WORLD, dt: DT };
   let hours = /** @type {number} */ (SUN_PRESETS.morning); // the day clock (S4); the sun icon jumps it to presets
   const keyboard = attachKeyboard(win);
-  const view = createView();
-  view.init(canvas, WORLD, module.modelId);
+  const scene = createView();
+  scene.init(canvas, WORLD, module.modelId);
   const forcedTier = tierFlag(new URLSearchParams(win.location.search).get('tier'));
-  if (forcedTier) view.setTier(forcedTier);
+  if (forcedTier) scene.setTier(forcedTier);
   // On the flight screen, so it goes away with it (the passport after a mission has no sun).
   attachSunButton(doc.getElementById('flight') ?? doc.body, () => { hours = nextSunPreset(hours); }, i18n);
+  // The camera view (#107): kept for this flight, back to the vehicle's default on a new one.
+  let view = defaultView(module.id);
+  /** @type {import('../core/camera-follow.js').CameraFollow | null} null: the next frame shows the exact pose */
+  let follow = null;
+  /** @type {import('../../types/contracts.js').CameraPose | null} */
+  let shownPose = null;
+  let viewKeyHeld = false;
+  const viewButton = attachViewButton(doc.getElementById('flight') ?? doc.body, view, () => cycleView(), i18n);
+  const cycleView = () => {
+    view = nextView(view);
+    follow = null;
+    viewButton.show(view);
+  };
   const controlsRoot = doc.getElementById('controls');
   const touch = controlsRoot ? attachTouch(controlsRoot, i18n, module.controls) : null;
 
@@ -170,7 +188,11 @@ function startFlight(doc, mode, vehicle, registry, i18n, port, onLanded) {
   /** @param {number} steps fixed steps to run (main loop steps 1 to 5) */
   const run = (steps) => {
     for (let i = 0; i < steps && !landed; i++) {
-      controls = mapInput(controls, { keys: keyboard.read(), ...(touch?.read() ?? { buttons: [], slider: null }) }, DT, module.controls);
+      const keys = keyboard.read();
+      const viewKey = viewKeyDown(keys);
+      if (viewKey && !viewKeyHeld) cycleView(); // once per press of V
+      viewKeyHeld = viewKey;
+      controls = mapInput(controls, { keys, ...(touch?.read() ?? { buttons: [], slider: null }) }, DT, module.controls);
       if (pilot !== null) controls = withInput(controls, pilot(state, stepId(), mission));
       prev = state;
       ticks++;
@@ -178,7 +200,7 @@ function startFlight(doc, mode, vehicle, registry, i18n, port, onLanded) {
       state = flight.state;
       copilot = flight.copilot;
       if (flight.input !== controls.input) controls = withInput(controls, flight.input);
-      if (flight.bumped) { prev = state; bumpLeft = BUMP_SHOW_S; } // no smear from the wreck to the reset
+      if (flight.bumped) { prev = state; bumpLeft = BUMP_SHOW_S; follow = null; } // no smear from the wreck to the reset
       if (copilotBubble) {
         if (flight.bumped) renderCopilot(copilotBubble, [{ key: 'bump_tryAgain', kind: 'hint' }, ...flight.lines], i18n);
         else if (bumpLeft <= 0) renderCopilot(copilotBubble, flight.lines, i18n);
@@ -193,15 +215,22 @@ function startFlight(doc, mode, vehicle, registry, i18n, port, onLanded) {
     }
   };
 
-  /** @param {number} steps fixed steps run since the last draw */
-  const draw = (steps) => {
+  /**
+   * @param {number} steps fixed steps run since the last draw
+   * @param {number} seconds time since the last draw, for the camera's easing
+   */
+  const draw = (steps, seconds) => {
     touch?.sync(controls.input);
     const arrow = missionArrow(mission, state, arrowTargetOf);
     const phase = module.guidance[copilot.mode][copilot.stepIndex]?.phase ?? 'done';
     if (hud) renderHud(hud, module.gauges(state, phase), arrow);
     if (celebration && flybyLeft > 0 && (flybyLeft -= steps * DT) <= 0) clearFlyby(celebration);
     if (card) renderTargetCard(card, mission === null ? null : landmarkById(mission.target), arrow, mission?.heading === 'home', i18n);
-    view.render({ vehicle: state, prev, sky: sunAt(hours), arrow, glidePath: inApproachCorridor(state) }, acc / DT);
+    const alpha = acc / DT;
+    const shown = followCamera(follow, view, lerpState(prev, state, alpha), module, WORLD, seconds);
+    follow = shown.follow;
+    shownPose = shown.pose;
+    scene.render({ vehicle: state, prev, sky: sunAt(hours), arrow, glidePath: inApproachCorridor(state), camera: shown.pose }, alpha);
     if (landed && stamped !== null) { const id = stamped; stamped = null; onLanded(id); } // data flow step 5
   };
 
@@ -212,25 +241,26 @@ function startFlight(doc, mode, vehicle, registry, i18n, port, onLanded) {
       advance(seconds) {
         const steps = Math.max(0, Math.round(seconds / DT));
         run(steps);
-        draw(steps);
+        draw(steps, steps * DT);
       },
       snapshot() {
         const phase = module.guidance[copilot.mode][copilot.stepIndex]?.phase ?? 'done';
-        return { vehicle: state, stepId: stepId(), phase, mission, seconds: ticks * DT };
+        return { vehicle: state, stepId: stepId(), phase, mission, seconds: ticks * DT, view, camera: shownPose };
       },
       setPilot(fn) { pilot = fn; },
     });
-    draw(0);
+    draw(0, 0);
     return;
   }
 
   /** @type {FrameRequestCallback} */
   const frame = (now) => {
-    const r = accumulate(acc, last === null ? 0 : (now - last) / 1000);
+    const seconds = last === null ? 0 : Math.min(Math.max((now - last) / 1000, 0), MAX_FRAME_DT);
+    const r = accumulate(acc, seconds);
     last = now;
     acc = r.acc;
     run(r.steps);
-    draw(r.steps);
+    draw(r.steps, seconds);
     raf = landed ? 0 : win.requestAnimationFrame(frame);
   };
 
