@@ -117,6 +117,14 @@ There are nine components. They are listed in dependency order.
      |------|-------|
      | Mission | takeoff: `throttleUp → reachGreen → pullUp → gearUp`; cruise: `turnToTarget → flyToTarget → flyby → headHome`; landing: `slowDown → gearDown → flaps → lineUp → descend → touchdown → stop` |
      | Free fly | takeoff steps only, then silent |
+   - **Airplane cruise steps** (`CRUISE` in `js/vehicles/airplane/guidance.js`, #58, #60, #65). The checks read the mission state, and the thresholds sit in the exported `CRUISE_TUNING` table in the same file, provisional like `TUNING` and tuned in playtest: `{ turnToTargetDeg: 20, flyToTargetRadii: 3 }`.
+     - `turnToTarget` is done with the target card's arrow within `turnToTargetDeg` (20°) of straight ahead.
+     - `flyToTarget` is done within `flyToTargetRadii` (3) landmark radii of the target, measured on the ground plane.
+     - `flyby` is done when `mission.flownBy` is set.
+     - `headHome` is done when the plane has flown by and is inside the approach corridor (airborne, before the aim point, within the corridor's length and half width, heading within 45° of the landing direction), so the landing steps and their `approach-start` checkpoint begin on the tick the glide path marker shows.
+     - **Catch-up rule:** once the fly-by has happened, the earlier cruise steps (`turnToTarget`, `flyToTarget`, `flyby`) count as done whatever the plane is doing. A child who flew by early is never held on a stale prompt: the machine moves through them one step per tick, with praise for each.
+     - **No mission:** with a null mission no cruise step is ever done, so the machine stays on its cruise step.
+     - **Home arrow** (`arrowTarget` in `js/core/mission.js`, #60, #65). After the fly-by the target card's arrow points at the far end of the approach corridor (on the extended runway centreline, `corridorLength` before the aim point) until the plane is on the approach, then at the runway. The plane is on the approach inside the corridor, or over the runway strip between the aim point and the runway's north end and no wider than the runway width. A plane over the field but off the strip is not lined up and keeps being led to the corridor. Landing is one way only, from the south, so a child who follows the arrow joins the corridor first.
 
 4. **Mission** (`js/core/mission.js`). Pure functions:
    - `pickTarget(stamps, ORDER)` returns the first landmark without a stamp. If every landmark has a stamp, it returns the next one in a loop; that still celebrates but adds no new stamp.
