@@ -17,11 +17,11 @@ The game opens on the start screen. It shows:
 
 ### Passport and stamps
 
-The passport has one slot per landmark. A landmark you have not visited is an empty slot ("Not visited yet"); a visited one shows its picture and name. There are no scores or counts.
+The passport has one slot per landmark. Every slot shows its landmark's picture, faded when empty. A landmark you have not stamped is an empty slot ("Not visited yet"); a stamped one shows its picture and name in full. There are no scores or counts.
 
-A stamp is a landmark's mark in your passport. You win it in a Mission, at the landmark you were sent to:
+A stamp is a landmark's mark in your passport. You win it in a Mission, for the landmark you were sent to:
 
-- **Airplane**: fly by the landmark, then land softly.
+- **Airplane**: fly by the landmark, then fly home and land softly on the runway with the gear down. A landing off the runway or with the gear up is a bump and gives no stamp.
 - **Ship**: dock softly at the landmark's ship dock.
 
 Free fly never gives a stamp. Once the vehicle has stopped after a stamp, the flight ends and the passport opens with the new stamp marked. Its back button starts a fresh game. A stamp is never removed.
