@@ -384,6 +384,26 @@ test('world edge: while the assist turns the plane back, a dive holds its speed 
   assert.ok(s.pos.y < 1400, `the nose stayed down: ${s.pos.y.toFixed(0)} m`);
 });
 
+test('world edge: in the zone at cruise, heading back toward the centre, full throttle still speeds the plane up', () => {
+  // A sea bump on a 'none' step puts the plane back where it was at recoverSpeed, often inside
+  // the 1 km zone. Pointing inward, the throttle must work as it does anywhere else (#96, B1):
+  // away from the edge the same start reaches about 63 m/s after 10 s.
+  const start = flying({ pos: { x: WORLD.halfSize - 500, y: 800, z: 0 }, heading: -90 * DEG, speed: TUNING.recoverSpeed });
+  const { s } = flyEdge(start, 10 / DT, () => FULL_THROTTLE);
+  assert.ok(s.speed > 62, `speed after 10 s: ${s.speed.toFixed(1)} m/s`);
+});
+
+test('world edge: a slow plane that enters the zone and then dives into the corner does not cross 12,000 m', () => {
+  // The case that motivated holding the speed while the plane still heads outward (#51): it
+  // enters at 60 m/s, where the zone is the fixed 1 km, and the dive during the turn back would
+  // otherwise carry it past the edge.
+  const corner = WORLD.halfSize - 1500;
+  const start = flying({ pos: { x: corner, y: 1500, z: corner }, heading: 45 * DEG, speed: 60 });
+  const { far, top } = flyEdge(start, 180 / DT, (_i, p) => (p.pos.y < WORLD.heightAt(p.pos.x, p.pos.z) + 300 ? FULL_THROTTLE : { ...FULL_THROTTLE, pitch: -1 }));
+  assert.ok(top > 100, `it dived: top ${top.toFixed(1)} m/s`);
+  assert.ok(far < WORLD.halfSize, `stayed inside: furthest ${far.toFixed(0)} m of ${WORLD.halfSize}`);
+});
+
 test('world edge: the turn-back margin is the fixed edgeMargin at cruise and grows with speed past it', () => {
   const radius = (/** @type {number} */ v) => v * v / (TUNING.kTurn * TUNING.g * Math.tan(TUNING.maxBankDeg * DEG));
   const rollIn = (/** @type {number} */ v) => v * TUNING.maxBankDeg / TUNING.bankRateDeg;
