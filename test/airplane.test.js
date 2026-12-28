@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { AIRPLANE } from '../js/vehicles/airplane/index.js';
-import { TUNING } from '../js/vehicles/airplane/dynamics.js';
+import { TUNING, edgeZone } from '../js/vehicles/airplane/dynamics.js';
 import { HOME_RUNWAY_START, WORLD } from '../js/world/terrain.js';
 import { DT } from '../js/core/clock.js';
 import { NEUTRAL_INPUT } from '../js/core/input-map.js';
@@ -295,6 +295,108 @@ for (const c of EDGE_CASES) {
   });
 }
 
+// #51: a sustained dive reaches about 141 m/s, where a turn back at full assist bank is more
+// than twice as wide as at 90 m/s. A pilot who holds the speed with the nose (full throttle,
+// diving as much as it takes, until 300 m above the ground) flies at the edge from 2.6 km out;
+// the assist must still bring the plane back inside 12,000 m, with no event on the way.
+const MAX_SPEED = TUNING.vMax + TUNING.g * Math.sin(TUNING.maxPitchDeg * DEG) * TUNING.speedTau; // terminal speed in a full dive
+
+const FAST_START = WORLD.halfSize - 2600;
+const FAST_EDGE_CASES = [110, 120, 130, 140].flatMap((v) => [
+  { name: `east, holding ${v} m/s`, v, pos: { x: FAST_START, z: 0 }, heading: 90 * DEG },
+  { name: `north, holding ${v} m/s`, v, pos: { x: -3000, z: FAST_START }, heading: 0 },
+  { name: `into the north-east corner, holding ${v} m/s`, v, pos: { x: FAST_START, z: FAST_START }, heading: 45 * DEG },
+]);
+
+/**
+ * A pilot who holds `v` with the nose at full throttle, down to 300 m above the ground, then
+ * lets the stick go (the level assist takes the nose back). Never touches the bank.
+ * @param {number} v
+ * @returns {(i: number, s: PlaneState) => ControlInput}
+ */
+function speedHolder(v) {
+  const maxSin = Math.sin(TUNING.maxPitchDeg * DEG);
+  return (_i, s) => {
+    if (s.pos.y < WORLD.heightAt(s.pos.x, s.pos.z) + 300) return FULL_THROTTLE;
+    const sinWanted = clamp((TUNING.vMax - v) / (TUNING.speedTau * TUNING.g) + 0.05 * (s.speed - v), -maxSin, maxSin);
+    const pitch = clamp((Math.asin(sinWanted) - s.pitch) / (TUNING.pitchRateDeg * DEG * 0.25), -1, 1);
+    return { ...FULL_THROTTLE, pitch };
+  };
+}
+
+/**
+ * @param {number} v
+ * @param {number} lo
+ * @param {number} hi
+ */
+function clamp(v, lo, hi) {
+  return Math.min(Math.max(v, lo), hi);
+}
+
+/**
+ * Flies `n` steps, asserting no event on any of them, and returns the end state and the
+ * furthest the plane got from the centre along either axis.
+ * @param {PlaneState} s
+ * @param {number} n
+ * @param {(i: number, s: PlaneState) => ControlInput} inputAt
+ * @returns {{ s: PlaneState; far: number; top: number }}
+ */
+function flyEdge(s, n, inputAt) {
+  let far = 0;
+  let top = 0;
+  for (let i = 0; i < n; i++) {
+    const out = AIRPLANE.step(s, inputAt(i, s), CTX);
+    assert.deepEqual(out.events, [], `no event at tick ${i} (${(i * DT).toFixed(1)} s)`);
+    s = out.state;
+    far = Math.max(far, Math.abs(s.pos.x), Math.abs(s.pos.z));
+    top = Math.max(top, s.speed);
+  }
+  return { s, far, top };
+}
+
+for (const c of FAST_EDGE_CASES) {
+  test(`world edge: a fast plane flying at the edge is turned back inside the bounds, with no event: ${c.name}`, () => {
+    const start = flying({ pos: { x: c.pos.x, y: 1500, z: c.pos.z }, heading: c.heading, speed: c.v });
+    const { s, far, top } = flyEdge(start, 120 / DT, speedHolder(c.v));
+    assert.ok(top >= c.v - 1, `the pilot held the speed: top ${top.toFixed(1)} m/s`);
+    assert.ok(far < WORLD.halfSize, `stayed inside: furthest ${far.toFixed(0)} m of ${WORLD.halfSize}`);
+    assert.ok(Math.max(Math.abs(s.pos.x), Math.abs(s.pos.z)) < WORLD.halfSize - TUNING.edgeMargin, `back toward the centre: (${s.pos.x.toFixed(0)}, ${s.pos.z.toFixed(0)})`);
+  });
+}
+
+test('world edge: dive to 130 m/s toward the north-east corner, then let go: stays inside the bounds, with no event', () => {
+  const start = flying({ pos: { x: 7000, y: 1500, z: 7000 }, heading: 45 * DEG, speed: 90 });
+  let diving = true;
+  const { s, far, top } = flyEdge(start, 120 / DT, (_i, p) => {
+    if (p.speed >= 130) diving = false;
+    return diving ? { ...FULL_THROTTLE, pitch: -1 } : FULL_THROTTLE;
+  });
+  assert.ok(top >= 130, `dived to ${top.toFixed(1)} m/s`);
+  assert.ok(far < WORLD.halfSize, `stayed inside: furthest ${far.toFixed(0)} m of ${WORLD.halfSize}`);
+  assert.ok(Math.max(Math.abs(s.pos.x), Math.abs(s.pos.z)) < WORLD.halfSize - TUNING.edgeMargin, `back toward the centre: (${s.pos.x.toFixed(0)}, ${s.pos.z.toFixed(0)})`);
+});
+
+test('world edge: while the assist turns the plane back, a dive holds its speed instead of speeding up', () => {
+  const start = flying({ pos: { x: WORLD.halfSize - 1000, y: 1500, z: 0 }, heading: 90 * DEG, speed: 100, pitch: -TUNING.maxPitchDeg * DEG });
+  const { s } = flyEdge(start, 5 / DT, () => ({ ...FULL_THROTTLE, pitch: -1 }));
+  assert.ok(s.speed <= 100, `speed ${s.speed.toFixed(2)} m/s`);
+  assert.ok(s.speed > 99, `but the edge does not brake it either: ${s.speed.toFixed(2)} m/s`);
+  assert.ok(s.pos.y < 1400, `the nose stayed down: ${s.pos.y.toFixed(0)} m`);
+});
+
+test('world edge: the turn-back margin is the fixed edgeMargin at cruise and grows with speed past it', () => {
+  const radius = (/** @type {number} */ v) => v * v / (TUNING.kTurn * TUNING.g * Math.tan(TUNING.maxBankDeg * DEG));
+  const rollIn = (/** @type {number} */ v) => v * TUNING.maxBankDeg / TUNING.bankRateDeg;
+  for (const v of [TUNING.vMinAir, 60, 80]) assert.equal(edgeZone(v), TUNING.edgeMargin, `${v} m/s`);
+  let last = 0;
+  for (const v of [90, 100, 110, 120, 130, 140, MAX_SPEED]) {
+    const zone = edgeZone(v);
+    assert.ok(zone >= radius(v) + rollIn(v), `${v} m/s: ${zone.toFixed(0)} m covers the turn radius and the roll-in`);
+    assert.ok(zone > last, `${v} m/s: grows with speed`);
+    last = zone;
+  }
+});
+
 test('world edge: no assist well inside the bounds', () => {
   const s = run(flying({ heading: 90 * DEG }), 10 / DT, () => ({ ...NEUTRAL_INPUT, throttle: 0.6 })).state;
   assert.equal(s.heading, 90 * DEG);
@@ -339,22 +441,78 @@ function fuzzCase(seed) {
   };
 }
 
+/**
+ * The limits every fuzzed state must keep.
+ * @param {PlaneState} s
+ * @param {string} where
+ */
+function assertLimits(s, where) {
+  for (const v of [s.pos.x, s.pos.y, s.pos.z, s.heading, s.pitch, s.bank, s.speed, s.vs]) assert.ok(Number.isFinite(v), where);
+  assert.ok(Math.abs(s.pitch) <= TUNING.maxPitchDeg * DEG + 1e-12, `${where}: pitch ${s.pitch / DEG}°`);
+  assert.ok(Math.abs(s.bank) <= TUNING.maxBankDeg * DEG + 1e-12, `${where}: bank ${s.bank / DEG}°`);
+  assert.ok(s.pos.y <= TUNING.ceiling + 50, `${where}: altitude ${s.pos.y}`);
+  assert.ok(s.pos.y >= WORLD.heightAt(s.pos.x, s.pos.z), `${where}: below the ground`);
+  assert.ok(s.speed <= MAX_SPEED + 1e-9, `${where}: speed ${s.speed}`);
+  if (!s.onGround) assert.ok(s.speed >= TUNING.vMinAir, `${where}: speed ${s.speed} below the floor`);
+}
+
 test('fuzz: 500 seeded random input sequences stay finite and inside the pitch, bank, altitude and speed limits', () => {
-  const maxPitch = TUNING.maxPitchDeg * DEG + 1e-12;
-  const maxBank = TUNING.maxBankDeg * DEG + 1e-12;
-  const maxSpeed = TUNING.vMax + TUNING.g * Math.sin(TUNING.maxPitchDeg * DEG) * TUNING.speedTau + 1e-9; // terminal speed in a full dive
   for (let seed = 1; seed <= 500; seed++) {
     const { start, inputAt } = fuzzCase(seed);
     run(start, 600, (i, s) => {
-      const where = `seed ${seed}, tick ${i}`;
-      for (const v of [s.pos.x, s.pos.y, s.pos.z, s.heading, s.pitch, s.bank, s.speed, s.vs]) assert.ok(Number.isFinite(v), where);
-      assert.ok(Math.abs(s.pitch) <= maxPitch, `${where}: pitch ${s.pitch / DEG}°`);
-      assert.ok(Math.abs(s.bank) <= maxBank, `${where}: bank ${s.bank / DEG}°`);
-      assert.ok(s.pos.y <= TUNING.ceiling + 50, `${where}: altitude ${s.pos.y}`);
-      assert.ok(s.pos.y >= WORLD.heightAt(s.pos.x, s.pos.z), `${where}: below the ground`);
-      assert.ok(s.speed <= maxSpeed, `${where}: speed ${s.speed}`);
-      if (!s.onGround) assert.ok(s.speed >= TUNING.vMinAir, `${where}: speed ${s.speed} below the floor`);
+      assertLimits(s, `seed ${seed}, tick ${i}`);
       return inputAt(i);
     });
+  }
+});
+
+/**
+ * #51: a random start 2.6 to 4 km inside an edge or a corner, at any airborne speed up to the
+ * dive's terminal speed, heading anywhere; then a new random input every half second that
+ * mostly keeps the throttle up and the nose down, so the plane reaches the edge fast. A bump
+ * (the sea, a hill) resets the plane as free flight does ('none' checkpoint).
+ * @param {number} seed
+ * @returns {{ start: PlaneState; inputAt: (i: number) => ControlInput }}
+ */
+function edgeFuzzCase(seed) {
+  const rand = rng(seed);
+  const inset = 2600 + 1400 * rand();
+  const along = (WORLD.halfSize - inset) * (2 * rand() - 1);
+  const side = rand() < 0.5 ? -1 : 1;
+  const corner = rand() < 0.3;
+  const onX = rand() < 0.5;
+  const edge = WORLD.halfSize - inset;
+  const across = corner ? (rand() < 0.5 ? -edge : edge) : along;
+  const x = onX ? side * edge : across;
+  const z = onX ? across : side * edge;
+  const start = flying({
+    pos: { x, y: 600 + 900 * rand(), z },
+    heading: Math.PI * (2 * rand() - 1),
+    speed: TUNING.vMinAir + (MAX_SPEED - TUNING.vMinAir) * rand(),
+  });
+  /** @type {ControlInput} */
+  let current = NEUTRAL_INPUT;
+  return {
+    start,
+    inputAt: (i) => {
+      if (i % 30 === 0) {
+        current = { throttle: 0.5 + 0.5 * rand(), pitch: 1.6 * rand() - 1, bank: 2 * rand() - 1, flaps: rand() < 0.5, gear: rand() < 0.5 };
+      }
+      return current;
+    },
+  };
+}
+
+test('fuzz: 300 seeded fast flights at the world edge stay inside 12,000 m and inside every limit', () => {
+  for (let seed = 1; seed <= 300; seed++) {
+    const { start, inputAt } = edgeFuzzCase(seed);
+    let s = start;
+    for (let i = 0; i < 90 / DT; i++) {
+      const out = AIRPLANE.step(s, inputAt(i), CTX);
+      s = out.events.some((e) => e.type === 'bump') ? AIRPLANE.resetAfterBump(out.state, 'none', WORLD) : out.state;
+      const where = `seed ${seed}, tick ${i}`;
+      assertLimits(s, where);
+      assert.ok(Math.max(Math.abs(s.pos.x), Math.abs(s.pos.z)) < WORLD.halfSize, `${where}: outside the world at (${s.pos.x.toFixed(0)}, ${s.pos.z.toFixed(0)})`);
+    }
   }
 });
