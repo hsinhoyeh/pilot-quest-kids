@@ -118,7 +118,36 @@ export interface VehicleModule<S extends BaseVehicleState = BaseVehicleState> {
   gauges(s: S, phase: Phase): readonly GaugeReading[];
   readonly guidance: GuidanceScript<S>;
   readonly modelId: string;           // view picks the mesh builder by this id
+  /**
+   * Where the camera sits for each view (#106). Optional: a module without it (the rocket,
+   * later) gets DEFAULT_CAMERA_OFFSETS in js/core/camera.js. Every registry module declares it.
+   */
+  readonly cameraOffsets?: CameraOffsets;
 }
+
+/** The camera views, in the order the view button cycles them (#78). */
+export type CameraView = 'cockpit' | 'chase' | 'side' | 'top-down';
+/**
+ * An outside view: the camera on a sphere of `distance` metres round the vehicle's origin,
+ * `azimuthDeg` clockwise from the nose seen from above (180 = behind, -90 = the left side),
+ * `elevationDeg` above the horizon (90 = straight above). It looks at the point `lookUp`
+ * metres above the origin (world up), so a positive value sets the vehicle lower in the picture.
+ */
+export interface OrbitOffset {
+  readonly distance: number; readonly azimuthDeg: number; readonly elevationDeg: number; readonly lookUp: number;
+}
+/** A vehicle's camera offsets, in its mesh's local frame: x right, y up, the nose along -z. */
+export interface CameraOffsets {
+  /** The pilot's (or captain's) eye: today's cockpit or bridge camera. */
+  readonly cockpit: Vec3;
+  readonly chase: OrbitOffset;
+  readonly side: OrbitOffset;
+  readonly topDown: OrbitOffset;
+  /** A box round everything the mesh draws; an outside view never puts the camera inside it. */
+  readonly bounds: { readonly min: Vec3; readonly max: Vec3 };
+}
+/** A camera pose in sim axes (x east, y up, z north): where it is, the point it looks at, its up. */
+export interface CameraPose { readonly pos: Vec3; readonly target: Vec3; readonly up: Vec3 }
 export interface RegistryEntry { readonly id: VehicleId; readonly available: boolean; readonly module?: VehicleModule }
 
 export interface CopilotState {

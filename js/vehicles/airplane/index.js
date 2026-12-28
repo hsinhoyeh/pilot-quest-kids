@@ -3,6 +3,7 @@
 import { resetAfterBump, spawnPlane, stepPlane } from './dynamics.js';
 import { planeGauges } from './gauges.js';
 import { AIRPLANE_GUIDANCE } from './guidance.js';
+import { AIRPLANE_CAMERA } from './camera.js';
 
 /** @typedef {import('../../../types/contracts.js').PlaneState} PlaneState */
 
@@ -16,4 +17,5 @@ export const AIRPLANE = {
   gauges: planeGauges,
   guidance: AIRPLANE_GUIDANCE,
   modelId: 'airplane',
+  cameraOffsets: AIRPLANE_CAMERA,
 };

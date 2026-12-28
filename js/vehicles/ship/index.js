@@ -14,6 +14,7 @@
 import { SHIP_PADS } from '../../world/ship-pads.js';
 import { resetShipAfterBump, spawnShip, stepShip } from './dynamics.js';
 import { berthContact, resetAtDockApproach } from './docking.js';
+import { SHIP_CAMERA } from './camera.js';
 import { shipGauges } from './gauges.js';
 import { createShipArrowTarget, createShipGuidance } from './guidance.js';
 
@@ -50,6 +51,7 @@ export function createShip(pads) {
     gauges: shipGauges,
     guidance: createShipGuidance(pads),
     modelId: 'ship',
+    cameraOffsets: SHIP_CAMERA,
   };
 }
 

@@ -3,9 +3,10 @@
 // three.js's forward, and the wheels sit at local y = 0.
 
 import * as THREE from 'three';
+import { AIRPLANE_CAMERA } from '../vehicles/airplane/camera.js';
 
-/** Where the pilot's eye sits in the aircraft's local frame, in metres. */
-export const COCKPIT_EYE = Object.freeze({ x: 0, y: 2.5, z: -2.6 });
+/** Where the pilot's eye sits in the aircraft's local frame, in metres: the module's cockpit offset (#106). */
+export const COCKPIT_EYE = AIRPLANE_CAMERA.cockpit;
 
 /**
  * @param {number} w
