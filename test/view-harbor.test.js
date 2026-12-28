@@ -194,8 +194,10 @@ test('the triangle lookup reads the same drawn height as a ray down onto the mes
 
 // No cracks (#86): a coastal cell is drawn as smaller sub-cells, its neighbours as two triangles.
 // Where the two meet, each side's own triangles must give the same height along the shared edge.
-// The cell grid and the coastal/whole split are read off the mesh itself (a whole cell holds 2
-// triangles, a split one more), not from terrain-mesh.js, and the drawn height is taken per
+// The coastal/whole split is read off the mesh itself (a whole cell holds 2 triangles, a split
+// one more), not from terrain-mesh.js. The 128-cell grid is the documented value, written here
+// again rather than imported; a mesh on any other grid fails the triangle-count and edge-count
+// checks below. The drawn height is taken per
 // cell, from the triangles whose centroid lies in that cell, so a lookup that picks whichever
 // triangle comes first cannot hide a gap.
 test('coastal and whole terrain cells share a straight edge: the heights on it agree within 1 mm', () => {
@@ -203,7 +205,7 @@ test('coastal and whole terrain cells share a straight edge: the heights on it a
   const H = WORLD.halfSize;
   const cells = 128; // the grid the mesh is documented to use: 2H / 128 per cell side
   const size = (2 * H) / cells;
-  assert.equal(pos.count / 3 >= 2 * cells * cells, true);
+  assert.ok(pos.count / 3 >= 2 * cells * cells, `the mesh has at least 2 triangles per cell of a ${cells}-cell grid (${pos.count / 3} triangles)`);
   /** @type {Map<number, Float64Array[]>} cell index -> triangles, each [x0,y0,z0,x1,y1,z1,x2,y2,z2] in three.js axes */
   const byCell = new Map();
   for (let t = 0; t < pos.count / 3; t++) {
