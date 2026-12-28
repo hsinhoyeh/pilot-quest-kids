@@ -1,7 +1,11 @@
 // water.js — the sea surface (#69, ship slice 3). View code; may import three.
 // One flat plane at WATER_LEVEL (-1 m) over the world and the open sea around it, so the drawn
-// waterline is where the terrain dips under -1 m: the same line `isWater` uses, and the shore
-// the ship bumps is the shore the child sees. The plane costs two triangles in either tier.
+// waterline is where the terrain mesh dips under -1 m. `isWater` uses the same level on
+// heightAt; the mesh follows heightAt more finely at the coast (terrain-mesh.js), and
+// test/view-harbor.test.js pins how closely the two agree: the drawn waterline within 25 m of
+// the isWater shore along the west coast (z -9000..-2000), and every sea sample reachable from
+// the harbor spawn drawn under the water, except within 25 m of the shore, where the ground may
+// break the surface by at most 1.5 m. The plane costs two triangles in either tier.
 // High tier: moving wave crests, a few lines added to the Lambert shader (it keeps three's
 // lighting and fog, so the shared sun and day cycle light the water like the ground). Low
 // tier: a flat tinted plane with the stock material.
