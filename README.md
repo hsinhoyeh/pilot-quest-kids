@@ -3,3 +3,81 @@
 A kid pilot simulator: take off, fly over world landmarks, land safely.
 
 See [PRD](docs/product/kid-pilot-sim.md) and [design](docs/architecture/kid-pilot-sim.md).
+
+## Start screen
+
+The game opens on the start screen. It shows:
+
+- **Vehicle cards**: Airplane and Ship can be picked (the first one, the airplane, is selected at first). Rocket is shown greyed out as "Coming soon" and cannot be picked yet.
+- **Mission** and **Free fly**: one tap on either starts the flight with the vehicle you picked.
+  - *Mission*: you get a target landmark with an arrow that points to it. The ship only visits landmarks that have a ship dock.
+  - *Free fly*: no target and no arrow, just fly.
+- **Language toggle**: switches between Traditional Chinese (zh-TW, with zhuyin) and English. The choice is remembered. The first time, a Chinese-language browser starts in zh-TW and any other browser starts in English.
+- **Passport**: opens your stamps. The back button returns to the start screen.
+
+### Passport and stamps
+
+The passport has one slot per landmark. Every slot shows its landmark's picture, faded when empty. A landmark you have not stamped is an empty slot ("Not visited yet"); a stamped one shows its picture and name in full. There are no scores or counts.
+
+A stamp is a landmark's mark in your passport. You win it in a Mission, for the landmark you were sent to:
+
+- **Airplane**: fly by the landmark, then fly home and land softly on the runway with the gear down. A landing off the runway or with the gear up is a bump and gives no stamp.
+- **Ship**: dock softly at the landmark's ship dock.
+
+Free fly never gives a stamp. Once the vehicle has stopped after a stamp, the flight ends and the passport opens with the new stamp marked. Its back button starts a fresh game. A stamp is never removed.
+
+### Saved data
+
+Your stamps and your language choice are saved in the browser's localStorage on this device, and nowhere else. There are no accounts and no tracking, and the game sends nothing over the network. Clearing the browser's site data erases them, and another browser or device starts empty. If the saved data is ever unreadable, the game keeps a few rolling backup copies of it before saving again.
+
+### Skipping the start screen
+
+Add a flag to the address to go straight into the flight with the airplane:
+
+| Address | Result |
+| --- | --- |
+| `?mode=mission` | Starts a Mission with the airplane. |
+| `?mode=free` | Starts Free fly with the airplane. |
+
+For example `http://127.0.0.1:8000/?mode=free` with `npm run serve`. Any other value, or no flag, shows the start screen. The language is the saved one (or the browser default, as above). The ship is only reachable from the start screen.
+
+## Controls
+
+Each vehicle shows only the controls it has.
+
+| Control | Airplane | Ship |
+| --- | --- | --- |
+| Throttle | yes | yes |
+| Pitch (nose up / down) | yes | no |
+| Bank (turn left / right) | yes | no |
+| Rudder (steer left / right) | no | yes |
+| Flaps | yes | no |
+| Landing gear | yes | no |
+
+### Touch
+
+Controls are drawn on the flight screen. Every touch target is at least 48 px (they are drawn 64 px or larger).
+
+- **Throttle slider**: drag along the vertical slider; top is full power, bottom is idle.
+- **Pitch**: hold the up button (nose up) or the down button (nose down). Airplane only.
+- **Bank / rudder**: hold the left or right button. On the airplane this banks the plane; on the ship it is the rudder.
+- **Flaps** and **gear**: tap the button to switch it on or off. Airplane only.
+
+A held button builds up to full over about 0.3 seconds and drops back to zero when you let go.
+
+### Keyboard
+
+| Action | Keys |
+| --- | --- |
+| Pitch up / down (airplane) | `Up` / `Down` arrows, or `W` / `S` |
+| Bank left / right (airplane), rudder left / right (ship) | `Left` / `Right` arrows, or `A` / `D` |
+| Throttle up (airplane and ship) | `+` or `=`, or `Page Up` |
+| Throttle down (airplane and ship) | `-`, or `Page Down` |
+| Flaps on / off (airplane) | `F` |
+| Gear up / down (airplane) | `G` |
+
+Throttle keys change the throttle gradually (idle to full in about 2 seconds while held). Each press of `F` or `G` flips its switch once.
+
+### Letting go
+
+On the airplane, releasing the pitch and bank controls levels the plane by itself. On the ship, releasing the rudder lets it come back to straight.
