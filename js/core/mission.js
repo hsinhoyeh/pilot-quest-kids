@@ -113,13 +113,16 @@ export function arrowTarget(mission, state) {
 }
 
 /**
- * The arrow for the HUD, or null in free fly (no mission, so no arrow).
+ * The arrow for the HUD, or null in free fly (no mission, so no arrow). `targetOf` says where
+ * it points: the airplane's `arrowTarget` by default; the ship passes its own, which leads to
+ * the target landmark's dock (#70).
  * @param {MissionState | null} mission
  * @param {BaseVehicleState} state
+ * @param {(mission: MissionState, state: BaseVehicleState) => Vec3} [targetOf]
  * @returns {number | null}
  */
-export function missionArrow(mission, state) {
-  return mission === null ? null : arrow(state, arrowTarget(mission, state));
+export function missionArrow(mission, state, targetOf = arrowTarget) {
+  return mission === null ? null : arrow(state, targetOf(mission, state));
 }
 
 /**

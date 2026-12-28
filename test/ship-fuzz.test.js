@@ -18,7 +18,7 @@ import { hullAfloat } from './support/ship-hull.js';
 
 const ship = /** @type {import('../types/contracts.js').VehicleModule<ShipState>} */ (SHIP);
 /** @type {readonly Checkpoint[]} */
-const CHECKPOINTS = ['none', 'none', 'none', 'runway-start', 'approach-start'];
+const CHECKPOINTS = ['none', 'none', 'none', 'runway-start', 'approach-start', 'dock-approach'];
 /** Values a broken adapter might send, besides the honest range. */
 const GARBAGE = [NaN, Infinity, -Infinity, 5, -5, 1e9];
 

@@ -33,11 +33,16 @@ export interface ShipState extends BaseVehicleState {
   readonly throttle: number; readonly rudder: number;
 }
 
-/** 'shore' (#68): a ship's hull touched land, the shore or a pier. */
-export type BumpReason = 'off-runway' | 'hard-landing' | 'gear-up' | 'terrain' | 'shore';
+/**
+ * 'shore' (#68): a ship's hull touched land, the shore or a pier.
+ * 'dock' (#70): a ship came into a berth too fast or at too steep an angle (a hard bump, gentle).
+ */
+export type BumpReason = 'off-runway' | 'hard-landing' | 'gear-up' | 'terrain' | 'shore' | 'dock';
 export type SimEvent =
   | { readonly type: 'liftoff' }
   | { readonly type: 'touchdown'; readonly soft: true }
+  /** A ship came into the berth of a ship pad softly (#70): `at` is the pad's landmark. */
+  | { readonly type: 'docked'; readonly at: LandmarkId }
   | { readonly type: 'bump'; readonly reason: BumpReason };
 
 export interface WorldQuery {
@@ -71,8 +76,11 @@ export type Zone = 'green' | 'yellow' | 'red';
 export interface GaugeReading { readonly kind: 'speed' | 'altitude'; readonly value: number; readonly max: number; readonly zone: Zone }
 
 export type Phase = 'takeoff' | 'cruise' | 'landing' | 'done';
-/** Where a bump puts the vehicle back. 'none' (cruise): it stays where it is, lifted clear. */
-export type Checkpoint = 'runway-start' | 'approach-start' | 'none';
+/**
+ * Where a bump puts the vehicle back. 'none' (cruise): it stays where it is, lifted clear.
+ * 'dock-approach' (#70): the ship's docking steps; back to the start of the mission's target dock's approach.
+ */
+export type Checkpoint = 'runway-start' | 'approach-start' | 'dock-approach' | 'none';
 export interface GuidanceStep<S extends BaseVehicleState> {
   readonly id: string; readonly phase: Phase; readonly icon: string;
   readonly promptKey: StringKey; readonly hintKey: StringKey; readonly hintAfterS: number;
@@ -100,9 +108,13 @@ export interface VehicleModule<S extends BaseVehicleState = BaseVehicleState> {
   /**
    * A calm state after a bump, at `checkpoint`: the checkpoint of the step the co-pilot
    * rewound to (`bumpCheckpoint` in js/core/copilot.js), not the bump reason, so a takeoff
-   * bump and a landing bump with the same reason go to different places (#34).
+   * bump and a landing bump with the same reason go to different places (#34). `mission` is
+   * the flight's mission (null in free fly), so a checkpoint that depends on the target goes
+   * where the co-pilot's steps point: the ship's `dock-approach` is the approach start of the
+   * mission's target dock (#70). A vehicle whose checkpoints do not depend on it (the
+   * airplane) ignores it.
    */
-  resetAfterBump(s: S, checkpoint: Checkpoint, world: WorldQuery): S;
+  resetAfterBump(s: S, checkpoint: Checkpoint, world: WorldQuery, mission?: MissionState | null): S;
   gauges(s: S, phase: Phase): readonly GaugeReading[];
   readonly guidance: GuidanceScript<S>;
   readonly modelId: string;           // view picks the mesh builder by this id

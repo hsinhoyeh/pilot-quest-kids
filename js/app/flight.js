@@ -38,7 +38,7 @@ export function stepFlight(module, state, copilot, input, ctx, mission) {
   }
   const checkpoint = bumpCheckpoint(co.copilot, module.guidance);
   return {
-    state: module.resetAfterBump(out.state, checkpoint, ctx.world),
+    state: module.resetAfterBump(out.state, checkpoint, ctx.world, mission),
     copilot: co.copilot,
     input: NEUTRAL_INPUT,
     lines: co.lines,

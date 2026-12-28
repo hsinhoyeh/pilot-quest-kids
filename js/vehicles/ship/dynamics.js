@@ -15,7 +15,6 @@ import { WATER_LEVEL, warmShore } from '../../world/terrain.js';
 
 /** @typedef {import('../../../types/contracts.js').Checkpoint} Checkpoint */
 /** @typedef {import('../../../types/contracts.js').ControlInput} ControlInput */
-/** @typedef {import('../../../types/contracts.js').GaugeReading} GaugeReading */
 /** @typedef {import('../../../types/contracts.js').ShipState} ShipState */
 /** @typedef {import('../../../types/contracts.js').SimEvent} SimEvent */
 /** @typedef {import('../../../types/contracts.js').SpawnPoint} SpawnPoint */
@@ -293,7 +292,9 @@ function openPose(world, x, z, heading) {
 /**
  * A calm ship after a bump, at the co-pilot's checkpoint (#34). 'none' keeps it where it
  * was, moved the least distance to open water and turned toward the longest clear run. Any
- * other checkpoint is the home checkpoint: the world's harbor spawn. Stopped, throttle idle,
+ * other checkpoint is the home checkpoint: the world's harbor spawn. (`dock-approach`, the
+ * docking steps' checkpoint, is the module's: index.js puts the ship at a dock's approach
+ * start, #70, and comes here only when there are no docks.) Stopped, throttle idle,
  * rudder centred, level; the tick carries on.
  * @param {ShipState} s
  * @param {Checkpoint} checkpoint
@@ -306,17 +307,4 @@ export function resetShipAfterBump(s, checkpoint, world) {
   if (pose) return { ...s, ...calm, pos: { x: pose.x, y: WATER_LEVEL, z: pose.z }, heading: pose.heading };
   const home = world.harborSpawn;
   return { ...s, ...calm, pos: { ...home.pos }, heading: home.heading };
-}
-
-/**
- * Speed against the top speed, and a zero altitude (it floats). Zones come with the
- * guidance script (#70).
- * @param {ShipState} s
- * @returns {readonly GaugeReading[]}
- */
-export function shipGauges(s) {
-  return [
-    { kind: 'speed', value: s.speed, max: TUNING.vMax, zone: 'green' },
-    { kind: 'altitude', value: 0, max: 1, zone: 'green' },
-  ];
 }

@@ -26,6 +26,7 @@ import { renderTargetCard } from '../ui/target-card.js';
 import { createView } from '../view/scene.js';
 import { REGISTRY, spawnVehicle } from '../vehicles/registry.js';
 import { LANDING_TUNING } from '../vehicles/airplane/guidance.js';
+import { SHIP_ORDER, shipArrowTarget } from '../vehicles/ship/index.js';
 import { ORDER } from '../world/landmarks.js';
 import { HARBOR_SPAWN, HOME_RUNWAY_START, WORLD } from '../world/terrain.js';
 import { inApproachCorridor } from '../world/approach.js';
@@ -138,9 +139,12 @@ function startFlight(doc, mode, vehicle, registry, i18n, port, onLanded) {
   const controlsRoot = doc.getElementById('controls');
   const touch = controlsRoot ? attachTouch(controlsRoot, i18n, module.controls) : null;
 
-  // Free fly has no mission at all; a mission picks the first landmark without a stamp.
+  // Free fly has no mission at all; a mission picks the first landmark without a stamp. The
+  // ship only visits the landmarks with a ship pad, and its arrow leads to their docks (#70).
+  const order = vehicle === 'ship' ? SHIP_ORDER : ORDER;
+  const arrowTargetOf = vehicle === 'ship' ? shipArrowTarget : undefined;
   /** @type {import('../../types/contracts.js').MissionState | null} */
-  let mission = mode === 'mission' ? createMission(pickTarget(loadSave(port).save.stamps, ORDER)) : null;
+  let mission = mode === 'mission' ? createMission(pickTarget(loadSave(port).save.stamps, order)) : null;
   const copilotBubble = doc.getElementById('copilot');
   const hud = doc.getElementById('hud');
   let copilot = createCopilot(mission === null ? 'free' : 'mission', state.tick);
@@ -192,7 +196,7 @@ function startFlight(doc, mode, vehicle, registry, i18n, port, onLanded) {
   /** @param {number} steps fixed steps run since the last draw */
   const draw = (steps) => {
     touch?.sync(controls.input);
-    const arrow = missionArrow(mission, state);
+    const arrow = missionArrow(mission, state, arrowTargetOf);
     const phase = module.guidance[copilot.mode][copilot.stepIndex]?.phase ?? 'done';
     if (hud) renderHud(hud, module.gauges(state, phase), arrow);
     if (celebration && flybyLeft > 0 && (flybyLeft -= steps * DT) <= 0) clearFlyby(celebration);
