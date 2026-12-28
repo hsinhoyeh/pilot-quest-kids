@@ -12,7 +12,7 @@ register('./support/three-hook.js', import.meta.url);
 
 const THREE = await import('three');
 const {
-  CAMERA_CLEARANCE, DEFAULT_CAMERA_OFFSETS, FRAME_HALF_ANGLE_DEG, VIEWS,
+  DEFAULT_CAMERA_OFFSETS, FRAME_HALF_ANGLE_DEG, VIEWS,
   boundsRadius, cameraOffsetsOf, cameraPose, defaultView, toLocal,
 } = await import('../js/core/camera.js');
 const { AIRPLANE } = await import('../js/vehicles/airplane/index.js');
@@ -31,6 +31,12 @@ const { vehicleModel } = await import('../js/view/vehicle-models.js');
 /** @typedef {Pick<import('../types/contracts.js').VehicleModule, 'cameraOffsets'>} WithOffsets */
 
 const DEG = Math.PI / 180;
+/**
+ * The clearance (m) the camera must keep above the ground and the water: a fixed number, not
+ * the implementation's CAMERA_CLEARANCE, so lowering that constant turns these tests red. The
+ * camera's near plane is 0.3 m.
+ */
+const MIN_CLEARANCE_M = 1;
 
 /**
  * @param {Partial<BaseVehicleState> & { pos: Vec3 }} s
@@ -300,7 +306,7 @@ for (const { id, mod, poses } of VEHICLES) {
         for (const v of [p.pos, p.target, p.up]) {
           for (const n of [v.x, v.y, v.z]) assert.ok(Number.isFinite(n), `${label}: finite`);
         }
-        const floor = Math.max(WORLD.heightAt(p.pos.x, p.pos.z), WATER_LEVEL) + CAMERA_CLEARANCE;
+        const floor = Math.max(WORLD.heightAt(p.pos.x, p.pos.z), WATER_LEVEL) + MIN_CLEARANCE_M;
         assert.ok(p.pos.y >= floor - 1e-9, `${label}: camera y ${p.pos.y.toFixed(2)} below floor ${floor.toFixed(2)}`);
         assert.ok(Math.abs(len(p.up) - 1) < 1e-9, `${label}: up is a unit vector`);
         const fwd = sub(p.target, p.pos);
@@ -379,6 +385,6 @@ test('a camera that would sink into a hill rises over it, still looking at the v
   const wall = { ...WORLD, heightAt: (/** @type {number} */ x, /** @type {number} */ z) => (z < -5 ? 60 : 0) };
   const s = state({ pos: { x: 0, y: 3, z: 0 }, heading: 0 });
   const p = cameraPose('chase', s, AIRPLANE, wall);
-  assert.ok(p.pos.y >= wall.heightAt(p.pos.x, p.pos.z) + CAMERA_CLEARANCE - 1e-9, `camera y ${p.pos.y}`);
+  assert.ok(p.pos.y >= wall.heightAt(p.pos.x, p.pos.z) + MIN_CLEARANCE_M - 1e-9, `camera y ${p.pos.y}`);
   assert.ok(angleDeg(sub(p.target, p.pos), sub(s.pos, p.pos)) <= 20, 'still looks at the plane');
 });
