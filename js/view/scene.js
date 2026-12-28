@@ -2,20 +2,17 @@
 // Slice 3: the home runway, a box plane and a cockpit camera riding in it.
 // Slice 9: hills, landmarks, clouds, sea, the sky dome with the moving sun, and quality
 // tiers picked from the first seconds of frame times (quality.js).
+// #69: the vehicle's modelId picks its mesh and camera, and what is drawn comes from
+// buildStage (stage.js): water at the water level, and the harbor for the ship.
 //
 // Sim axes are x east, y up, z north; three.js draws them as (x, y, -z) so that
 // "north" is the camera's default forward (-z) and east is on the right.
 
 import * as THREE from 'three';
-import { lerpState } from '../core/clock.js';
-import { LANDMARKS } from '../world/landmarks.js';
-import { RUNWAY } from '../world/terrain.js';
-import { COCKPIT_EYE, buildAircraftMesh } from './aircraft-mesh.js';
-import { buildLandmarks } from './landmark-models.js';
+import { DT, lerpState } from '../core/clock.js';
 import { MEASURE_MS, TIERS, chooseTier } from './quality.js';
-import { buildClouds, buildSea, buildSky } from './sky.js';
-import { buildGlidePathMarker, buildRunwayOutline } from './landing-aids.js';
-import { buildRunwayMesh, buildTerrainMesh } from './terrain-mesh.js';
+import { buildSky } from './sky.js';
+import { buildStage } from './stage.js';
 
 /** @typedef {import('../../types/view.js').View} View */
 /** @typedef {import('../../types/contracts.js').Tier} Tier */
@@ -39,16 +36,16 @@ export function createView() {
   let canvasEl = null;
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(60, 1, 0.3, 30000);
-  const aircraft = new THREE.Group();
-  aircraft.rotation.order = 'YXZ'; // heading, then pitch, then bank
+  const vehicle = new THREE.Group();
+  vehicle.rotation.order = 'YXZ'; // heading, then pitch, then bank
   const hemi = new THREE.HemisphereLight(0xffffff, 0x5a8f4a, 1);
   const sun = new THREE.DirectionalLight(0xffffff, 1);
   const fog = new THREE.Fog(0xffffff, TIERS.high.fogNear, TIERS.high.fogFar);
   const bg = new THREE.Color();
   const sky = buildSky();
   const eye = new THREE.Vector3();
-  /** @type {THREE.InstancedMesh | null} */
-  let clouds = null;
+  /** @type {import('./stage.js').Stage | null} */
+  let stage = null;
   let width = 0;
   let height = 0;
   // Auto tier: frame times over the first MEASURE_MS, unless setTier was called first.
@@ -64,7 +61,7 @@ export function createView() {
   function applyTier(t) {
     const cfg = TIERS[t];
     renderer?.setPixelRatio(pixelRatioFor(t));
-    if (clouds) clouds.count = cfg.clouds;
+    stage?.setTier(t);
     fog.near = cfg.fogNear;
     fog.far = cfg.fogFar;
     width = 0; // force a resize at the new ratio
@@ -82,8 +79,6 @@ export function createView() {
       applyTier(chooseTier(frameTimes));
     }
   }
-  /** @type {THREE.Object3D | null} */
-  let glidePath = null;
 
   function fitToCanvas() {
     if (!renderer || !canvasEl) return;
@@ -99,22 +94,18 @@ export function createView() {
 
   return {
     init(canvas, world, modelId) {
-      void modelId; // one aircraft model so far; the registry's modelId picks it later
       canvasEl = canvas;
       renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
       renderer.setPixelRatio(pixelRatioFor('high'));
       scene.fog = fog;
       scene.background = bg;
-      clouds = buildClouds(world);
-      glidePath = buildGlidePathMarker(world);
-      scene.add(
-        sky.object, hemi, sun, buildTerrainMesh(world), buildSea(world), buildRunwayMesh(RUNWAY),
-        buildRunwayOutline(RUNWAY), glidePath, buildLandmarks(LANDMARKS, world), clouds,
-      );
-      aircraft.add(buildAircraftMesh());
-      camera.position.set(COCKPIT_EYE.x, COCKPIT_EYE.y, COCKPIT_EYE.z);
-      aircraft.add(camera);
-      scene.add(aircraft);
+      stage = buildStage(world, modelId); // throws on a modelId with no mesh
+      stage.setTier('high'); // until measuring (or ?tier=) picks one
+      scene.add(sky.object, hemi, sun, ...stage.objects);
+      vehicle.add(stage.vehicle);
+      camera.position.set(stage.eye.x, stage.eye.y, stage.eye.z);
+      vehicle.add(camera);
+      scene.add(vehicle);
       fitToCanvas();
     },
 
@@ -131,12 +122,13 @@ export function createView() {
       sun.intensity = 2 * light.sunIntensity;
       sun.position.set(light.sunDir.x, Math.max(light.sunDir.y, MIN_LIGHT_Y), -light.sunDir.z);
 
-      if (glidePath) glidePath.visible = frame.glidePath;
+      if (stage) stage.glidePath.visible = frame.glidePath;
       const s = lerpState(frame.prev, frame.vehicle, alpha);
-      aircraft.position.set(s.pos.x, s.pos.y, -s.pos.z);
-      aircraft.rotation.set(s.pitch, -s.heading, -s.bank);
-      aircraft.updateMatrixWorld();
+      vehicle.position.set(s.pos.x, s.pos.y, -s.pos.z);
+      vehicle.rotation.set(s.pitch, -s.heading, -s.bank);
+      vehicle.updateMatrixWorld();
       sky.update(light, camera.getWorldPosition(eye));
+      stage?.water.update(s.tick * DT, eye);
       renderer.render(scene, camera);
     },
 
