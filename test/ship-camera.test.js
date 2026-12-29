@@ -1,8 +1,9 @@
 // The ship's camera views (#108, camera views slice C; feature request #78): the outside views
-// tuned for an 80 m × 20 m hull in the harbor, at the four docks and alongside the quay. Every
+// tuned for an 80 m × 20 m hull in the harbor and at the four docks (#108); a few poses
+// alongside the quay also let the quay and terminal guards run. Every
 // threshold here is a literal number written for the harbor as it is drawn (js/view/harbor.js:
 // the quay deck's top at 1.2 m with its painted edge strip up to 1.4 m, the terminal 14 m high,
-// the lighthouse about 25 m, the berths), not read from the implementation's constants, so retuning
+// the lighthouse 25.2 m, the berths), not read from the implementation's constants, so retuning
 // the offsets cannot move the goalposts. The poses are projected with the real vendored Three.js
 // camera (60° vertical field of view, 16:9 and 4:3).
 import { test } from 'node:test';
@@ -83,16 +84,22 @@ function framing(view, s, aspect) {
 }
 
 /**
- * The ship alongside the quay, hull 1 m off the waterline (centre 11 m off), both ways along it
- * and across it: the quay deck, the terminal and the lighthouse (z = -5,650) are all within
- * reach of an outside camera from here, which no dock or harbor spawn pose is.
+ * The ship alongside the quay, afloat: bow north and bow south with the hull 1 m off the
+ * waterline (centre 11 m off) at three places along it, and two poses 22 m off, a little off
+ * the line of the quay (heading 195 and 165 degrees), from which an outside camera reaches the
+ * quay deck (chase, from z -5650) and the terminal (side, from z -5550). No dock or harbor
+ * spawn pose reaches either. Every one is checked afloat in the test below.
  * @type {{ label: string, s: BaseVehicleState }[]}
  */
-const QUAYSIDE = [-5500, -5650, -5400].flatMap((z) => [0, Math.PI, Math.PI / 2, -Math.PI / 2].map((h) => ({
-  label: `quayside z ${z} hdg ${h.toFixed(2)}`, s: at({ x: SHORE_X - 11, y: WATER_LEVEL, z }, h),
-})));
+const QUAYSIDE = [
+  ...[-5500, -5650, -5400].flatMap((z) => [0, Math.PI].map((h) => ({
+    label: `quayside z ${z} hdg ${h.toFixed(2)}`, s: at({ x: SHORE_X - 11, y: WATER_LEVEL, z }, h),
+  }))),
+  { label: 'quayside z -5650 hdg 195deg', s: at({ x: SHORE_X - 22, y: WATER_LEVEL, z: -5650 }, 195 * DEG) },
+  { label: 'quayside z -5550 hdg 165deg', s: at({ x: SHORE_X - 22, y: WATER_LEVEL, z: -5550 }, 165 * DEG) },
+];
 
-/** Every place the ship is judged: the harbor spawn and each dock, both ways along the quay. */
+/** Every place the ship is judged: the harbor spawn and each dock, both ways along the quay, and alongside the quay. */
 const PLACES = [
   { label: 'harbor spawn', s: at(HARBOR_SPAWN.pos, HARBOR_SPAWN.heading) },
   ...SHIP_PADS.flatMap((pad) => [0, Math.PI].map((h) => ({
@@ -101,11 +108,25 @@ const PLACES = [
   ...QUAYSIDE,
 ];
 
+test('every judged place is afloat: all nine hull points are on water', () => {
+  for (const { label, s } of PLACES) {
+    // The 80 m x 20 m hull's corners and mid points, written out: local x right, z along the
+    // nose (-z is the bow), rotated by the heading as in framing() (heading clockwise from north).
+    const cos = Math.cos(s.heading);
+    const sin = Math.sin(s.heading);
+    for (const [lx, lz] of [[-10, -40], [0, -40], [10, -40], [-10, 0], [0, 0], [10, 0], [-10, 40], [0, 40], [10, 40]]) {
+      const x = s.pos.x + lx * cos - lz * sin;
+      const z = s.pos.z - lx * sin - lz * cos;
+      assert.ok(WORLD.isWater(x, z), `${label}: hull point (${lx}, ${lz}) at x ${x.toFixed(1)}, z ${z.toFixed(1)} is not on water`);
+    }
+  }
+});
+
 test('the ship starts in the chase view', () => {
   assert.equal(defaultView('ship'), 'chase');
 });
 
-test('chase: the hull sits in the lower third of the picture, whole, at every dock and the harbor', () => {
+test('chase: the hull sits in the lower third of the picture, whole, at every dock, the harbor and alongside the quay', () => {
   for (const aspect of [16 / 9, 4 / 3]) {
     for (const { label, s } of PLACES) {
       const f = framing('chase', s, aspect);
@@ -165,6 +186,8 @@ test('docked bow north, the side camera is out over the water, off the quay', ()
 });
 
 test('no outside camera at a dock, the harbor or alongside the quay is inside the quay, a berth, the terminal or a landmark pad', () => {
+  // How often each guard's branch ran: a guard that never runs proves nothing.
+  const ran = { deck: 0, terminal: 0 };
   for (const view of VIEWS) {
     if (view === 'cockpit') continue;
     for (const { label, s } of PLACES) {
@@ -172,13 +195,17 @@ test('no outside camera at a dock, the harbor or alongside the quay is inside th
       const onQuayStrip = p.x >= SHORE_X && p.x <= SHORE_X + 45 && Math.abs(p.z + 5500) <= 160;
       const onBerth = p.x >= SHORE_X && p.x <= SHORE_X + 25 && SHIP_PADS.some((pad) => Math.abs(p.z - pad.dockPos.z) <= 55);
       // The deck is 1.2 m high and its painted edge strip 1.4 m: clear the higher, by 1 m.
+      if (onQuayStrip || onBerth) ran.deck++;
       if (onQuayStrip || onBerth) assert.ok(p.y >= 1.4 + 1, `${view} ${label}: ${p.y.toFixed(1)} m is inside or on the deck (edge strip top 1.4 m)`);
       const inTerminal = p.x >= SHORE_X + 58 && p.x <= SHORE_X + 97 && Math.abs(p.z + 5500) <= 52;
+      if (inTerminal) ran.terminal++;
       if (inTerminal) assert.ok(p.y >= 14 + 1, `${view} ${label}: inside the terminal (14 m)`);
-      // The lighthouse (a 6 m square tower about 25 m high, 5 to 11 m inland of the waterline, 150 m
+      // The lighthouse (a 6 m square tower, top at 25.2 m, 5 to 11 m inland of the waterline, 150 m
       // south of the quay's middle): the camera is neither in it nor within 1 m of it below its top.
+      // This runs for no judged pose yet: every afloat pose that reaches the tower puts the chase or
+      // side camera inside it (bug #161, which adds that pose). It has no ran-at-least-once assert.
       const nearLighthouse = p.x >= SHORE_X + 4 && p.x <= SHORE_X + 12 && Math.abs(p.z - (-5500 - 150)) <= 4;
-      if (nearLighthouse) assert.ok(p.y >= 25 + 1, `${view} ${label}: ${p.y.toFixed(1)} m is inside or beside the lighthouse (25 m)`);
+      if (nearLighthouse) assert.ok(p.y >= 25.2 + 1, `${view} ${label}: ${p.y.toFixed(1)} m is inside or beside the lighthouse (top 25.2 m)`);
       // The landmark stands 248 m inland of the waterline: the camera never gets within 100 m of it.
       for (const pad of SHIP_PADS) {
         assert.ok(Math.hypot(p.x - pad.pos.x, p.z - pad.pos.z) >= 100, `${view} ${label}: within 100 m of the ${pad.landmarkId} model`);
@@ -187,4 +214,6 @@ test('no outside camera at a dock, the harbor or alongside the quay is inside th
       assert.ok(p.y >= Math.max(WORLD.heightAt(p.x, p.z), WATER_LEVEL) + 1 - 1e-9, `${view} ${label}: above the ground`);
     }
   }
+  assert.ok(ran.deck > 0, 'the deck guard ran for at least one pose');
+  assert.ok(ran.terminal > 0, 'the terminal guard ran for at least one pose');
 });
