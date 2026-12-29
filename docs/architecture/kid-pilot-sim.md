@@ -90,9 +90,10 @@ There are nine components. They are listed in dependency order.
    - **Level assist:** when pitch or bank input is near zero, that angle decays to 0 with a time constant of about 0.8 s (S2: releasing the controls levels the plane).
    - **Soft limits:**
      - Above the 1,500 m ceiling, the nose lowers.
-     - Within the edge zone of the world edge, assist banks the plane back toward the center. There is no wall and no failure.
-       - The zone is `edgeZone(speed)`: the larger of 1 km (`edgeMargin`) and `(1 + √½)·R` plus the straight run while the bank rolls from one full bank to the other plus 100 m (`edgeSpare`), where `R = speed²/(kTurn·g·tan(maxBank))` is the radius of the full-bank turn. It is exactly 1 km up to about 88 m/s, 1,462 m at 110 m/s and 2,285 m at 141 m/s.
+     - Inside the edge zone near the world edge, assist banks the plane back toward the center. There is no wall and no failure.
+       - The zone is `edgeZone(speed)`: the larger of 1 km (`edgeMargin`) and `(1 + √½)·R` plus the straight run while the bank rolls from one full bank to the other plus 100 m (`edgeSpare`), where `R = speed²/(kTurn·g·tan(maxBank))` is the radius of the full-bank turn. It is exactly 1 km up to about 88 m/s, 1,462 m at 110 m/s and 2,285 m at 141 m/s (about the top speed of a sustained dive, 140.8 m/s).
        - While the plane is in the zone and still heads away from the center, its speed does not grow (throttle or a dive cannot add speed), so the turn back stays inside the zone it started from. Once it points inward again, the throttle works as anywhere else.
+       - The zone test has no hysteresis. Because the zone grows with speed, a plane near the zone's boundary can drop in and out of it on consecutive ticks, tens of times in one long dive along the edge, so its speed gain can stutter. Hysteresis (#104) is a follow-up only if that stutter is visible on the tablet.
    - **Ground contact** is classified in one pure function, `classifyContact`:
 
      | Contact | Result |
