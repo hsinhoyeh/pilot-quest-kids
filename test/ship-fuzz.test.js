@@ -122,6 +122,8 @@ function check(s, where) {
   assert.ok(Math.abs(s.pos.x) <= WORLD.halfSize && Math.abs(s.pos.z) <= WORLD.halfSize, `${where}: inside the world (${s.pos.x.toFixed(0)}, ${s.pos.z.toFixed(0)})`);
   assert.ok(afloat(s), `${where}: hull on water (${s.pos.x.toFixed(1)}, ${s.pos.z.toFixed(1)})`);
   assert.ok(s.speed >= 0 && s.speed <= TUNING.vMax, `${where}: speed in range (${s.speed})`);
+  // The stored throttle is the clamped command: literal bounds, not read back from the code under test.
+  assert.ok(s.throttle >= 0 && s.throttle <= 1, `${where}: throttle in [0, 1] (${s.throttle})`);
 }
 
 /** Per-seed floor: every seed must meet the shore at least once, not just the total. */
