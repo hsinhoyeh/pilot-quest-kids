@@ -1,10 +1,11 @@
 // The ship never shows the glide-path hoops (#130). The ship fits the 60,000 triangle budget
-// only because those hoops stay hidden (60,216 with them shown), so a stepped ship state must
+// only because those hoops stay hidden (60,216 in the high tier with them shown, 55,608 hidden), so a stepped ship state must
 // never count as "in the approach corridor": it is always onGround, whatever the world says.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { SHIP } from '../js/vehicles/ship/index.js';
+import { TUNING } from '../js/vehicles/ship/dynamics.js';
 import { WORLD } from '../js/world/terrain.js';
 import { inApproachCorridor } from '../js/world/approach.js';
 import { DT } from '../js/core/clock.js';
@@ -32,15 +33,22 @@ test('control: the marker shows for an airborne state at that pose and not for a
   assert.equal(inApproachCorridor(inCorridor(true)), false);
 });
 
-test('a ship stepped inside the corridor stays onGround, so the hoops never show', () => {
-  let s = inCorridor(true);
-  for (let i = 0; i < 300; i++) {
-    const r = ship.step(s, { ...NEUTRAL_INPUT, throttle: 1 }, { world: SEA, dt: DT });
-    s = r.state;
-    assert.equal(s.onGround, true, `tick ${s.tick}`);
-    assert.equal(inApproachCorridor(s), false, `tick ${s.tick}`);
+test('control: the corridor edges, 600 m either side and from 401 m to 6,400 m south of the runway start', () => {
+  const at = (x, z) => inApproachCorridor({ ...inCorridor(false), pos: { x, y: -1, z } });
+  for (const [x, z] of [[-600, -3400], [600, -3400], [0, -6400], [0, -401]]) assert.equal(at(x, z), true, `${x} ${z}`);
+  for (const [x, z] of [[-601, -3400], [601, -3400], [0, -6401], [0, -400]]) assert.equal(at(x, z), false, `${x} ${z}`);
+});
+
+test('a ship stepped inside the corridor stays onGround at any speed and rudder, so the hoops never show', () => {
+  for (const bank of [0, 0.5]) {
+    let s = { ...inCorridor(true), speed: TUNING.vMax };
+    for (let i = 0; i < 300; i++) {
+      s = ship.step(s, { ...NEUTRAL_INPUT, throttle: 1, bank }, { world: SEA, dt: DT }).state;
+      assert.equal(s.onGround, true, `bank ${bank} tick ${s.tick}`);
+      assert.equal(inApproachCorridor(s), false, `bank ${bank} tick ${s.tick}`);
+    }
+    assert.ok(s.pos.z > -3400, `bank ${bank}: the ship moved north`);
   }
-  assert.ok(s.pos.z > -3400, 'the ship moved north within the corridor');
 });
 
 test('the real world has no water in the corridor, so a real ship never gets there', () => {
