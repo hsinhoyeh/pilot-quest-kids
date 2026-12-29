@@ -16,7 +16,7 @@ import { HARBOR_SPAWN, HOME_RUNWAY_START } from '../js/world/terrain.js';
 /** @typedef {import('../types/contracts.js').ModelId} ModelId */
 
 /**
- * A model id the registry does not ship yet (M1 and M2 add them to ModelId), for the fixtures.
+ * A model id the registry does not ship yet (M2 adds 'ferry' to ModelId), for the fixtures.
  * @param {string} id
  * @returns {ModelId}
  */
@@ -44,10 +44,10 @@ test('the default model\'s module is today\'s module: resolveModel(airplane, "ai
   assert.equal(entryOf('rocket').models, undefined, 'the rocket lists no models');
 });
 
-test('every available vehicle lists its models; the models shipped today are the two defaults', () => {
+test('every available vehicle lists its models; the models shipped today are the two defaults and the A350-1000', () => {
   assert.deepEqual(REGISTRY.filter((e) => e.available).map((e) => e.id), ['airplane', 'ship']);
   for (const e of REGISTRY.filter((r) => r.available)) assert.ok(e.models, `${e.id}: lists models`);
-  assert.deepEqual(ALL.map((m) => m.spec.id), ['airplane', 'ship']);
+  assert.deepEqual(ALL.map((m) => m.spec.id), ['airplane', 'a350-1000', 'ship']);
 });
 
 test('model ids are unique across vehicles, and every default model\'s id is its vehicle\'s id', () => {
@@ -76,9 +76,9 @@ test('every model has a card picture under assets/models/', () => {
 const PLANE_DEFAULT = /** @type {ModelEntry} */ (entryOf('airplane').models?.[0]);
 const SHIP_DEFAULT = /** @type {ModelEntry} */ (entryOf('ship').models?.[0]);
 /** @type {ModelEntry} */
-const A350_ON = { spec: { ...PLANE_DEFAULT.spec, id: futureId('a350-1000') }, module: AIRPLANE };
+const A350_ON = { spec: { ...PLANE_DEFAULT.spec, id: 'a350-1000' }, module: AIRPLANE };
 /** @type {ModelEntry} */
-const A350_OFF = { spec: { ...PLANE_DEFAULT.spec, id: futureId('a350-1000'), available: false }, module: AIRPLANE };
+const A350_OFF = { spec: { ...PLANE_DEFAULT.spec, id: 'a350-1000', available: false }, module: AIRPLANE };
 /** @type {ModelEntry} */
 const FERRY_ON = { spec: { ...SHIP_DEFAULT.spec, id: futureId('ferry') }, module: SHIP };
 /** @type {RegistryEntry} */
