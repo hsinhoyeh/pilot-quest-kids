@@ -184,3 +184,19 @@ test('start: a card tap reports the vehicle through onSelect, so the caller can 
   cards.find((c) => c.attrs['data-vehicle'] === 'rocket')?.click(); // disabled: not reported
   assert.deepEqual(picked, ['ship']);
 });
+
+test('start: the foot of the screen shows the not-affiliated note, in English and in zh-TW with zhuyin ruby', () => {
+  const en = setup('en').root;
+  const about = byClass(en, 'start-about');
+  assert.equal(about.length, 1);
+  assert.equal(about[0]?.tag, 'p', 'a paragraph, not a button');
+  assert.equal(about[0]?.textContent, EN.about_notAffiliated);
+  assert.equal(en.children[en.children.length - 1], about[0], 'the last thing on the screen');
+
+  const zh = byClass(setup('zh-tw').root, 'start-about');
+  assert.equal(zh.length, 1);
+  const html = zh[0]?.innerHTML ?? '';
+  const han = [...ZH_TW.about_notAffiliated].filter((ch) => /\p{Script=Han}/u.test(ch)).length;
+  assert.ok(han > 20);
+  assert.equal((html.match(/class="zy-c"/g) ?? []).length, han, 'zhuyin over every Chinese character');
+});

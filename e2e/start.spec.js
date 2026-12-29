@@ -113,3 +113,28 @@ test('the chosen vehicle is still chosen after a reload, and a fresh visit still
   await expect(page.locator('.vehicle-card[data-vehicle="ship"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.vehicle-card[data-vehicle="airplane"]')).toHaveAttribute('aria-pressed', 'false');
 });
+
+test('the not-affiliated note is on the start screen in both languages, readable and inside the screen', async ({ page }, info) => {
+  await page.goto('/');
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  const about = page.locator('#start .start-about');
+  const html = page.locator('html');
+  const check = async (/** @type {string} */ lang) => {
+    await expect(html).toHaveAttribute('lang', lang);
+    await expect(about).toBeVisible();
+    const box = await about.boundingBox();
+    const vp = page.viewportSize();
+    expect(box?.y ?? -1).toBeGreaterThanOrEqual(0);
+    expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(vp?.height ?? 0);
+    expect(Number.parseFloat(await about.evaluate((e) => getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(16);
+  };
+  await check('en');
+  await expect(about).toContainText('not affiliated with an aircraft maker');
+  await page.screenshot({ path: info.outputPath('about-en.png') });
+  await page.locator('.lang-toggle').click();
+  await check('zh-Hant-TW');
+  expect((await about.locator('.zy-c').allTextContents()).join('')).toContain('關係'); // the characters, apart from their zhuyin
+  expect(await about.locator('.zy').count()).toBeGreaterThan(20); // zhuyin over the characters
+  await page.screenshot({ path: info.outputPath('about-zh.png') });
+});

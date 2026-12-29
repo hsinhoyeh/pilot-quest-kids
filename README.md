@@ -94,3 +94,11 @@ Throttle keys change the throttle gradually (idle to full in about 2 seconds whi
 ### Letting go
 
 On the airplane, releasing the pitch and bank controls levels the plane by itself. On the ship, releasing the rudder lets it come back to straight.
+
+## Not affiliated
+
+The start screen shows this note at its foot, in both languages:
+
+> Aircraft names are only labels. The airlines and ferry lines here are made up. This game is not affiliated with an aircraft maker, an airline or a ferry operator.
+>
+> 飛機的名字只是標籤。這裡的航空公司和渡輪公司都是編出來的，和任何飛機廠、航空公司或渡輪公司沒有關係。
