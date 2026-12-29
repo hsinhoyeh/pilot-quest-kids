@@ -98,6 +98,19 @@ Throttle keys change the throttle gradually (idle to full in about 2 seconds whi
 
 On the airplane, releasing the pitch and bank controls levels the plane by itself. On the ship, releasing the rudder lets it come back to straight.
 
+## Models
+
+Each vehicle comes in two models. Pick one on the model cards (see "Start screen"); the game remembers the model you chose for each vehicle. A model changes how the vehicle looks, how its camera sits and how it feels to drive. It never changes the guided steps, the co-pilot's prompts, the gauge zones or what wins a stamp, so every model can finish every mission.
+
+| Vehicle | Model (card name) | What it is like |
+| --- | --- | --- |
+| Airplane | Little plane (小飛機), the default | The box plane the game started with. |
+| Airplane | A350-1000 | A bigger white twin-engine jet painted for the made-up airline "Cloud Bunny Air" (雲朵兔航空). It is heavier: it gathers speed and slows down more slowly (a top speed of 100 m/s against 90), pitches and rolls more gently and turns in wider circles. Its camera stands farther back. |
+| Ship | Cruise ship (郵輪), the default | The 80 m cruise ship the game started with. |
+| Ship | Ferry (渡輪) | A shorter, 60 m ferry sailing for the made-up "Bubble Ferry" (泡泡渡輪). It speeds up quicker, has a higher top speed (18 m/s against 16) and a quicker rudder, and turns faster at speed. At docking speed it turns about as slowly as the cruise ship, so docking feels the same. |
+
+Every model's name here is a label; the airlines and ferry lines are made up (see the note below).
+
 ## Not affiliated
 
 The start screen shows this note at its foot, in both languages:
