@@ -9,6 +9,7 @@ See [PRD](docs/product/kid-pilot-sim.md) and [design](docs/architecture/kid-pilo
 The game opens on the start screen. It shows:
 
 - **Vehicle cards**: Airplane and Ship can be picked (the first one, the airplane, is selected at first). Rocket is shown greyed out as "Coming soon" and cannot be picked yet.
+- **Model cards**: a second row of big cards under the vehicle cards, one per model of the vehicle you picked (a picture and a name; zh-TW with zhuyin). The default model is selected at first, and each vehicle remembers the model you chose last. The row only appears when the picked vehicle has two or more models (the airplane has the little plane and the A350-1000; the ship has the cruise ship and the ferry).
 - **Mission** and **Free fly**: one tap on either starts the flight with the vehicle you picked.
   - *Mission*: you get a target landmark with an arrow that points to it. The ship only visits landmarks that have a ship dock.
   - *Free fly*: no target and no arrow, just fly.
@@ -28,24 +29,26 @@ Free fly never gives a stamp. Once the vehicle has stopped after a stamp, the fl
 
 ### Saved data
 
-Your stamps, your language choice and the vehicle you chose last are saved in the browser's localStorage on this device, and nowhere else. There are no accounts and no tracking, and the game sends nothing over the network. Clearing the browser's site data erases them, and another browser or device starts empty. If the saved data is ever unreadable, the game keeps a few rolling backup copies of it before saving again.
+Your stamps, your language choice, the vehicle you chose last and the model you chose last for each vehicle are saved in the browser's localStorage on this device, and nowhere else. There are no accounts and no tracking, and the game sends nothing over the network. Clearing the browser's site data erases them, and another browser or device starts empty. If the saved data is ever unreadable, the game keeps a few rolling backup copies of it before saving again.
 
 ### Skipping the start screen
 
-Add a flag to the address to go straight into the flight with the airplane:
+Add a flag to the address to go straight into the flight (with the airplane, or with the model you name):
 
 | Address | Result |
 | --- | --- |
 | `?mode=mission` | Starts a Mission with the airplane. |
 | `?mode=free` | Starts Free fly with the airplane. |
+| `?mode=mission&model=<id>` or `?mode=free&model=<id>` | Starts that mode with the model of that id, on the vehicle that owns it (for example `model=ship` starts the ship). An unknown, empty or unavailable id gives the default airplane. `model` without `mode` shows the start screen. |
 
-For example `http://127.0.0.1:8000/?mode=free` with `npm run serve`. Any other value, or no flag, shows the start screen. The language is the saved one (or the browser default, as above). The ship is only reachable from the start screen.
+For example `http://127.0.0.1:8000/?mode=free` with `npm run serve`. Any other value, or no flag, shows the start screen. The language is the saved one (or the browser default, as above). A link never changes the model you chose on the start screen.
 
 The game reads these address flags and no others (`js/app/main.js`):
 
 | Flag | Effect |
 | --- | --- |
 | `mode` | `mission` or `free` skips the start screen (above). |
+| `model` | Only with `mode`: the model id to fly (above). It works without `test=1`, like `mode`, and never changes the saved choice. |
 | `tier` | `high` or `low` forces the picture quality instead of measuring the device. Any other value measures. |
 | `test` | For automated tests only. With `1`, starting a flight installs the end-to-end test hook and stops the flight clock: nothing moves until a test advances it, so a child would see a still picture. The start screen is unchanged. |
 | `ship` | Only with `test=1`: `1` marks the ship available in the registry. The ship is already available, so today it changes nothing; alone it does nothing. |

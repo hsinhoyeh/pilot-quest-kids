@@ -20,7 +20,8 @@ import { createCopilot } from '../core/copilot.js';
 import { createMission, landmarkById, missionArrow, pickTarget } from '../core/mission.js';
 import { flightOver, stepFlight, stepMission } from './flight.js';
 import { saveStamp } from './stamp.js';
-import { createStorage, loadSave, loadVehicle, rememberVehicle, writeSave } from './storage.js';
+import { startFlags } from './flags.js';
+import { createStorage, loadModel, loadSave, loadVehicle, rememberModel, rememberVehicle, writeSave } from './storage.js';
 import { installTestHook, testHookWanted, testRegistry } from './test-hook.js';
 import { createI18n, pickLang } from '../i18n/i18n.js';
 import { renderCopilot } from '../ui/copilot-bubble.js';
@@ -41,6 +42,7 @@ import { SUN_PRESETS, advanceClock, nextSunPreset, sunAt } from '../world/sun.js
 const BUMP_SHOW_S = 1.5;
 
 /** @typedef {import('../../types/contracts.js').Lang} Lang */
+/** @typedef {import('../../types/contracts.js').ModelId} ModelId */
 /** @typedef {import('../../types/contracts.js').RegistryEntry} RegistryEntry */
 /** @typedef {import('../../types/contracts.js').StoragePort} StoragePort */
 /** @typedef {import('../../types/contracts.js').VehicleId} VehicleId */
@@ -48,7 +50,8 @@ const BUMP_SHOW_S = 1.5;
 
 /**
  * The app shell: the start screen picks the mode and the language, then the flight starts.
- * `?mode=mission` or `?mode=free` skips the start screen (tests and shared links).
+ * `?mode=mission` or `?mode=free` skips the start screen (tests and shared links); `?model=<id>`
+ * with it picks the model (startFlags). A flag never writes the remembered vehicle or model.
  * @param {Document} doc
  * @returns {void}
  */
@@ -62,7 +65,6 @@ export function main(doc) {
   const startRoot = doc.getElementById('start');
   const passportRoot = doc.getElementById('passport');
   const params = new URLSearchParams(win.location.search);
-  const flag = params.get('mode');
   const registry = testRegistry(params, REGISTRY); // the real registry unless ?test=1&ship=1
   /**
    * The passport, with a way back. After a mission (`fresh` set) the new stamp is marked, and
@@ -84,23 +86,32 @@ export function main(doc) {
   /**
    * @param {'mission' | 'free'} mode
    * @param {VehicleId} [vehicle]
+   * @param {ModelId} [model] the model of that vehicle; the default when missing
    */
-  const begin = (mode, vehicle = 'airplane') => {
+  const begin = (mode, vehicle = 'airplane', model = undefined) => {
     showScreen(body, 'flight');
-    startFlight(doc, mode, vehicle, registry, createI18n(lang), port, (id) => openPassport(id));
+    startFlight(doc, mode, vehicle, model, registry, createI18n(lang), port, (id) => openPassport(id));
   };
-  if (flag === 'mission' || flag === 'free') { begin(flag); return; }
+  const flags = startFlags(params, registry);
+  if (flags) { begin(flags.mode, flags.vehicle, flags.model); return; }
   /** @type {VehicleId | undefined} the card the child picked, kept across a language toggle */
   let chosen = loadVehicle(port, registry);
+  /** @type {Partial<Record<VehicleId, ModelId>>} each vehicle's remembered model, kept across a language toggle */
+  const chosenModels = {};
+  for (const entry of registry) {
+    const model = entry.available ? loadModel(port, entry) : undefined;
+    if (model !== undefined) chosenModels[entry.id] = model;
+  }
   if (!startRoot || !passportRoot) throw new Error('main: start and passport screens not found');
 
   const showStart = () => {
     const i18n = createI18n(lang);
     doc.documentElement.lang = lang === 'en' ? 'en' : 'zh-Hant-TW';
     renderStart(startRoot, {
-      registry, i18n, ...(chosen ? { selected: chosen } : {}),
+      registry, i18n, chosenModels, ...(chosen ? { selected: chosen } : {}),
       onSelect: (vehicle) => { chosen = vehicle; rememberVehicle(port, vehicle); },
-      onStart: (mode, vehicle) => { chosen = vehicle; rememberVehicle(port, vehicle); begin(mode, vehicle); },
+      onSelectModel: (vehicle, model) => { chosenModels[vehicle] = model; rememberModel(port, vehicle, model); },
+      onStart: (mode, vehicle, model) => { chosen = vehicle; rememberVehicle(port, vehicle); begin(mode, vehicle, model); },
       onLang: () => { lang = lang === 'en' ? 'zh-tw' : 'en'; save = writeSave(port, { ...save, lang }); showStart(); },
       onPassport: () => openPassport(null),
     });
@@ -114,17 +125,18 @@ export function main(doc) {
  * @param {Document} doc
  * @param {'mission' | 'free'} mode
  * @param {VehicleId} vehicle the vehicle to fly; the airplane starts on the home runway, the ship in the harbor
+ * @param {ModelId | undefined} modelId the model of that vehicle; undefined (or an unknown id) is the default
  * @param {readonly RegistryEntry[]} registry
  * @param {ReturnType<typeof createI18n>} i18n
  * @param {StoragePort} port where an awarded stamp is saved
  * @param {(stamp: string) => void} onLanded once the vehicle has stopped after a stamp (the plane on the runway, the ship in the berth); the flight ends
  * @returns {void}
  */
-function startFlight(doc, mode, vehicle, registry, i18n, port, onLanded) {
+function startFlight(doc, mode, vehicle, modelId, registry, i18n, port, onLanded) {
   const win = doc.defaultView;
   const canvas = doc.querySelector('canvas#view');
   if (!win || !(canvas instanceof HTMLCanvasElement)) throw new Error('main: canvas#view not found');
-  const spawned = spawnVehicle(vehicle, vehicle === 'ship' ? HARBOR_SPAWN : HOME_RUNWAY_START, registry);
+  const spawned = spawnVehicle(vehicle, vehicle === 'ship' ? HARBOR_SPAWN : HOME_RUNWAY_START, registry, modelId);
   if (!spawned) throw new Error(`main: ${vehicle} is not available`);
   doc.getElementById('flight')?.setAttribute('data-vehicle', vehicle);
   doc.getElementById('flight')?.setAttribute('data-model', spawned.module.modelId);

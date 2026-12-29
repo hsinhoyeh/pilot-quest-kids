@@ -15,6 +15,7 @@ export const EN = /** @type {const} */ ({
   model_airplane: 'Little plane',
   model_a350: 'A350-1000',
   model_ship: 'Cruise ship',
+  model_choose: 'Choose your model',
   model_ferry: 'Ferry',
   // the made-up operators the models fly or sail for (design: fictional liveries)
   livery_cloudBunnyAir: 'Cloud Bunny Air',
@@ -148,6 +149,7 @@ export const ZH_TW = {
   model_airplane: '小飛機',
   model_a350: 'A350-1000',
   model_ship: '郵輪',
+  model_choose: '選你的模型',
   model_ferry: '渡輪',
   livery_cloudBunnyAir: '雲朵兔航空',
   livery_bubbleFerry: '泡泡渡輪',

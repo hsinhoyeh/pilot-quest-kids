@@ -1,6 +1,7 @@
 // storage.js — the browser-storage port, falling back to memory when storage is blocked,
 // plus the load/write rules that keep a child's stamps safe (design doc, component 7).
 
+import { resolveModel } from '../vehicles/registry.js';
 import { BACKUP_KEYS, SAVE_KEY, mergeSaves, parseSave, serializeSave } from '../core/save.js';
 
 /** @typedef {import('../../types/contracts.js').StoragePort} StoragePort */
@@ -134,4 +135,37 @@ export function loadVehicle(port, registry) {
  */
 export function rememberVehicle(port, vehicle) {
   port.write(VEHICLE_KEY, vehicle);
+}
+
+/**
+ * Where a vehicle's last chosen model lives: one raw key per vehicle (the `pqk_vehicle` precedent),
+ * so it can never touch the stamp save and there is no JSON to go corrupt.
+ * @param {import('../../types/contracts.js').VehicleId} vehicle
+ * @returns {string}
+ */
+const modelKey = (vehicle) => `pqk_model_${vehicle}`;
+
+/**
+ * The model the child chose last for this vehicle: the stored id when the entry offers it as
+ * available, else the entry's default (its first model); undefined for an entry with no models.
+ * Never writes, so an unknown stored id stays on disk until a card is tapped.
+ * @param {StoragePort} port
+ * @param {import('../../types/contracts.js').RegistryEntry} entry
+ * @returns {import('../../types/contracts.js').ModelId | undefined}
+ */
+export function loadModel(port, entry) {
+  const raw = port.read(modelKey(entry.id)) ?? undefined;
+  return resolveModel(entry, raw)?.spec.id;
+}
+
+/**
+ * Remembers the chosen model of a vehicle, so a reload (the passport's Back) shows it pressed again.
+ * Never backed up: losing it only brings the default back.
+ * @param {StoragePort} port
+ * @param {import('../../types/contracts.js').VehicleId} vehicle
+ * @param {import('../../types/contracts.js').ModelId} modelId
+ * @returns {void}
+ */
+export function rememberModel(port, vehicle, modelId) {
+  port.write(modelKey(vehicle), modelId);
 }
