@@ -302,11 +302,11 @@ None beyond those recorded in [`kid-pilot-sim.md`](kid-pilot-sim.md) (D1 to D8: 
 - **`docs/architecture/kid-pilot-sim.md`** (M5): component 2's registry paragraph gains `models` and points here; component 7 and the Contracts table gain the `pqk_model_<VehicleId>` keys; component 8's "the last chosen vehicle is the one exception" becomes "the last chosen vehicle and model are the exceptions"; component 9's harbor paragraph says the mesh is picked by the model's `modelId`; the URL query row gains `model`.
 - **`docs/product/vehicle-models.md`** is not edited by this design.
 
-## Open decisions for the owner
+## Decided by the owner
 
-Each has a default that applies unless the owner says otherwise before M0 merges.
+All four were answered on 2026-12-29 and accepted as proposed.
 
-1. **Fictional names.** Default: "Cloud Bunny Air 雲朵兔航空" for the A350-1000 and "Bubble Ferry 泡泡渡輪" for the ferry, each checked against real operators by a search recorded on its PR.
-2. **Models not yet available.** Default: hidden from the start screen (no "coming soon" model cards). Alternative: show them greyed out, as the rocket is.
-3. **Default model card labels.** Default: "Little plane 小飛機" for today's box plane and "Cruise ship 郵輪" for today's ship.
-4. **`?model=` without `?test=1`.** Default: allowed, like `?mode=` (shared links), and it never changes the remembered choice. Alternative: test-only.
+1. **Fictional names.** "Cloud Bunny Air 雲朵兔航空" for the A350-1000 and "Bubble Ferry 泡泡渡輪" for the ferry, each checked against real operators by a search recorded on its PR.
+2. **Models not yet available.** Hidden from the start screen (no "coming soon" model cards).
+3. **Default model card labels.** "Little plane 小飛機" for today's box plane and "Cruise ship 郵輪" for today's ship.
+4. **`?model=` without `?test=1`.** Allowed, like `?mode=` (shared links); it never changes the remembered choice.
