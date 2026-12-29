@@ -444,15 +444,21 @@ test('over deep water the camera stays 1 m above the water surface, though the s
   assert.ok(Math.abs(len(sub(p.pos, s.pos)) - 10) < 1e-9, `still 10 m away: ${len(sub(p.pos, s.pos))}`);
 });
 
+/** Literal offsets for the climb and lift tests: a 22 m chase at 12°, so tuning the defaults changes nothing here. */
+/** @type {WithOffsets} */
+const CHASE_22 = { cameraOffsets: { ...DEFAULT_CAMERA_OFFSETS, chase: { distance: 22, azimuthDeg: 180, elevationDeg: 12, lookUp: 4 } } };
+
 test('a camera under the ground climbs its sphere: higher, the same distance, then looks at the vehicle', () => {
   // Level ground 10 m up; the airplane 3 m up, the default chase 22 m out at 12° (7.6 m up) is under it.
   // At 22° (11.2 m up) it clears the ground by more than 1 m with no lift needed.
   const s = state({ pos: { x: 0, y: 3, z: 0 }, heading: 0 });
-  const open = cameraPose('chase', s, { cameraOffsets: DEFAULT_CAMERA_OFFSETS }, flatWorld(-100));
-  const p = cameraPose('chase', s, { cameraOffsets: DEFAULT_CAMERA_OFFSETS }, flatWorld(10));
+  const open = cameraPose('chase', s, CHASE_22, flatWorld(-100));
+  const p = cameraPose('chase', s, CHASE_22, flatWorld(10));
   assert.ok(Math.abs(len(sub(open.pos, s.pos)) - 22) < 1e-9, 'unobstructed: 22 m out');
   assert.ok(p.pos.y > open.pos.y + 1, `higher than the unobstructed camera (${p.pos.y.toFixed(2)} vs ${open.pos.y.toFixed(2)})`);
   assert.ok(p.pos.y >= 11 - 1e-9, `at least 1 m over the 10 m ground: ${p.pos.y}`);
+  // One 5° step (to 17°) is not enough; two (to 22°) is; a bigger step would overshoot this.
+  assert.ok(p.pos.y < 3 + 22 * Math.sin(27 * DEG), `climbed in small steps, not past 27°: ${p.pos.y}`);
   assert.ok(Math.abs(len(sub(p.pos, s.pos)) - 22) < 1e-9, `keeps its 22 m distance: ${len(sub(p.pos, s.pos))}`);
   assert.ok(angleDeg(sub(p.target, p.pos), sub(s.pos, p.pos)) <= 20, 'still looks at the vehicle');
 });
@@ -461,7 +467,7 @@ test('when no climb is high enough the camera is lifted straight up, over the sa
   // Level ground 100 m up and the airplane 0 m up: even at the 80° top of the climb the camera
   // (22 m * sin 80° = 21.7 m up) is far under it, so it is lifted to 101 m.
   const s = state({ pos: { x: 0, y: 0, z: 0 }, heading: 0 });
-  const p = cameraPose('chase', s, { cameraOffsets: DEFAULT_CAMERA_OFFSETS }, flatWorld(100));
+  const p = cameraPose('chase', s, CHASE_22, flatWorld(100));
   assert.ok(Math.abs(p.pos.y - 101) < 1e-9, `lifted to 1 m over the ground: ${p.pos.y}`);
   // The spot over the ground is the climb's top, 22 m * cos 80° = 3.82 m out, due behind (south).
   assert.ok(Math.abs(Math.hypot(p.pos.x, p.pos.z) - 22 * Math.cos(80 * DEG)) < 1e-9, `horizontal ${Math.hypot(p.pos.x, p.pos.z)}`);

@@ -8,7 +8,7 @@ import { HOME_RUNWAY_START, WORLD } from '../js/world/terrain.js';
 import { DT } from '../js/core/clock.js';
 import { NEUTRAL_INPUT } from '../js/core/input-map.js';
 import { createMission } from '../js/core/mission.js';
-import { VIEWS, boundsRadius, cameraPose } from '../js/core/camera.js';
+import { VIEWS, cameraPose } from '../js/core/camera.js';
 import { EN, ZH_TW } from '../js/i18n/strings.js';
 import {
   coreFiles, dtsAny, escapeHatches, importSpecifiers, listDts, listJs, purityViolations, read,
@@ -71,8 +71,13 @@ test('every registry vehicle with a module satisfies the VehicleModule contract'
     for (const axis of /** @type {const} */ (['x', 'y', 'z'])) {
       assert.ok(cam.bounds.min[axis] < cam.bounds.max[axis], `${entry.id}: bounds.${axis} is not empty`);
     }
+    // The farthest corner of the bounds from the origin, worked out here, not with the camera's own helper.
+    let farthestCorner = 0;
+    for (const x of [cam.bounds.min.x, cam.bounds.max.x]) for (const y of [cam.bounds.min.y, cam.bounds.max.y]) {
+      for (const z of [cam.bounds.min.z, cam.bounds.max.z]) farthestCorner = Math.max(farthestCorner, Math.hypot(x, y, z));
+    }
     for (const orbit of [cam.chase, cam.side, cam.topDown]) {
-      assert.ok(orbit.distance > boundsRadius(cam.bounds), `${entry.id}: an outside view starts outside the mesh bounds`);
+      assert.ok(orbit.distance > farthestCorner, `${entry.id}: an outside view starts outside the mesh bounds`);
     }
     const home = mod.spawn(HOME[entry.id]);
     for (const view of VIEWS) {
