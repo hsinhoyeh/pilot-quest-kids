@@ -10,7 +10,7 @@
 // so heading 0 rolls along +z and heading π/2 along +x. Pitch is radians, + = nose up.
 
 import { approachStart } from '../../world/approach.js';
-import { HOME_RUNWAY_START } from '../../world/terrain.js';
+import { HOME_RUNWAY_START, WATER_LEVEL } from '../../world/terrain.js';
 
 /** @typedef {import('../../../types/contracts.js').Checkpoint} Checkpoint */
 /** @typedef {import('../../../types/contracts.js').ControlInput} ControlInput */
@@ -206,7 +206,8 @@ export function stepPlane(s, input, ctx) {
   const ground = speed * Math.cos(pitch);
   const x = s.pos.x + Math.sin(heading) * ground * dt;
   const z = s.pos.z + Math.cos(heading) * ground * dt;
-  const floor = world.heightAt(x, z);
+  // Contact is at the drawn water over the sea (WATER_LEVEL, -1 m), not at the sea floor under it (#82).
+  const floor = Math.max(world.heightAt(x, z), WATER_LEVEL);
   if (s.onGround && onGround && world.runwayAt(x, z) === null && world.runwayAt(0, z) !== null) {
     // Still rolling, but off the runway's side edge (the centreline at this z is on it): a
     // gentle bump. Rolling past either end is not one yet, see the open question on #11.
