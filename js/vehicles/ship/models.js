@@ -30,7 +30,7 @@ const FERRY_HULL = Object.freeze({ halfLength: 30, halfBeam: 8 });
 /**
  * The ferry's views, from its hull: the cruise ship's views (camera.js) scaled by the ratio of
  * the hulls' half lengths (30 / 40), and the mesh bounds the hull's sides, bow and stern, keel
- * 3 m down and mast top 22 m up (js/view/ferry-mesh.js).
+ * 3 m down and mast top 22 m up (js/view/models/ferry-mesh.js).
  * @type {Readonly<import('../../../types/contracts.js').CameraOffsets>}
  */
 const FERRY_CAMERA = (() => {

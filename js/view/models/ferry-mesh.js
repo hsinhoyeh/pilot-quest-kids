@@ -6,15 +6,15 @@
 // texture, no image and no text, so the mesh cannot carry a logo or a name.
 
 import * as THREE from 'three';
-import { FERRY } from '../vehicles/ship/models.js';
-import { bow, box, mesh } from './ship-mesh.js';
+import { FERRY } from '../../vehicles/ship/models.js';
+import { bow, box, mesh } from '../ship-mesh.js';
 
 /** The deck's grey and the funnel tops' black: the neutrals beside the livery. */
 const DECK = 0xbfc5cc;
 const BLACK = 0x222222;
 
 /**
- * @param {import('../../types/contracts.js').Livery} [livery] the ferry's paint; defaults to its own
+ * @param {import('../../../types/contracts.js').Livery} [livery] the ferry's paint; defaults to its own
  * @returns {THREE.Object3D} the ferry, named 'ferry'
  */
 export function buildFerryMesh(livery = FERRY.livery) {
