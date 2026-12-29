@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { SHIP } from '../js/vehicles/ship/index.js';
+import { REGISTRY } from '../js/vehicles/registry.js';
 import { WATER_LEVEL, WORLD } from '../js/world/terrain.js';
 import { rng } from './support/rng.js';
 import { referenceOpenPose } from './support/ship-reset-reference.js';
@@ -17,7 +18,10 @@ import { referenceOpenPose } from './support/ship-reset-reference.js';
 /** @typedef {import('../types/contracts.js').ShipState} ShipState */
 /** @typedef {import('../types/contracts.js').WorldQuery} WorldQuery */
 
-const ship = /** @type {import('../types/contracts.js').VehicleModule<ShipState>} */ (SHIP);
+/** @typedef {import('../types/contracts.js').VehicleModule<ShipState>} ShipModule */
+const ship = /** @type {ShipModule} */ (SHIP);
+/** Every ship model (vehicle models, M0): the bounded-reset cases run on each; the default keeps its test names. */
+const SHIP_MODELS = (REGISTRY.find((e) => e.id === 'ship')?.models ?? []).map((m) => ({ id: m.spec.id, mod: /** @type {ShipModule} */ (m.module) }));
 
 /** The most world queries one reset in place may make (#77). */
 const BUDGET = 16000;
@@ -71,8 +75,12 @@ const NO_SPOT = [
   { name: 'walls, with the open sea 2 km north: too far to search for', isWater: (x, z) => z >= 2000 || walls(x, z), at: [100, 100, Math.PI] },
 ];
 
-for (const c of NO_SPOT) {
-  test(`reset in place is bounded: ${c.name}`, () => {
+test('the bounded-reset cases run on every ship model, the default first', () => {
+  assert.equal(SHIP_MODELS[0]?.mod, ship);
+});
+
+for (const { id, mod: ship } of SHIP_MODELS) for (const c of NO_SPOT) {
+  test(`${id === 'ship' ? '' : `${id}: `}reset in place is bounded: ${c.name}`, () => {
     const w = counted(c.isWater);
     const [x, z, h] = c.at;
     const bumped = { ...shipAt(x, z, h), throttle: 0.8, rudder: -0.5, speed: 3 };

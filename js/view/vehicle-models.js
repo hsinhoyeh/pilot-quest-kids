@@ -12,7 +12,11 @@ import { BRIDGE_EYE, buildShipMesh } from './ship-mesh.js';
  * @property {boolean} harbor whether the stage adds the harbor and the ship pads' landmarks
  */
 
-/** @type {Readonly<Record<string, Readonly<VehicleModel>>>} */
+/**
+ * One entry per model id (vehicle models, component 6): typed by ModelId, so a model id with no
+ * mesh fails tsc.
+ * @type {Readonly<Record<import('../../types/contracts.js').ModelId, Readonly<VehicleModel>>>}
+ */
 export const VEHICLE_MODELS = Object.freeze({
   airplane: Object.freeze({ build: buildAircraftMesh, eye: COCKPIT_EYE, harbor: false }),
   ship: Object.freeze({ build: buildShipMesh, eye: BRIDGE_EYE, harbor: true }),
@@ -25,7 +29,7 @@ export const VEHICLE_MODELS = Object.freeze({
  * @returns {Readonly<VehicleModel>}
  */
 export function vehicleModel(modelId) {
-  const model = Object.hasOwn(VEHICLE_MODELS, modelId) ? VEHICLE_MODELS[modelId] : undefined;
+  const model = Object.hasOwn(VEHICLE_MODELS, modelId) ? VEHICLE_MODELS[/** @type {import('../../types/contracts.js').ModelId} */ (modelId)] : undefined;
   if (!model) throw new Error(`view: no mesh for modelId "${modelId}"`);
   return model;
 }

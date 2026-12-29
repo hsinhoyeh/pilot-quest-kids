@@ -56,8 +56,11 @@ test('every registry vehicle with a module satisfies the VehicleModule contract'
   const covered = REGISTRY.filter((e) => e.module);
   assert.ok(covered.some((e) => e.available), 'at least one vehicle is available');
   assert.ok(covered.some((e) => e.id === 'ship'), 'the ship stub is covered (#67)');
-  for (const entry of covered) {
-    const mod = entry.module;
+  // Vehicle models (M0): every ModelEntry of every entry, available or not; an entry with no
+  // models list is covered through its module.
+  const modules = covered.flatMap((e) => (e.models ?? [{ module: e.module }]).map((m) => ({ entry: e, mod: m.module })));
+  assert.ok(modules.length >= covered.length, `${modules.length} modules`);
+  for (const { entry, mod } of modules) {
     assert.ok(mod, `${entry.id}: entry carries a module`);
     assert.equal(mod.id, entry.id, `${entry.id}: module id matches its registry id`);
     assert.ok(mod.controls.length > 0, `${entry.id}: declares its controls`);
