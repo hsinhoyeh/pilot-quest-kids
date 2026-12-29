@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createI18n } from '../js/i18n/i18n.js';
+import { annotate } from '../js/i18n/zhuyin.js';
 import { attachViewButton } from '../js/ui/view-button.js';
 
 function fakeRoot() {
@@ -84,4 +85,11 @@ test('view button: each tap calls back once', () => {
   root.appended[0]?.['fire']('click');
   root.appended[0]?.['fire']('click');
   assert.equal(taps, 2);
+});
+
+test('zhuyin: 視 of the button name (換視角) reads ㄕˋ, as the dictionary gives it', () => {
+  // The button's own name is only its aria-label (plain text, read by a screen reader), so no
+  // screen shows 視's reading; the reading is pinned here against the annotator instead.
+  const text = annotate('換視角').replace(/<[^>]+>/g, '');
+  assert.equal(text, '換ㄏㄨㄢˋ視ㄕˋ角ㄐㄧㄠˇ');
 });
