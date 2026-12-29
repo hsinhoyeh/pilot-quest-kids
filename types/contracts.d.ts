@@ -154,9 +154,9 @@ export interface CameraPose { readonly pos: Vec3; readonly target: Vec3; readonl
 // Model ids are unique across vehicles, so a model id alone names its vehicle (the ?model= flag).
 // The default model's id is its vehicle's id: today's modelId values stay as they are.
 // A model id joins these unions in the slice that ships its mesh (the view's VEHICLE_MODELS is a
-// Record<ModelId, …>, so an id without a mesh fails tsc): M1 adds 'a350-1000', M2 adds 'ferry',
+// Record<ModelId, …>, so an id without a mesh fails tsc): M1 added 'a350-1000', M2 adds 'ferry',
 // P1 adds 'a380' | 'b747' | 'prop' and 'container' | 'tallship' | 'tug'.
-export type AirplaneModelId = 'airplane';
+export type AirplaneModelId = 'airplane' | 'a350-1000';
 export type ShipModelId = 'ship';
 export type ModelId = AirplaneModelId | ShipModelId;
 
