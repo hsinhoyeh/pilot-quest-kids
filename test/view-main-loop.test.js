@@ -24,7 +24,7 @@ function sim(/** @type {import('../js/app/test-hook.js').TestApi} */ hook) {
 const button = (/** @type {FakePage} */ page) => /** @type {import('./support/fake-page.js').FakeElement} */ (page.el('flight').find('view-button'));
 
 /**
- * Flies a mission by the golden pilot for 150 s in half-second chunks; `act(page, second)` runs
+ * Flies a mission by the golden pilot from the takeoff to the stamp and the end of the script (440 s) in half-second chunks; `act(page, second)` runs
  * before each chunk (taps the button or V). Returns the sim after every chunk and the views seen.
  * @param {(page: FakePage, second: number) => void} act
  */
@@ -33,7 +33,7 @@ async function flyMission(act) {
   hook.setPilot(/** @type {any} */ (missionPilot(1)));
   const trace = [];
   const views = new Set();
-  for (let i = 0; i < 300; i++) {
+  for (let i = 0; i < 880; i++) {
     act(page, i / 2);
     hook.advance(0.5);
     trace.push(sim(hook));
@@ -49,9 +49,10 @@ const everyTwoSeconds = (/** @type {(page: FakePage) => void} */ tap) => (/** @t
 
 test('the real loop: the same mission in every view and when switching views (button and V)', async () => {
   const base = await flyMission(() => {});
-  assert.equal(base.trace.length, 300);
+  assert.equal(base.trace.length, 880);
   const first = JSON.parse(/** @type {string} */ (base.trace[0])).vehicle.pos;
-  const last = JSON.parse(/** @type {string} */ (base.trace[299])).vehicle.pos;
+  const last = JSON.parse(/** @type {string} */ (base.trace[879])).vehicle.pos;
+  assert.equal(JSON.parse(/** @type {string} */ (base.trace[879])).stepId, 'end', 'the script ran to its end');
   assert.ok(Math.hypot(last.x - first.x, last.z - first.z) > 200, 'the mission flew somewhere');
   assert.deepEqual([...base.views], ['cockpit']);
 

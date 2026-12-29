@@ -247,8 +247,8 @@ test('the cockpit shows exactly cameraPose every frame, rolling, pitching and tu
 
 test('turning: the eased camera swings round with the vehicle (the easing is in its heading frame)', () => {
   // A steady left-hand turn high over the sea-level plain: 0.02 rad (1.15 degrees) a tick, 50 m/s.
-  // The raw pose swings 22 m x 0.02 = 0.44 m a tick round the vehicle in the world, more than the
-  // 0.25 m a tick the easing allows, so an easing done in world axes would trail the pose. In the
+  // The raw pose swings about 19.6 m (chase) / 17.8 m (side) x 0.02 = 0.39 / 0.36 m a tick round the vehicle
+  // in the world, more than the 0.25 m a tick the easing allows, so an easing done in world axes would trail the pose. In the
   // vehicle's own frame the offset does not change, so the shown camera stays on the raw pose.
   for (const view of /** @type {CameraView[]} */ (['chase', 'side'])) {
     let s = state({ pos: { x: 0, y: 2000, z: 0 }, speed: 50 });
