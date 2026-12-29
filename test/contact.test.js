@@ -281,3 +281,34 @@ test('cruise bump at the foot of a ridge: the reset plane clears the ridge, no s
   assert.ok(s.pos.z > 800, `flew over the whole ridge: z = ${s.pos.z.toFixed(0)}`);
   assert.deepEqual(events, [], 'no second bump');
 });
+
+// Over the sea the contact is at the drawn water plane (-1 m, WATER_LEVEL), not the -12 m sea
+// floor under it (#82). The numbers are literal: the real sea at (-11500, 0) is 12 m deep.
+test('over the sea a nose-down plane bumps at the drawn water (-1 m), never below it', () => {
+  assert.equal(WORLD.heightAt(-11500, 0), -12, 'the ground under this point is the -12 m sea floor');
+  const base = AIRPLANE.spawn({ pos: { x: -11500, y: 30, z: 0 }, heading: -Math.PI / 2, airborne: true, speed: 60 });
+  let s = { ...base, pitch: -0.5, gear: true };
+  const input = { ...NEUTRAL_INPUT, pitch: -1, throttle: 0.5, gear: true };
+  let ticksBelowWater = 0;
+  /** @type {SimEvent[]} */
+  const events = [];
+  for (let i = 0; i < 600 && !s.onGround; i++) {
+    const out = AIRPLANE.step(s, input, CTX);
+    events.push(...out.events);
+    s = out.state;
+    if (s.pos.y < -1) ticksBelowWater++;
+  }
+  assert.equal(events.length, 1, 'one contact event');
+  assert.equal(events[0]?.type, 'bump');
+  assert.equal(s.onGround, true);
+  assert.equal(s.pos.y, -1, 'the bump is at the water plane');
+  assert.equal(ticksBelowWater, 0, 'no step below the drawn water before the bump');
+});
+
+test('over land the contact is still the ground, not the water plane (-1 m)', () => {
+  // Hills at 0 m and above are dry: the contact height is heightAt, which is above -1 here.
+  const x = 0, z = -300;
+  assert.ok(WORLD.heightAt(x, z) > -1, 'dry ground');
+  const { state } = untilContact(descending({ x, z, agl: 0.5, sink: 1 }), { ...NEUTRAL_INPUT, gear: true });
+  assert.equal(state.pos.y, WORLD.heightAt(x, z));
+});
