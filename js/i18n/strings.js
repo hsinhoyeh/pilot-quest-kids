@@ -13,7 +13,10 @@ export const EN = /** @type {const} */ ({
   vehicle_rocket: '🚀 Rocket',
   // vehicle models (docs/architecture/vehicle-models.md): the model card labels
   model_airplane: 'Little plane',
+  model_a350: 'A350-1000',
   model_ship: 'Cruise ship',
+  // the made-up operators the models fly or sail for (design: fictional liveries)
+  livery_cloudBunnyAir: 'Cloud Bunny Air',
   comingSoon: '🔜 Coming soon',
   mode_mission: '🎯 Mission',
   mode_free: '🕊️ Free fly',
@@ -141,7 +144,9 @@ export const ZH_TW = {
   vehicle_ship: '🚢 船',
   vehicle_rocket: '🚀 火箭',
   model_airplane: '小飛機',
+  model_a350: 'A350-1000',
   model_ship: '郵輪',
+  livery_cloudBunnyAir: '雲朵兔航空',
   comingSoon: '🔜 快來了',
   mode_mission: '🎯 任務',
   mode_free: '🕊️ 自由飛',
