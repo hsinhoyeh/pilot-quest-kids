@@ -97,6 +97,36 @@ test('README controls: each row names the full set of keys for its action', () =
   assert.deepEqual(tokensOf(/^Next camera view/), ['V']);
 });
 
+/**
+ * Every KeyboardEvent.key string the keyboard adapter (js/input/keyboard.js) can hand to the
+ * map: all printable ASCII (Shift gives the shifted character), Space, and the named keys.
+ * Ctrl, Meta and Alt chords never reach the map (the adapter drops them), so they are not listed.
+ * @type {string[]}
+ */
+const CANDIDATES = [
+  ...Array.from({ length: 0x7e - 0x20 + 1 }, (_, i) => String.fromCharCode(0x20 + i)),
+  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End',
+  'Enter', 'Tab', 'Escape', 'Backspace', 'Delete', 'Insert', 'CapsLock',
+  'Shift', 'Control', 'Alt', 'Meta', 'Dead', 'Unidentified',
+  ...Array.from({ length: 12 }, (_, i) => `F${i + 1}`),
+];
+
+/** Whether a key, pressed alone, moves any control or the camera. */
+const doesSomething = (/** @type {string} */ k) =>
+  viewKeyDown([k]) || JSON.stringify(press([k], 0.5)) !== JSON.stringify(press([], 0.5));
+
+test('README controls: sweeping every key the adapter delivers, the keys that do something are exactly the table keys', () => {
+  assert.ok(CANDIDATES.length >= 95 + 20, 'the sweep covers all printable ASCII and the named keys');
+  const folded = (/** @type {string[]} */ keys) => [...new Set(keys.map((k) => k.toLowerCase()))].sort();
+  const documented = folded(rows.flatMap((r) => r.tokens.map(keyOf)));
+  const accepted = folded(CANDIDATES.filter(doesSomething));
+  assert.deepEqual(accepted, documented, 'no undocumented key does anything, and every documented key does');
+  // The README's own tokens, as literals, so a table edit alone cannot hide a key.
+  assert.deepEqual(accepted, [
+    '+', '-', '=', '_', 'a', 'arrowdown', 'arrowleft', 'arrowright', 'arrowup', 'd', 'f', 'g', 'pagedown', 'pageup', 's', 'v', 'w',
+  ]);
+});
+
 test('README controls: the section ends at the next ## heading', () => {
   const sample = [
     '# T', '', '## Controls', '', '### Keyboard', '', '| Action | Keys |', '| --- | --- |', '| Flaps | `F` |', '',
