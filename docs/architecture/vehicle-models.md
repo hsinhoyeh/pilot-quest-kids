@@ -1,7 +1,7 @@
 # Design: vehicle models (choose an aircraft or a ship model)
 
 **Date:** 2026-12-29
-**Status:** proposed
+**Status:** accepted (owner, 2026-12-29)
 **Stack:** unchanged from [`kid-pilot-sim.md`](kid-pilot-sim.md): static ES modules on GitHub Pages, no build step, JavaScript (ES2022) with JSDoc and `.d.ts` contracts checked by `tsc --noEmit` (strict, `checkJs`), Three.js r170 vendored, `node --test`, Playwright e2e.
 **PRD:** [`docs/product/vehicle-models.md`](../product/vehicle-models.md) (PR #140). Its Decided table (D1 to D4, Q1 to Q4) is binding.
 **Extends:** [`kid-pilot-sim.md`](kid-pilot-sim.md). This doc adds to that design and does not replace any part of it. The sections of that doc that change are listed under "Docs and README impact".
