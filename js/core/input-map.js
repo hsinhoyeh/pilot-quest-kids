@@ -46,7 +46,7 @@ export const THROTTLE_RATE = 0.5;
 export const RAMP_S = 0.3;
 
 /** KeyboardEvent.key values (letters compared lower-case) for each keyboard action. */
-const KEYS = Object.freeze({
+export const KEYS = Object.freeze({
   pitchUp: ['arrowup', 'w'],
   pitchDown: ['arrowdown', 's'],
   bankLeft: ['arrowleft', 'a'],
@@ -58,7 +58,7 @@ const KEYS = Object.freeze({
 });
 
 /** KeyboardEvent.key values (lower-case) that move the camera to the next view (#107). */
-const VIEW_KEYS = Object.freeze(['v']);
+export const VIEW_KEYS = Object.freeze(['v']);
 
 /**
  * Whether the view key is down (or was tapped) in a keyboard read. It changes the camera

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { NEUTRAL_MAP, mapInput, viewKeyDown } from '../js/core/input-map.js';
+import { KEYS, NEUTRAL_MAP, VIEW_KEYS, mapInput, viewKeyDown } from '../js/core/input-map.js';
 
 const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
 /**
@@ -98,9 +98,11 @@ test('README controls: each row names the full set of keys for its action', () =
 });
 
 /**
- * Every KeyboardEvent.key string the keyboard adapter (js/input/keyboard.js) can hand to the
- * map: all printable ASCII (Shift gives the shifted character), Space, and the named keys.
- * Ctrl, Meta and Alt chords never reach the map (the adapter drops them), so they are not listed.
+ * A hand-written list of KeyboardEvent.key strings to sweep: all printable ASCII (Shift gives
+ * the shifted character), Space, and common named keys. The keyboard adapter (js/input/keyboard.js)
+ * drops only Ctrl/Meta/Alt chords and passes every other key to the map, so no finite list covers
+ * every key it could deliver; the test below therefore also requires every key the map accepts
+ * (KEYS, VIEW_KEYS) to be in this list, so adding a key to the map without listing it here fails.
  * @type {string[]}
  */
 const CANDIDATES = [
@@ -115,8 +117,9 @@ const CANDIDATES = [
 const doesSomething = (/** @type {string} */ k) =>
   viewKeyDown([k]) || JSON.stringify(press([k], 0.5)) !== JSON.stringify(press([], 0.5));
 
-test('README controls: sweeping every key the adapter delivers, the keys that do something are exactly the table keys', () => {
-  assert.ok(CANDIDATES.length >= 95 + 20, 'the sweep covers all printable ASCII and the named keys');
+test('README controls: sweeping the listed candidate keys (and every key the map accepts must be listed), the keys that do something are exactly the table keys', () => {
+  const swept = new Set(CANDIDATES.map((k) => k.toLowerCase()));
+  for (const k of [...Object.values(KEYS).flat(), ...VIEW_KEYS]) assert.ok(swept.has(k), `map key ${k} is not in CANDIDATES`);
   const folded = (/** @type {string[]} */ keys) => [...new Set(keys.map((k) => k.toLowerCase()))].sort();
   const documented = folded(rows.flatMap((r) => r.tokens.map(keyOf)));
   const accepted = folded(CANDIDATES.filter(doesSomething));
