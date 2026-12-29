@@ -2,7 +2,7 @@
 // start a mission, and check through the real UI (the view button and the V key) and the
 // ?test=1 snapshot, read off the page's real three camera (its matrices after the render) that the ship is in frame in every view: it starts in chase;
 // chase, side and top-down show the whole hull, not a speck and not cut off at the edge; the
-// cockpit eye sits on the bridge. One screenshot per view is attached to the report. Cycling
+// cockpit eye sits on the bridge, inside the hull footprint, with part of the hull in the picture. One screenshot per view is attached to the report. Cycling
 // the views leaves the HUD, the co-pilot bubble and the flight as they were.
 //
 // The thresholds below are written out here, in metres and fractions of the picture, and do
@@ -16,8 +16,8 @@ import { expect, test } from '@playwright/test';
 
 test.use({ locale: 'zh-TW' });
 
-/** The hull as the test knows it (80 m × 20 m, keel at -4 m, mast top at 25 m): local x right, y up, z ahead. */
-const HULL = { halfLength: 40, halfBeam: 10, keel: -4, mast: 25 };
+/** The hull as the test knows it (80 m × 20 m, keel at -4 m, deck at 6 m, mast top at 25 m): local x right, y up, z ahead. */
+const HULL = { halfLength: 40, halfBeam: 10, keel: -4, deck: 6, mast: 25 };
 /** The hull's box must stay inside this fraction of the half-picture (not cut off at the edge). */
 const EDGE = 0.95;
 /** The hull's box must fill at least this fraction of the picture's height or width (not a speck). */
@@ -56,6 +56,27 @@ function hullCorners(pos, heading) {
       for (const up of [HULL.keel, HULL.mast]) {
         out.push({ x: pos.x + right * c + ahead * s, y: pos.y + up, z: pos.z - right * s + ahead * c });
       }
+    }
+  }
+  return out;
+}
+
+/**
+ * Points on the hull's deck (6 m above the waterline), a 5 × 9 grid across the beam and along the length, in the world.
+ * @param {V3} pos
+ * @param {number} heading
+ * @returns {V3[]}
+ */
+function hullDeckPoints(pos, heading) {
+  const s = Math.sin(heading);
+  const c = Math.cos(heading);
+  /** @type {V3[]} */
+  const out = [];
+  for (let i = 0; i <= 4; i++) {
+    for (let j = 0; j <= 8; j++) {
+      const right = -HULL.halfBeam + (i * 2 * HULL.halfBeam) / 4;
+      const ahead = -HULL.halfLength + (j * 2 * HULL.halfLength) / 8;
+      out.push({ x: pos.x + right * c + ahead * s, y: pos.y + HULL.deck, z: pos.z - right * s + ahead * c });
     }
   }
   return out;
@@ -136,11 +157,22 @@ test('ship: starts in chase, and every view has the ship in frame, with a screen
     expect(cam, 'a camera was drawn').not.toBeNull();
     if (!cam || !rendered) return;
     expect(cam.pos.y, `${view}: the camera is above the water`).toBeGreaterThan(1);
-    const eye = Math.hypot(cam.pos.x - snap.vehicle.pos.x, cam.pos.z - snap.vehicle.pos.z);
     if (view === 'cockpit') {
-      // The captain's eye: over the deck, inside the hull's footprint, up on the bridge.
-      expect(eye, 'cockpit: the eye is within 40 m of the ship centre').toBeLessThan(40);
-      expect(cam.pos.y - snap.vehicle.pos.y, 'cockpit: the eye is above the deck').toBeGreaterThan(5);
+      // The captain's eye: inside the hull's footprint (80 m × 20 m, the test's own literals, in the
+      // ship's own frame), up on the bridge, and part of the hull in the picture.
+      const s = Math.sin(snap.vehicle.heading);
+      const c = Math.cos(snap.vehicle.heading);
+      const dx = cam.pos.x - snap.vehicle.pos.x;
+      const dz = cam.pos.z - snap.vehicle.pos.z;
+      const right = dx * c - dz * s;
+      const ahead = dx * s + dz * c;
+      expect(Math.abs(right), `cockpit: the eye is ${right.toFixed(1)} m off the centreline, inside the ${HULL.halfBeam} m half-beam`).toBeLessThanOrEqual(HULL.halfBeam);
+      expect(Math.abs(ahead), `cockpit: the eye is ${ahead.toFixed(1)} m along the hull, inside the ${HULL.halfLength} m half-length`).toBeLessThanOrEqual(HULL.halfLength);
+      const up = cam.pos.y - snap.vehicle.pos.y;
+      expect(up, 'cockpit: the eye is above the deck').toBeGreaterThan(5);
+      expect(up, 'cockpit: the eye is below the mast top').toBeLessThan(HULL.mast);
+      const seen = project(rendered, hullDeckPoints(snap.vehicle.pos, snap.vehicle.heading)).filter((p) => p !== null && Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1);
+      expect(seen.length, 'cockpit: some of the hull (deck points, bow to stern) is inside the picture').toBeGreaterThan(0);
     } else {
       const pts = project(rendered, hullCorners(snap.vehicle.pos, snap.vehicle.heading));
       expect(pts.every((p) => p !== null), `${view}: the whole hull is in front of the camera`).toBe(true);
