@@ -1,0 +1,172 @@
+// Trademark guard (design: docs/architecture/vehicle-models.md, test strategy 7).
+// No real airline, ferry or cruise-line name or logo in the shipped files, the strings or the
+// mesh names; maker names only in model labels and the not-affiliated note. The denylist is a
+// literal fixture (test/support/trademarks.js) that imports nothing from the game.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { register } from 'node:module';
+
+import { EN, ZH_TW } from '../js/i18n/strings.js';
+import { ROOT } from './support/scan.js';
+import { AIRLINES, OPERATORS, ZH_NAMES, LOGO_WORDS, MAKERS } from './support/trademarks.js';
+
+register('./support/three-hook.js', import.meta.url);
+const THREE = await import('three');
+const { buildAircraftMesh } = await import('../js/view/aircraft-mesh.js');
+const { buildShipMesh } = await import('../js/view/ship-mesh.js');
+
+const DENY = [...AIRLINES, ...OPERATORS, ...ZH_NAMES];
+
+/** @param {string} s @returns {string} */
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Whole-word, case-insensitive: a Latin name is not matched inside a longer word. @param {string} name @returns {RegExp} */
+const wordRe = (name) => (/[A-Za-z]/.test(name)
+  ? new RegExp(`(?<![A-Za-z0-9])${escapeRe(name)}(?![A-Za-z0-9])`, 'i')
+  : new RegExp(escapeRe(name)));
+
+/**
+ * The denylist hits in a text: every denied name, and every logo word within 40 characters of one.
+ * @param {string} text
+ * @returns {string[]}
+ */
+function hits(text) {
+  /** @type {string[]} */
+  const found = [];
+  for (const name of DENY) {
+    const m = wordRe(name).exec(text);
+    if (!m) continue;
+    found.push(name);
+    const near = text.slice(Math.max(0, m.index - 40), m.index + name.length + 40);
+    for (const w of LOGO_WORDS) if (near.toLowerCase().includes(w)) found.push(`${name} + ${w}`);
+  }
+  return found;
+}
+
+/** @param {string} dir absolute @returns {string[]} every file below dir, absolute */
+function walk(dir) {
+  return readdirSync(dir).flatMap((n) => {
+    const p = join(dir, n);
+    return statSync(p).isDirectory() ? walk(p) : [p];
+  });
+}
+
+/** What the deploy ships (.github workflow: index.html, css, js, assets; vendor is the third-party three.js build). */
+const SHIPPED = [join(ROOT, 'index.html'), ...['css', 'js', 'assets'].flatMap((d) => walk(join(ROOT, d)))];
+const README = readFileSync(join(ROOT, 'README.md'), 'utf8');
+const rel = (/** @type {string} */ p) => relative(ROOT, p);
+
+/** The README section from `## name` to the next `## `. @param {string} name @returns {string} */
+function readmeSection(name) {
+  const start = README.indexOf(`\n## ${name}`);
+  if (start < 0) return '';
+  const next = README.indexOf('\n## ', start + 1);
+  return README.slice(start, next === -1 ? undefined : next);
+}
+
+/** Maker names found in a README outside its `## Not affiliated` section. @param {string} readme @returns {string[]} */
+function makersOutsideNote(readme) {
+  const start = readme.indexOf('\n## Not affiliated');
+  const next = start < 0 ? -1 : readme.indexOf('\n## ', start + 1);
+  const rest = start < 0 ? readme : readme.slice(0, start) + (next < 0 ? '' : readme.slice(next));
+  return MAKERS.filter((m) => wordRe(m).test(rest));
+}
+
+/** @type {[string, string][]} */
+const ALL_STRINGS = [
+  ...Object.entries(EN).map(([k, v]) => /** @type {[string, string]} */ ([`en.${k}`, v])),
+  ...Object.entries(ZH_TW).map(([k, v]) => /** @type {[string, string]} */ ([`zh-TW.${k}`, v])),
+];
+
+test('the matcher: finds real names in any case, not look-alikes or this repo\'s own words', () => {
+  assert.deepEqual(hits('Fly with EVA Air today'), ['EVA Air']);
+  assert.deepEqual(hits('eva air'), ['EVA Air']);
+  assert.deepEqual(hits('搭長榮去'), ['長榮']);
+  assert.deepEqual(hits('The Stena Line ferry'), ['Stena']);
+  assert.deepEqual(hits('the KLM logo'), ['KLM', 'KLM + logo']);
+  assert.deepEqual(hits('livery of Emirates'), ['Emirates', 'Emirates + livery of']);
+  // Words that contain a denied name, and the landmarks and everyday words in the game.
+  for (const ok of ['Evaporate', 'Cathayan', 'banana', 'Fuji', 'Sydney', 'Eiffel', 'Taipei 101', 'delta', 'united we fly', 'a logo is a picture', '雪梨歌劇院', '富士山', 'Cloud Bunny Air', 'Bubble Ferry']) {
+    assert.deepEqual(hits(ok), [], ok);
+  }
+});
+
+test('no real airline or operator name or logo in a shipped file', () => {
+  assert.ok(SHIPPED.length > 20, 'the scan found the shipped files');
+  for (const file of SHIPPED) assert.deepEqual(hits(readFileSync(file, 'utf8')), [], rel(file));
+});
+
+test('no real airline or operator name or logo in the README', () => {
+  assert.deepEqual(hits(README), []);
+});
+
+test('no real airline or operator name or logo in a string, in either language', () => {
+  assert.ok(ALL_STRINGS.length > 100);
+  for (const [key, value] of ALL_STRINGS) assert.deepEqual(hits(value), [], key);
+});
+
+/** Every Object3D name and every material of a mesh. @param {import('three').Object3D} root */
+function inspect(root) {
+  /** @type {string[]} */
+  const names = [];
+  /** @type {import('three').Material[]} */
+  const materials = [];
+  root.traverse((o) => {
+    names.push(o.name);
+    const m = /** @type {import('three').Mesh} */ (o).material;
+    if (m) materials.push(...(Array.isArray(m) ? m : [m]));
+  });
+  return { names, materials };
+}
+
+test('no real name in a mesh name, and no mesh carries a texture', () => {
+  /** @type {[string, () => import('three').Object3D][]} */
+  const builds = [['aircraft', buildAircraftMesh], ['ship', buildShipMesh]];
+  for (const [label, build] of builds) {
+    const { names, materials } = inspect(build());
+    assert.ok(names.includes(label), `${label}: the mesh is named ${label}`);
+    assert.ok(materials.length > 0, `${label}: the mesh has materials`);
+    for (const n of names) assert.deepEqual(hits(n), [], `${label}: object "${n}"`);
+    for (const m of materials) assert.equal(/** @type {import('three').MeshLambertMaterial} */ (m).map ?? null, null, `${label}: no texture map`);
+  }
+  assert.ok(THREE.Object3D, 'the real three.js ran');
+});
+
+test('maker names appear only in model labels and the not-affiliated note', () => {
+  const allowedKey = (/** @type {string} */ k) => /^(en|zh-TW)\.(model_|about_notAffiliated$)/.test(k);
+  for (const [key, value] of ALL_STRINGS) {
+    if (allowedKey(key)) continue;
+    for (const maker of MAKERS) assert.ok(!wordRe(maker).test(value), `${key} names ${maker}`);
+  }
+  // The files: the strings file only on its allowed keys' lines; no other shipped file at all.
+  for (const file of SHIPPED) {
+    let text = readFileSync(file, 'utf8');
+    if (rel(file) === join('js', 'i18n', 'strings.js')) {
+      text = text.split('\n').filter((l) => !/^\s*(model_|about_notAffiliated)/.test(l)).join('\n');
+    }
+    for (const maker of MAKERS) assert.ok(!wordRe(maker).test(text), `${rel(file)} names ${maker}`);
+  }
+  // The README: only inside the note's own section.
+  assert.deepEqual(makersOutsideNote(README), [], 'README names a maker outside its "Not affiliated" section');
+});
+
+test('the README maker check: allowed only in the note section, wherever it sits; a Models or Controls section is not exempt', () => {
+  const note = '\n## Not affiliated\n\nAirbus is a maker.\n';
+  assert.deepEqual(makersOutsideNote(`# R\n## Controls\n\nx\n${note}`), []);
+  assert.deepEqual(makersOutsideNote(`# R\n${note}\n## Controls\n\nx\n`), []);
+  assert.deepEqual(makersOutsideNote(`# R\n## Controls\n\nAirbus\n${note}`), ['Airbus']);
+  assert.deepEqual(makersOutsideNote(`# R\n${note}\n## Models\n\nAirbus\n`), ['Airbus']);
+  assert.deepEqual(makersOutsideNote(`# R\n${note}\n## Other\n\nx\n\n## Models\n\nBoeing\n`), ['Boeing']);
+  assert.deepEqual(makersOutsideNote('# R\n\n## Models\n\n空中巴士\n'), ['空中巴士']);
+});
+
+test('the README and the start-screen text carry the not-affiliated note in both languages', () => {
+  const section = readmeSection('Not affiliated');
+  assert.ok(section.length > 0, 'the README has a "Not affiliated" section');
+  assert.ok(EN.about_notAffiliated.length > 40 && ZH_TW.about_notAffiliated.length > 15);
+  assert.ok(section.includes(EN.about_notAffiliated), 'README carries the English sentence literally');
+  assert.ok(section.includes(ZH_TW.about_notAffiliated), 'README carries the zh-TW sentence literally');
+  for (const word of ['This game', 'not affiliated', 'aircraft maker', 'airline', 'ferry']) assert.ok(EN.about_notAffiliated.includes(word), word);
+  for (const word of ['這個遊戲', '飛機廠', '航空公司', '渡輪公司']) assert.ok(ZH_TW.about_notAffiliated.includes(word), word);
+});

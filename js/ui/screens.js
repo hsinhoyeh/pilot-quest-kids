@@ -32,7 +32,8 @@ export function showScreen(root, screen) {
 
 /**
  * Builds the start screen into `root`: vehicle cards, the two mode buttons, the language
- * toggle and the passport button. The first available vehicle is the selected one.
+ * toggle, the passport button and, at the foot, the not-affiliated note.
+ * The first available vehicle is the selected one.
  * @param {HTMLElement} root
  * @param {StartOptions} opts
  * @returns {void}
@@ -102,5 +103,9 @@ export function renderStart(root, opts) {
     button('passport-button', 'nav_passport', opts.onPassport),
   );
 
-  root.replaceChildren(title, vehicles, modes, extras);
+  const about = doc.createElement('p');
+  about.className = 'start-about';
+  i18n.set(about, 'about_notAffiliated');
+
+  root.replaceChildren(title, vehicles, modes, extras, about);
 }
