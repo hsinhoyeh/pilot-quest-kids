@@ -421,3 +421,55 @@ test('a camera that would sink into a hill rises over it, still looking at the v
   assert.ok(p.pos.y >= wall.heightAt(p.pos.x, p.pos.z) + MIN_CLEARANCE_M - 1e-9, `camera y ${p.pos.y}`);
   assert.ok(angleDeg(sub(p.target, p.pos), sub(s.pos, p.pos)) <= 20, 'still looks at the plane');
 });
+
+// ---- the three ways a low camera is kept off the ground and the water (#111) ----------
+// Each has its own pose and its own literal numbers (not the implementation's constants), so
+// turning off just one of them turns a test red.
+
+/**
+ * A world with level ground at `h` metres everywhere, on top of the real water plane.
+ * @param {number} h
+ */
+const flatWorld = (h) => ({ ...WORLD, heightAt: () => h });
+
+test('over deep water the camera stays 1 m above the water surface, though the sea floor is far below', () => {
+  // A small low chase offset: 10 m out, 2° up puts the camera 0.35 m over the vehicle, which sits
+  // on the water. The ground here is the -30 m sea floor, so only the water level can lift it.
+  /** @type {WithOffsets} */
+  const lowChase = { cameraOffsets: { ...DEFAULT_CAMERA_OFFSETS, chase: { distance: 10, azimuthDeg: 180, elevationDeg: 2, lookUp: 1 } } };
+  const s = state({ pos: { x: 0, y: WATER_LEVEL, z: 0 }, heading: 0 });
+  const p = cameraPose('chase', s, lowChase, flatWorld(-30));
+  assert.ok(p.pos.y >= WATER_LEVEL + 1 - 1e-9, `camera y ${p.pos.y.toFixed(2)} is under ${WATER_LEVEL + 1} (1 m over the water)`);
+  // It got there by climbing the sphere, so it is still 10 m from the vehicle.
+  assert.ok(Math.abs(len(sub(p.pos, s.pos)) - 10) < 1e-9, `still 10 m away: ${len(sub(p.pos, s.pos))}`);
+});
+
+test('a camera under the ground climbs its sphere: higher, the same distance, then looks at the vehicle', () => {
+  // Level ground 10 m up; the airplane 3 m up, the default chase 22 m out at 12° (7.6 m up) is under it.
+  // At 22° (11.2 m up) it clears the ground by more than 1 m with no lift needed.
+  const s = state({ pos: { x: 0, y: 3, z: 0 }, heading: 0 });
+  const open = cameraPose('chase', s, { cameraOffsets: DEFAULT_CAMERA_OFFSETS }, flatWorld(-100));
+  const p = cameraPose('chase', s, { cameraOffsets: DEFAULT_CAMERA_OFFSETS }, flatWorld(10));
+  assert.ok(Math.abs(len(sub(open.pos, s.pos)) - 22) < 1e-9, 'unobstructed: 22 m out');
+  assert.ok(p.pos.y > open.pos.y + 1, `higher than the unobstructed camera (${p.pos.y.toFixed(2)} vs ${open.pos.y.toFixed(2)})`);
+  assert.ok(p.pos.y >= 11 - 1e-9, `at least 1 m over the 10 m ground: ${p.pos.y}`);
+  assert.ok(Math.abs(len(sub(p.pos, s.pos)) - 22) < 1e-9, `keeps its 22 m distance: ${len(sub(p.pos, s.pos))}`);
+  assert.ok(angleDeg(sub(p.target, p.pos), sub(s.pos, p.pos)) <= 20, 'still looks at the vehicle');
+});
+
+test('when no climb is high enough the camera is lifted straight up, over the same spot', () => {
+  // Level ground 100 m up and the airplane 0 m up: even at the 80° top of the climb the camera
+  // (22 m * sin 80° = 21.7 m up) is far under it, so it is lifted to 101 m.
+  const s = state({ pos: { x: 0, y: 0, z: 0 }, heading: 0 });
+  const p = cameraPose('chase', s, { cameraOffsets: DEFAULT_CAMERA_OFFSETS }, flatWorld(100));
+  assert.ok(Math.abs(p.pos.y - 101) < 1e-9, `lifted to 1 m over the ground: ${p.pos.y}`);
+  // The spot over the ground is the climb's top, 22 m * cos 80° = 3.82 m out, due behind (south).
+  assert.ok(Math.abs(Math.hypot(p.pos.x, p.pos.z) - 22 * Math.cos(80 * DEG)) < 1e-9, `horizontal ${Math.hypot(p.pos.x, p.pos.z)}`);
+  assert.ok(Math.abs(p.pos.x) < 1e-9 && p.pos.z < 0, 'straight behind the north-facing vehicle');
+});
+
+test('an unknown view throws, so a wiring mistake is loud and not an undefined pose', () => {
+  const s = state({ pos: HOME_RUNWAY_START.pos, onGround: true });
+  assert.throws(() => cameraPose(/** @type {any} */ ('sideways'), s, AIRPLANE, WORLD), /unknown camera view.*sideways/);
+  assert.throws(() => cameraPose(/** @type {any} */ (undefined), s, AIRPLANE, WORLD), /unknown camera view/);
+});
