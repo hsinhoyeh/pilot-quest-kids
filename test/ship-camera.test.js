@@ -114,7 +114,7 @@ test('every judged place is afloat: all nine hull points are on water', () => {
     // nose (-z is the bow), rotated by the heading as in framing() (heading clockwise from north).
     const cos = Math.cos(s.heading);
     const sin = Math.sin(s.heading);
-    for (const [lx, lz] of [[-10, -40], [0, -40], [10, -40], [-10, 0], [0, 0], [10, 0], [-10, 40], [0, 40], [10, 40]]) {
+    for (const [lx, lz] of /** @type {[number, number][]} */ ([[-10, -40], [0, -40], [10, -40], [-10, 0], [0, 0], [10, 0], [-10, 40], [0, 40], [10, 40]])) {
       const x = s.pos.x + lx * cos - lz * sin;
       const z = s.pos.z - lx * sin - lz * cos;
       assert.ok(WORLD.isWater(x, z), `${label}: hull point (${lx}, ${lz}) at x ${x.toFixed(1)}, z ${z.toFixed(1)} is not on water`);
