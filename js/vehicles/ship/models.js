@@ -51,12 +51,13 @@ const FERRY_CAMERA = (() => {
 })();
 
 /**
- * The ferry (M2, Story 4): a small, quick ferry. Quicker to speed up and a little faster than
- * the cruise ship, with a quicker rudder and a sharper turn under way; the same co-pilot, gauge
- * zones and docks. The design's first numbers (maxTurnDeg 8, steerFloor 0.3) turned it so fast
- * at docking speed that the scripted child came into a berth at too steep an angle; at 7 and
- * 0.2 its stopped turn (1.4 °/s) is a little under the cruise ship's (1.5 °/s). It sails for the
- * made-up "Bubble Ferry 泡泡渡輪" (white hull, sea-green trim, yellow funnel bands).
+ * The ferry (M2, Story 4): a small, quick ferry. It speeds up quicker, has a higher top speed
+ * and a quicker rudder than the cruise ship, and turns faster once it is above about 3.35 m/s
+ * (7 against 6 °/s at full speed). At docking speed (≤ 3 m/s) it turns about as fast as the
+ * cruise ship (1.4 against 1.5 °/s stopped, 2.33 against 2.34 °/s at 3 m/s). The same co-pilot,
+ * gauge zones and docks. The design's first numbers (maxTurnDeg 8, steerFloor 0.3) turned it so
+ * fast at docking speed that the scripted child came into a berth at too steep an angle. It
+ * sails for the made-up "Bubble Ferry 泡泡渡輪" (white hull, sea-green trim, yellow funnel bands).
  */
 export const FERRY = Object.freeze(/** @satisfies {ShipSpec} */ ({
   id: 'ferry',

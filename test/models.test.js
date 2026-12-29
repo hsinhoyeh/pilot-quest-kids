@@ -79,7 +79,7 @@ test('the ferry\'s camera bounds come from its hull: ±8 m across, ±30 m along'
   assert.deepEqual([o.bounds.min.x, o.bounds.max.x, o.bounds.min.z, o.bounds.max.z], [-8, 8, -30, 30]);
 });
 
-test('the ferry feels small and quick: faster at full throttle and quicker to turn than the cruise ship', () => {
+test('the ferry feels small and quick: at full throttle it speeds up quicker, goes faster and turns further than the cruise ship', () => {
   const ferry = /** @type {import('../types/contracts.js').VehicleModule<import('../types/contracts.js').ShipState>} */ (findModel(REGISTRY, 'ferry')?.model.module);
   const ship = /** @type {import('../types/contracts.js').VehicleModule<import('../types/contracts.js').ShipState>} */ (SHIP);
   const sea = { ...WORLD, isWater: () => true };
