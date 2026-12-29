@@ -244,3 +244,25 @@ test('the cockpit shows exactly cameraPose every frame, rolling, pitching and tu
     assert.deepEqual(f.pose, cameraPose('cockpit', s, AIRPLANE, WORLD), `frame ${i}`);
   }
 });
+
+test('turning: the eased camera swings round with the vehicle (the easing is in its heading frame)', () => {
+  // A steady left-hand turn high over the sea-level plain: 0.02 rad (1.15 degrees) a tick, 50 m/s.
+  // The raw pose swings about 19.6 m (chase) / 17.8 m (side) x 0.02 = 0.39 / 0.36 m a tick round the vehicle
+  // in the world, more than the 0.25 m a tick the easing allows, so an easing done in world axes would trail the pose. In the
+  // vehicle's own frame the offset does not change, so the shown camera stays on the raw pose.
+  for (const view of /** @type {CameraView[]} */ (['chase', 'side'])) {
+    let s = state({ pos: { x: 0, y: 2000, z: 0 }, speed: 50 });
+    let shown = followCamera(null, view, s, AIRPLANE, WORLD, DT);
+    let worst = 0;
+    for (let i = 0; i < 120; i++) {
+      const heading = s.heading + 0.02;
+      s = state({
+        pos: { x: s.pos.x + Math.sin(heading) * (50 * DT), y: 2000, z: s.pos.z + Math.cos(heading) * (50 * DT) },
+        heading, speed: 50,
+      });
+      shown = followCamera(shown.follow, view, s, AIRPLANE, WORLD, DT);
+      worst = Math.max(worst, dist(shown.pose.pos, cameraPose(view, s, AIRPLANE, WORLD).pos));
+    }
+    assert.ok(worst < 0.001, `${view}: the shown camera trails the raw pose by up to ${worst.toFixed(2)} m in a turn`);
+  }
+});

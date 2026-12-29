@@ -196,3 +196,112 @@ test('the bound is tight: one query later, the worst-case spot is not started an
   assert.equal(w.queries(), fails * RING_FAIL + misses, 'gave up before the spot: 14,360 queries');
   assert.equal(w.queries(), 14360);
 });
+
+// ---- the queries of one candidate spot are pinned (#135) ---------------------------------
+// The budget tests above count queries; they do not say which points are asked. These record
+// the points themselves, in order, on an all-water sea where the first spot succeeds, and
+// compare them to literals written here, not to anything in dynamics.js.
+
+/**
+ * Every point `ship.resetAfterBump` asks `isWater` about, in order, on a sea that is all water.
+ * @param {number} x
+ * @param {number} z
+ * @param {number} heading
+ * @returns {{ points: Array<readonly [number, number]>; s: ShipState }}
+ */
+function recorded(x, z, heading) {
+  /** @type {Array<readonly [number, number]>} */
+  const points = [];
+  const world = { ...WORLD, distanceToShore: () => 5000, harborSpawn: HOME, isWater: (/** @type {number} */ px, /** @type {number} */ pz) => { points.push([px, pz]); return true; } };
+  const s = ship.resetAfterBump(shipAt(x, z, heading), 'none', world);
+  return { points, s };
+}
+
+/**
+ * @param {ReadonlyArray<readonly [number, number]>} got
+ * @param {ReadonlyArray<readonly [number, number]>} want
+ * @param {string} what
+ */
+function samePoints(got, want, what) {
+  assert.equal(got.length, want.length, `${what}: ${got.length} points, wanted ${want.length}`);
+  got.forEach(([gx, gz], i) => {
+    const [wx, wz] = want[i] ?? [NaN, NaN];
+    assert.ok(Math.abs(gx - wx) < 1e-6 && Math.abs(gz - wz) < 1e-6, `${what} #${i}: (${gx}, ${gz}), wanted (${wx}, ${wz})`);
+  });
+}
+
+/** The open-water test of a spot at (x, z): the centre, then rings of 48 bearings at 80 m (first), 20, 40, 60 m. */
+function openWaterPoints(/** @type {number} */ x, /** @type {number} */ z) {
+  /** @type {Array<readonly [number, number]>} */
+  const pts = [[x, z]];
+  for (const r of [80, 20, 40, 60]) {
+    for (let k = 0; k < 48; k++) pts.push([x + r * Math.sin((k * 7.5 * Math.PI) / 180), z + r * Math.cos((k * 7.5 * Math.PI) / 180)]);
+  }
+  return pts;
+}
+
+test('the open-water test asks the centre and the 80, 20, 40 and 60 m rings, 48 bearings each, outer ring first', () => {
+  const { points } = recorded(1000, -500, 0);
+  const got = points.slice(0, 193);
+  samePoints(got, openWaterPoints(1000, -500), 'open-water test');
+  // A few of them as plain numbers, so the generator above cannot drift with the code.
+  samePoints([0, 1, 13, 49, 53, 97, 145, 157, 192].map((i) => got[i] ?? [NaN, NaN]), [
+    [1000, -500],           // the centre
+    [1000, -420],           // 80 m ring, due north (+z)
+    [1080, -500],           // 80 m ring, due east, bearing 90 degrees
+    [1000, -480],           // 20 m ring, first point (the 80 m ring's 48 come before it)
+    [1010, -482.679491924311], // 20 m ring, bearing 30 degrees
+    [1000, -460],           // 40 m ring first point
+    [1000, -440],           // 60 m ring first point
+    [1060, -500],           // 60 m ring, due east, bearing 90 degrees
+    [1000 - 60 * Math.sin(Math.PI / 24), -500 + 60 * Math.cos(Math.PI / 24)], // 60 m ring, last bearing 352.5 degrees
+  ], 'literals');
+});
+
+test('after the open-water test the hull points of the chosen pose are queried last', () => {
+  // Ship at the origin, bumped heading north: the reset faces back (south, heading pi) on a
+  // sea with a full run, so the run along the first heading is the 90 points of clearRun and
+  // the last 8 queries are the hull, bow first: bow, stern, amidships both sides, the quarters.
+  const { points, s } = recorded(0, 0, 0);
+  assert.equal(points.length, 193 + 90 + 8, 'open-water test + one full clear run + the hull');
+  assert.ok(Math.abs(s.heading - Math.PI) < 1e-9 && s.pos.x === 0 && s.pos.z === 0, 'stays put, facing back');
+  samePoints(points.slice(-8), [[0, -40], [0, 40], [-10, 0], [10, 0], [-10, -24], [10, -24], [-10, 24], [10, 24]], 'hull points');
+});
+
+// The 8 hull queries of a spot that is found open but whose hull is not afloat count against
+// the budget like any other: the next spot starts only while 1,641 are left.
+
+/**
+ * An `isWater` answering by query count: 72 spots that fail on the last query of their
+ * open-water test (193 each), `misses` spots that fail at the centre, then a spot that passes
+ * the open-water test (193) and a full clear run (90) but fails its 8th and last hull point
+ * (8 queries, 291 in all), then water everywhere.
+ * @param {number} misses
+ * @returns {(x: number, z: number) => boolean}
+ */
+function hullFails(misses) {
+  let q = 0;
+  return () => {
+    const i = q++;
+    if (i < 72 * 193) return i % 193 !== 192;
+    const j = i - 72 * 193;
+    if (j < misses) return false;
+    return j - misses !== 290;
+  };
+}
+
+test('the hull queries of a spot that is not afloat are counted: with 14,360 spent, the next spot is not started', () => {
+  // 72 * 193 + 173 + 291 = 14,360, and 14,360 + 1,641 is 16,001: one over the budget.
+  const w = counted(hullFails(173));
+  const s = ship.resetAfterBump(shipAt(0, 0, 0), 'none', w.world);
+  assert.deepEqual([s.pos.x, s.pos.z, s.heading], [HOME.pos.x, HOME.pos.z, HOME.heading], 'went home');
+  assert.equal(w.queries(), 14360);
+});
+
+test('the hull queries of a spot that is not afloat are counted: with 14,359 spent, the next spot is started and found', () => {
+  // 72 * 193 + 172 + 291 = 14,359, and 14,359 + 1,641 is exactly the budget.
+  const w = counted(hullFails(172));
+  const s = ship.resetAfterBump(shipAt(0, 0, 0), 'none', w.world);
+  assert.notDeepEqual([s.pos.x, s.pos.z], [HOME.pos.x, HOME.pos.z], 'found the next spot, not home');
+  assert.equal(w.queries(), 14359 + 291);
+});

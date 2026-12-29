@@ -77,7 +77,8 @@ export interface GaugeReading { readonly kind: 'speed' | 'altitude'; readonly va
 
 export type Phase = 'takeoff' | 'cruise' | 'landing' | 'done';
 /**
- * Where a bump puts the vehicle back. 'none' (cruise): it stays where it is, lifted clear.
+ * Where a bump puts the vehicle back. 'none' (cruise, or a finished script): it stays where it is (the airplane lifted clear),
+ * except an airplane on or beside the runway, which goes back on the ground at the runway start (#46).
  * 'dock-approach' (#70): the ship's docking steps; back to the start of the mission's target dock's approach.
  */
 export type Checkpoint = 'runway-start' | 'approach-start' | 'dock-approach' | 'none';

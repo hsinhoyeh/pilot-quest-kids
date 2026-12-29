@@ -10,7 +10,7 @@
 // so heading 0 rolls along +z and heading π/2 along +x. Pitch is radians, + = nose up.
 
 import { approachStart } from '../../world/approach.js';
-import { HOME_RUNWAY_START } from '../../world/terrain.js';
+import { HOME_RUNWAY_START, WATER_LEVEL } from '../../world/terrain.js';
 
 /** @typedef {import('../../../types/contracts.js').Checkpoint} Checkpoint */
 /** @typedef {import('../../../types/contracts.js').ControlInput} ControlInput */
@@ -39,6 +39,7 @@ export const TUNING = Object.freeze({
   recoverHeight: 300,    // m above the ground where a bump on a no-checkpoint (cruise) step resumes
   recoverMargin: 50,     // m above the world's highest ground that the same reset never goes below
   recoverSpeed: 46,      // m/s there: slow, but well above the no-stall floor
+  runwaySideMargin: 10,  // m past the runway's side edges where a no-checkpoint bump still counts as on the runway (#46)
   bankRateDeg: 45,       // °/s of roll at full bank input
   kTurn: 3,              // yaw rate = kTurn·g·tan(bank)/speed: full bank turns 16°/s at 60 m/s
   levelInputMin: 0.05,   // |pitch| or |bank| input at or below this counts as released (level assist)
@@ -205,7 +206,8 @@ export function stepPlane(s, input, ctx) {
   const ground = speed * Math.cos(pitch);
   const x = s.pos.x + Math.sin(heading) * ground * dt;
   const z = s.pos.z + Math.cos(heading) * ground * dt;
-  const floor = world.heightAt(x, z);
+  // Contact is at the drawn water over the sea (WATER_LEVEL, -1 m), not at the sea floor under it (#82).
+  const floor = Math.max(world.heightAt(x, z), WATER_LEVEL);
   if (s.onGround && onGround && world.runwayAt(x, z) === null && world.runwayAt(0, z) !== null) {
     // Still rolling, but off the runway's side edge (the centreline at this z is on it): a
     // gentle bump. Rolling past either end is not one yet, see the open question on #11.
@@ -271,13 +273,30 @@ export function classifyContact(c) {
 }
 
 /**
+ * Whether the plane is on the runway or beside it: along its length and at most
+ * `runwaySideMargin` past a side edge. Asked through `world.runwayAt`, so a world with no
+ * runway has no such place.
+ * @param {PlaneState} s
+ * @param {WorldQuery} world
+ * @returns {boolean}
+ */
+function atRunway(s, world) {
+  const { x, z } = s.pos;
+  const inward = Math.sign(x) * Math.max(0, Math.abs(x) - TUNING.runwaySideMargin);
+  return world.runwayAt(inward, z) !== null;
+}
+
+/**
  * A calm state after a bump: level, gear down and slow. Keyed by the checkpoint the co-pilot
  * rewound to (`bumpCheckpoint`), not by the bump reason, so plane and co-pilot agree (#34):
  * - 'runway-start' (takeoff steps): back on the runway start, stopped
  * - 'approach-start' (landing steps): the start of the approach, airborne
- * - 'none' (cruise steps, or a finished script): the co-pilot stays on its step, so the plane
- *   stays where it was, facing the same way, airborne again `recoverHeight` above the ground, and never below `maxHeight + recoverMargin`
- *   so a ridge ahead cannot catch it again (#40)
+ * - 'none' (cruise steps, or a finished script): the co-pilot stays on its step. On or beside the
+ *   runway (within its length and `runwaySideMargin` of its side edges: rolling off the side edge
+ *   after a landing, or a hard landing on it) the plane is back on the runway start, stopped, as
+ *   for 'runway-start'; it is never lifted into the air from there (#46). Anywhere else the plane
+ *   stays where it was, facing the same way, airborne again `recoverHeight` above the ground, and
+ *   never below `maxHeight + recoverMargin` so a ridge ahead cannot catch it again (#40)
  * Ticks keep counting.
  * @param {PlaneState} s
  * @param {Checkpoint} checkpoint
@@ -287,7 +306,7 @@ export function classifyContact(c) {
 export function resetAfterBump(s, checkpoint, world) {
   /** @type {SpawnPoint} */
   let at;
-  if (checkpoint === 'runway-start') {
+  if (checkpoint === 'runway-start' || (checkpoint === 'none' && atRunway(s, world))) {
     const { x, z } = HOME_RUNWAY_START.pos;
     at = { ...HOME_RUNWAY_START, pos: { x, y: world.heightAt(x, z), z } };
   } else if (checkpoint === 'approach-start') {
