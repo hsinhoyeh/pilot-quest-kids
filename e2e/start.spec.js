@@ -146,11 +146,14 @@ test('the not-affiliated note is on the start screen in both languages, readable
  * which the airplane and the ship each offer at least two models: the real models where they
  * exist, else a fixture model (so this file does not depend on which real models have shipped).
  * The fixture's operator line is a long sentence on purpose: a stress case for the height.
+ * With `single`, that vehicle keeps only its default model, so it has a single choice and no
+ * model row (the row comes and goes as the vehicle cards are tapped, #195).
  * @param {import('@playwright/test').Page} page
  * @param {'en' | 'zh-tw'} lang
+ * @param {'airplane' | 'ship'} [single]
  */
-async function drawTwoModelScreen(page, lang) {
-  await page.evaluate(async (language) => {
+async function drawTwoModelScreen(page, lang, single) {
+  await page.evaluate(async ({ language, only }) => {
     // Variable URLs, so tsc does not resolve them (the page serves them from /js).
     const urls = { screens: '/js/ui/screens.js', i18n: '/js/i18n/i18n.js', registry: '/js/vehicles/registry.js' };
     /** @type {{ renderStart: typeof import('../js/ui/screens.js').renderStart }} */
@@ -160,6 +163,7 @@ async function drawTwoModelScreen(page, lang) {
     /** @type {{ REGISTRY: typeof import('../js/vehicles/registry.js').REGISTRY }} */
     const { REGISTRY } = await import(urls.registry);
     const registry = REGISTRY.map((e) => {
+      if (e.id === only) return { ...e, models: (e.models ?? []).slice(0, 1) };
       const real = (e.models ?? []).filter((m) => m.spec.available);
       if (e.id === 'rocket' || real.length >= 2) return e;
       const extra = /** @type {any} */ ({
@@ -171,7 +175,7 @@ async function drawTwoModelScreen(page, lang) {
     const root = /** @type {HTMLElement} */ (document.getElementById('start'));
     renderStart(root, { registry, i18n: createI18n(language), onStart() {}, onLang() {}, onPassport() {} });
     document.documentElement.lang = language === 'en' ? 'en' : 'zh-Hant-TW';
-  }, lang);
+  }, { language: lang, only: single });
 }
 
 test('the real start screen draws a model row for the airplane and for the ship (the A350-1000 and the ferry are models)', async ({ page }) => {
@@ -186,7 +190,7 @@ test('the real start screen draws a model row for the airplane and for the ship 
   await expect(page.locator('#start .model-card[data-model="ferry"]')).toHaveAttribute('aria-pressed', 'false');
 });
 
-test('a tapped model card is remembered under its own key and still pressed after a reload; a vehicle card tap is remembered too', async ({ page }) => {
+test('a tapped model card is remembered under its own key and still pressed after a reload', async ({ page }) => {
   await page.goto('/');
   await page.evaluate(() => localStorage.clear());
   await page.reload();
@@ -213,6 +217,21 @@ test('?mode=free&model=a350-1000 starts the A350-1000 and writes no remembered v
   await expect(page.locator('#flight[data-model="a350-1000"]')).toBeVisible();
   const keys = await page.evaluate(() => Object.keys(localStorage));
   expect(keys.filter((k) => k === 'pqk_vehicle' || k.startsWith('pqk_model_'))).toEqual([]);
+});
+
+// The model row comes and goes in a real browser as the vehicle cards are tapped: a vehicle with
+// one model draws no row, a vehicle with two does (#195; the real registry has two for each).
+test('with the ship reduced to one model, tapping Ship removes the model row and tapping Airplane brings it back', async ({ page }) => {
+  await page.goto('/');
+  await drawTwoModelScreen(page, 'en', 'ship');
+  await expect(page.locator('#start .model-card')).toHaveCount(2); // the airplane's two
+  await page.locator('.vehicle-card[data-vehicle="ship"]').click();
+  await expect(page.locator('.vehicle-card[data-vehicle="ship"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#start .model-card')).toHaveCount(0);
+  await expect(page.locator('#start .mode-mission')).toBeVisible();
+  await page.locator('.vehicle-card[data-vehicle="airplane"]').click();
+  await expect(page.locator('#start .model-card')).toHaveCount(2);
+  await expect(page.locator('#start .model-card[data-model="airplane"]')).toHaveAttribute('aria-pressed', 'true');
 });
 
 // Keyboard and switch users: a vehicle card keeps focus after Enter or Space, and Tab moves on
