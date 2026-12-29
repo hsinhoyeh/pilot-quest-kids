@@ -10,7 +10,9 @@
 //
 // The in-frame tests read the page's real three camera (the snapshot's `rendered` matrices, as
 // ship-views.spec.js does) and use literal sizes written out below, not the app's own numbers:
-// a wrong camera offset or a mesh bigger than its bounds must fail.
+// a wrong camera offset must fail. That the drawn mesh fits its declared bounds is held in Node
+// (test/camera-pose.test.js, "the declared mesh bounds contain the mesh the view draws", and the
+// ferry hull tests), not here.
 import { expect, test } from '@playwright/test';
 
 /** @typedef {import('@playwright/test').Page} Page */
@@ -177,7 +179,7 @@ test('pick the A350-1000, fly the mission to a stamp: takeoff, fly-by, landing; 
   await page.mouse.up();
   expect(snap.stepId).toBe('gearUp');
   await expectPrompt(page, 'cp_gearUp');
-  expect(Number(await altitudeGauge.getAttribute('aria-valuenow')), 'the altitude reading follows the climb').toBeGreaterThanOrEqual(30);
+  expect(Number(await altitudeGauge.getAttribute('aria-valuenow')), 'the altitude reading follows the climb').toBeGreaterThanOrEqual(30); // the gauge redraws only when its rounded fill percent or zone changes (1% of 1500 m is up to 15 m of lag), so not the 40 m of pos.y
   await screenshot('takeoff-climbing');
 
   // ...and tap the gear toggle: the takeoff steps are done.
@@ -393,8 +395,12 @@ test('model cards are 48 px or bigger, with a picture and a label; zhuyin ruby i
       const loaded = await picture.evaluate((img) => /** @type {HTMLImageElement} */ (img).complete && /** @type {HTMLImageElement} */ (img).naturalWidth > 0);
       expect(loaded, `${vehicle}: the card's picture loaded`).toBe(true);
       expect((await card.locator('.model-label').innerText()).trim().length, 'a label').toBeGreaterThan(0);
-      // The A350-1000's label is a name with no characters; its operator line (雲朵兔航空) and the ferry's label (渡輪) carry the ruby.
-      expect(await card.locator('.zy').count(), `${vehicle}: zhuyin ruby over the card's Chinese in zh-TW`).toBeGreaterThan(0);
+      // Zhuyin ruby in zh-TW: over the label of every card whose label has Chinese characters
+      // (all but the A350-1000, whose label is a plain name), and over the operator line of the
+      // cards that have one (the A350-1000's 雲朵兔航空 and the ferry's 泡泡渡輪).
+      const id = await card.getAttribute('data-model');
+      if (id !== 'a350-1000') expect(await card.locator('.model-label .zy').count(), `${id}: zhuyin ruby over the label`).toBeGreaterThan(0);
+      if (id === 'a350-1000' || id === 'ferry') expect(await card.locator('.model-operator .zy').count(), `${id}: zhuyin ruby over the operator line`).toBeGreaterThan(0);
     }
     const png = await page.screenshot({ path: info.outputPath(`cards-${vehicle}.png`) });
     await info.attach(`cards-${vehicle}`, { body: png, contentType: 'image/png' });
@@ -549,7 +555,7 @@ for (const [id, m] of Object.entries(MODELS)) {
   for (const tier of ['high', 'low']) {
     test(`${id} (${tier} tier): flies a few seconds with no console error and no request to another origin`, async ({ page, baseURL }) => {
       const seen = watch(page, baseURL);
-      await page.goto(`/?test=1&${m.query}${tier === 'low' ? '&tier=low' : ''}`);
+      await page.goto(`/?test=1&${m.query}&tier=${tier}`);
       await expect(page.locator('#flight')).toHaveAttribute('data-model', id);
       await page.waitForFunction(() => 'pqk' in window);
       const snap = await advance(page, 3);
