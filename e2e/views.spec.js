@@ -148,14 +148,36 @@ test('tap the view button 4 times: each view has its own camera, the flight runs
     const errors = [];
     await startMission(page, errors);
     await advance(page, 6); // rolling down the runway
+    // Four taps on one fixed step (draws only): each view's camera, the button's data-view after
+    // every tap, and the fourth tap back at the first pose.
+    /** @type {import('../types/contracts.js').CameraPose[]} */
+    const poses = [];
+    /** @type {Array<string | null>} */
+    const shown = [];
+    if (tapping) {
+      for (let i = 0; i < 5; i++) {
+        const snap = await advance(page, 0);
+        if (snap.camera) poses.push(snap.camera);
+        shown.push(await page.locator('.view-button').getAttribute('data-view'));
+        if (i < 4) await page.locator('.view-button').click();
+      }
+    }
     // Taps between short runs of fixed steps (0.25 s each): the step must not depend on the view.
     const run = await flyScript(page, 5, 0.25, (i) => tapping && i < 4);
     if (tapping) await page.screenshot({ path: `test-results/views-${test.info().project.name}.png` });
     await page.close();
-    return { ...run, errors };
+    return { ...run, poses, shown, errors };
   };
   const plain = await fly(false);
   const tapped = await fly(true);
+  expect(tapped.shown, 'the button shows the view on screen after each tap').toEqual(ORDER);
+  expect(tapped.poses).toHaveLength(5);
+  for (let a = 0; a < 4; a++) {
+    for (let b = a + 1; b < 4; b++) {
+      expect(moved(tapped.poses[a] ?? null, tapped.poses[b] ?? null), `${ORDER[a]} and ${ORDER[b]} draw from different places on the same step`).toBeGreaterThan(1);
+    }
+  }
+  expect(moved(tapped.poses[4] ?? null, tapped.poses[0] ?? null), 'four taps return to the first pose').toBeLessThan(1e-6);
   expect(tapped.taps.map((x) => x.to)).toEqual(ORDER.slice(1));
   for (const { from, to, before, after } of tapped.taps) {
     expect(moved(before, after), `${from} and ${to} draw from different places on the same step`).toBeGreaterThan(1);
@@ -179,6 +201,22 @@ test('the V key cycles the views too', async ({ page }) => {
     expect(snap.view, `press ${i}`).toBe(ORDER[i]);
     await expect(page.locator('.view-button')).toHaveAttribute('data-view', /** @type {string} */ (ORDER[i]));
   }
+  expect(errors).toEqual([]);
+});
+
+test('V held down changes the view once; letting go and pressing again changes it once more', async ({ page }) => {
+  /** @type {string[]} */
+  const errors = [];
+  await startFlight(page, errors);
+  await advance(page, 1);
+  await page.keyboard.down('v');
+  expect((await advance(page, 0.5)).view, 'one change for one press, 30 steps with V held').toBe('chase');
+  expect((await advance(page, 0.5)).view, 'still held: no more changes').toBe('chase');
+  await page.keyboard.up('v');
+  expect((await advance(page, 2 / 60)).view, 'letting go changes nothing').toBe('chase');
+  await page.keyboard.down('v');
+  expect((await advance(page, 0.5)).view, 'the next press changes it once more').toBe('side');
+  await page.keyboard.up('v');
   expect(errors).toEqual([]);
 });
 

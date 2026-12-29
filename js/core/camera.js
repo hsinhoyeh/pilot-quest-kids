@@ -227,5 +227,6 @@ export function cameraPose(view, vehicleState, vehicleModule, world) {
     case 'chase': return orbitPose(vehicleState, o.chase, world);
     case 'side': return orbitPose(vehicleState, o.side, world);
     case 'top-down': return orbitPose(vehicleState, o.topDown, world);
+    default: throw new Error(`unknown camera view: ${String(view)}`);
   }
 }

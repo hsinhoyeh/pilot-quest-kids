@@ -3,7 +3,9 @@
 // four coastal landmarks get a second pad on the straight meadow coast in the west, beside the
 // harbor (terrain.js HARBOR, x ≈ -10,048.5 m, z = -5,500 m). Each pad is where the same
 // landmark model stands, and its dock is where a ship moors alongside, on the water a few
-// metres off the shore, bow north along the coast. One passport stamp per landmark id, across
+// metres off the shore, lying along the coast (the quay's line runs north-south). The ship
+// may moor bow north or bow south (docking.js accepts either), and it sails in from whichever
+// end of the quay is nearer to it. One passport stamp per landmark id, across
 // vehicles: a ship pad stamps the same id as the airplane's pad.
 //
 // Data only: heightAt does not change. The pads sit where the coast meadow is already flat
@@ -22,7 +24,9 @@ import { WATER_LEVEL } from './terrain.js';
  * @property {LandmarkId} landmarkId the landmark (and passport stamp) this pad stands for
  * @property {Vec3} pos where the landmark model stands, on the ground (y = heightAt)
  * @property {Vec3} dockPos where a moored ship's centre sits, on the water surface
- * @property {number} dockHeading the moored ship's heading (radians clockwise from north)
+ * @property {number} dockHeading the quay's line, as a heading (radians clockwise from north): a
+ *   ship moored alongside is soft-docked within 20° of this heading or of its reverse, so bow
+ *   north (0) or bow south (π) both count (`softContact` in js/vehicles/ship/docking.js)
  */
 
 /** Ground is flat (within half a metre) out to this distance of a ship pad: room for the model. */

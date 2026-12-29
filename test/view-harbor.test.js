@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
+import { drawnHeightOf } from './support/drawn-height.js';
 
 register('./support/three-hook.js', import.meta.url);
 
@@ -149,41 +150,12 @@ function raycastHeight(x, z) {
 
 /**
  * The drawn terrain height at sim (x, z), read straight off the mesh's triangles through a
- * bucket grid: the same surface the ray hits, fast enough to probe the whole sea at 20 m.
+ * bucket grid (the shared test/support/drawn-height.js): the same surface the ray hits, fast
+ * enough to probe the whole sea at 20 m. The next test checks it against a ray, for every
+ * file that shares it.
  * @type {(x: number, z: number) => number}
  */
-const drawnHeight = (() => {
-  const pos = terrain.geometry.getAttribute('position');
-  const H = WORLD.halfSize;
-  const B = 125;
-  const nb = Math.ceil((2 * H) / B);
-  /** @type {number[][]} */
-  const buckets = Array.from({ length: nb * nb }, () => []);
-  /** @type {(v: number) => number} */
-  const bucketOf = (v) => Math.min(nb - 1, Math.max(0, Math.floor((v + H) / B)));
-  // Per triangle: [x, z, y] of each corner, in sim axes (north is -z in three.js).
-  const tri = new Float64Array(pos.count * 3);
-  for (let v = 0; v < pos.count; v++) tri.set([pos.getX(v), -pos.getZ(v), pos.getY(v)], v * 3);
-  for (let t = 0; t < pos.count / 3; t++) {
-    const o = t * 9;
-    const xs = [tri[o], tri[o + 3], tri[o + 6]].map(Number);
-    const zs = [tri[o + 1], tri[o + 4], tri[o + 7]].map(Number);
-    for (let i = bucketOf(Math.min(...xs)); i <= bucketOf(Math.max(...xs)); i++) {
-      for (let j = bucketOf(Math.min(...zs)); j <= bucketOf(Math.max(...zs)); j++) buckets[i + nb * j]?.push(o);
-    }
-  }
-  return (x, z) => {
-    for (const o of buckets[bucketOf(x) + nb * bucketOf(z)] ?? []) {
-      const [ax, az, ay, bx, bz, by, cx, cz, cy] = /** @type {[number, number, number, number, number, number, number, number, number]} */ (Array.from(tri.subarray(o, o + 9)));
-      const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
-      const l1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / d;
-      const l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d;
-      const l3 = 1 - l1 - l2;
-      if (l1 >= -1e-9 && l2 >= -1e-9 && l3 >= -1e-9) return l1 * ay + l2 * by + l3 * cy;
-    }
-    assert.fail(`no terrain triangle under (${x}, ${z})`);
-  };
-})();
+const drawnHeight = drawnHeightOf(terrain, WORLD.halfSize);
 
 test('the triangle lookup reads the same drawn height as a ray down onto the mesh', () => {
   for (const [x, z] of /** @type {const} */ ([[-10080, -6580], [-10060, -3860], [-10180, 9700], [0, 0], [5123, -7777], [11000, 10500]])) {
