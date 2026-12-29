@@ -6,12 +6,12 @@ import assert from 'node:assert/strict';
 
 import { SHIP } from '../js/vehicles/ship/index.js';
 import { REGISTRY } from '../js/vehicles/registry.js';
-import { TUNING } from '../js/vehicles/ship/dynamics.js';
 import { HARBOR_SPAWN, WATER_LEVEL, WORLD } from '../js/world/terrain.js';
 import { DT } from '../js/core/clock.js';
 import { NEUTRAL_INPUT } from '../js/core/input-map.js';
 import { rng } from './support/rng.js';
-import { hullAfloat } from './support/ship-hull.js';
+import { HULL } from './support/ship-hull.js';
+import { MODEL_HULLS, hullOf, modelHullAfloat } from './support/model-hulls.js';
 
 /** @typedef {import('../types/contracts.js').Checkpoint} Checkpoint */
 /** @typedef {import('../types/contracts.js').ControlInput} ControlInput */
@@ -40,18 +40,50 @@ function value(rand) {
   return r < 0.3 ? Math.round(rand()) * (rand() < 0.5 ? -1 : 1) : 2 * rand() - 1;
 }
 
-/** Seek segments that kept a raw negative or a non-finite throttle (counted by the helm). */
-let seekNegative = 0;
-let seekGarbage = 0;
+/**
+ * Each ship model's top speed in m/s, the literal the speed invariant checks (the cruise ship's
+ * is today's 16; the ferry's the design's 18): never read back from the code under test.
+ * @type {Readonly<Record<string, number>>}
+ */
+const TOP_SPEED = Object.freeze({ ship: 16, ferry: 18 });
+
+/**
+ * What one model's fuzz counted across its seeds: the totals the "not vacuous" floors read, and
+ * the bumps of every seed. Each model has its own, so no model's counts stand in for another's.
+ * @typedef {object} FuzzCounts
+ * @property {number} totalBumps
+ * @property {number} resetsInPlace
+ * @property {number} nearResets
+ * @property {number} seekNegative seek segments that kept a raw negative throttle (counted by the helm)
+ * @property {number} seekGarbage seek segments that kept a NaN or infinite throttle
+ * @property {Map<number, { bumps: number }>} perSeed
+ */
+
+/** @type {Map<string, FuzzCounts>} keyed by model id, then by seed inside */
+const COUNTS = new Map();
+
+/**
+ * @param {string} id
+ * @returns {FuzzCounts}
+ */
+function countsOf(id) {
+  let c = COUNTS.get(id);
+  if (!c) {
+    c = { totalBumps: 0, resetsInPlace: 0, nearResets: 0, seekNegative: 0, seekGarbage: 0, perSeed: new Map() };
+    COUNTS.set(id, c);
+  }
+  return c;
+}
 
 /**
  * Every 0.1 to 4 seconds a new random throttle and rudder (pitch, flaps and gear too: the ship
  * must ignore them). Most segments (70%) seek the land instead: the rudder steers for the
  * world centre (inland), so the fuzz keeps meeting the shore.
  * @param {() => number} rand
+ * @param {FuzzCounts} counts where the helm counts its raw seek throttles
  * @returns {(i: number, s: ShipState) => ControlInput}
  */
-function randomHelm(rand) {
+function randomHelm(rand, counts) {
   let next = 0;
   let seek = false;
   let current = NEUTRAL_INPUT;
@@ -63,8 +95,8 @@ function randomHelm(rand) {
       if (seek && rand() >= 0.2) current = { ...current, throttle: 0.3 + 0.7 * rand() };
       else if (seek) {
         const t = current.throttle;
-        if (!Number.isFinite(t)) seekGarbage++;
-        else if (t < 0) seekNegative++;
+        if (!Number.isFinite(t)) counts.seekGarbage++;
+        else if (t < 0) counts.seekNegative++;
       }
       next = i + 6 + Math.floor(rand() * 234);
     }
@@ -74,13 +106,6 @@ function randomHelm(rand) {
     return { ...current, bank: Math.max(-1, Math.min(1, err * 2)) };
   };
 }
-
-/**
- * Every point of the 80 × 20 m hull on water; the hull is the test's own (support/ship-hull.js).
- * @param {ShipState} s
- * @returns {boolean}
- */
-const afloat = (s) => hullAfloat(WORLD, s);
 
 /**
  * @param {number} x
@@ -119,87 +144,102 @@ function start(seed, rand, ship = SHIP_DEFAULT) {
 }
 
 /**
- * Asserts the invariants on one state.
+ * Asserts the invariants on one state of one model: inside the world, every point of the model's
+ * own literal hull (support/model-hulls.js) on water, speed within the model's literal top speed.
  * @param {ShipState} s
  * @param {string} where
+ * @param {string} [id] the ship model's id
  */
-function check(s, where) {
+function check(s, where, id = 'ship') {
+  const hull = hullOf(id);
+  const top = TOP_SPEED[id];
+  assert.ok(top !== undefined, `${id}: a literal top speed in TOP_SPEED`);
   for (const [k, v] of Object.entries(s.pos)) assert.ok(Number.isFinite(v), `${where}: pos.${k} finite`);
   for (const k of /** @type {const} */ (['heading', 'pitch', 'bank', 'speed', 'throttle', 'rudder'])) {
     assert.ok(Number.isFinite(s[k]), `${where}: ${k} finite (${s[k]})`);
   }
   assert.ok(Math.abs(s.pos.x) <= WORLD.halfSize && Math.abs(s.pos.z) <= WORLD.halfSize, `${where}: inside the world (${s.pos.x.toFixed(0)}, ${s.pos.z.toFixed(0)})`);
-  assert.ok(afloat(s), `${where}: hull on water (${s.pos.x.toFixed(1)}, ${s.pos.z.toFixed(1)})`);
-  assert.ok(s.speed >= 0 && s.speed <= TUNING.vMax, `${where}: speed in range (${s.speed})`);
+  assert.ok(modelHullAfloat(WORLD, hull, s), `${where}: hull on water (${s.pos.x.toFixed(1)}, ${s.pos.z.toFixed(1)})`);
+  assert.ok(s.speed >= 0 && s.speed <= top, `${where}: speed in range (${s.speed}, top ${top})`);
   // The stored throttle is the clamped command: literal bounds, not read back from the code under test.
   assert.ok(s.throttle >= 0 && s.throttle <= 1, `${where}: throttle in [0, 1] (${s.throttle})`);
 }
 
 /** Per-seed floor: every seed must meet the shore at least once, not just the total. */
 const MIN_BUMPS = 1;
-let totalBumps = 0;
-let resetsInPlace = 0;
-let nearResets = 0;
-/** @type {Map<number, {bumps: number}>} */
-const perSeed = new Map();
 
 test('the fuzz runs on every ship model, the default first', () => {
   assert.equal(SHIP_MODELS[0]?.mod, SHIP_DEFAULT);
 });
 
+test('every ship model has its own literal hull and top speed; the cruise ship\'s hull is support/ship-hull.js\'s', () => {
+  for (const { id } of SHIP_MODELS) {
+    assert.ok(Object.hasOwn(MODEL_HULLS, id), `${id}: a hull in test/support/model-hulls.js`);
+    assert.ok(Object.hasOwn(TOP_SPEED, id), `${id}: a top speed in TOP_SPEED`);
+  }
+  assert.deepEqual(hullOf('ship').points, Object.values(HULL));
+  assert.throws(() => hullOf('rocket'), /rocket/);
+});
+
 for (const { id, mod: ship } of SHIP_MODELS) for (let seed = 1; seed <= 12; seed++) {
   test(`${id === 'ship' ? '' : `${id}: `}fuzz seed ${seed}: random helm never leaves the world, never grounds, never gets stuck`, () => {
+    const counts = countsOf(id);
     const rand = rng(seed * 7919);
     let s = start(seed, rand, ship);
-    check(s, 'start');
-    const helmAt = randomHelm(rand);
+    check(s, 'start', id);
+    const helmAt = randomHelm(rand, counts);
     let bumps = 0;
-    perSeed.set(seed, { bumps: 0 });
+    counts.perSeed.set(seed, { bumps: 0 });
     for (let i = 0; i < 12000; i++) {
       const out = ship.step(s, helmAt(i, s), { world: WORLD, dt: DT });
-      check(out.state, `step ${i}`);
+      check(out.state, `step ${i}`, id);
       s = out.state;
       if (out.events.some((e) => e.type === 'bump')) {
         bumps++;
-        totalBumps++;
+        counts.totalBumps++;
         // The first bump of every seed is forced to reset in place, so every seed that bumps takes
         // that path (the per-seed bump floor is what guarantees it bumps); the rest are random.
         const pick = CHECKPOINTS[Math.floor(rand() * CHECKPOINTS.length)];
         const cp = /** @type {Checkpoint} */ (bumps === 1 ? 'none' : pick);
         const before = s;
         s = ship.resetAfterBump(s, cp, WORLD);
-        check(s, `reset ${cp} after step ${i}`);
+        check(s, `reset ${cp} after step ${i}`, id);
         if (cp === 'none') {
-          resetsInPlace++;
-          if (Math.hypot(s.pos.x - before.pos.x, s.pos.z - before.pos.z) <= 400) nearResets++;
+          counts.resetsInPlace++;
+          if (Math.hypot(s.pos.x - before.pos.x, s.pos.z - before.pos.z) <= 400) counts.nearResets++;
         }
       }
     }
-    perSeed.set(seed, { bumps });
+    counts.perSeed.set(seed, { bumps });
     // Not stuck: full ahead, rudder centred, reset in place on any bump, reaches open water.
     const from = s.pos;
     let reached = false;
     for (let i = 0; i < 180 / DT && !reached; i++) {
       const out = ship.step(s, { ...NEUTRAL_INPUT, throttle: 1 }, { world: WORLD, dt: DT });
       s = out.events.some((e) => e.type === 'bump') ? ship.resetAfterBump(out.state, 'none', WORLD) : out.state;
-      check(s, `escape step ${i}`);
+      check(s, `escape step ${i}`, id);
       reached = openWater(s.pos.x, s.pos.z, 200) && Math.hypot(s.pos.x - from.x, s.pos.z - from.z) > 100;
     }
     assert.ok(reached, `reached open water from (${from.x.toFixed(0)}, ${from.z.toFixed(0)}) after ${bumps} bumps`);
   });
 }
 
-test('the fuzz is not vacuous: it meets the shore often, and resets in place stay near the bump', () => {
-  assert.ok(totalBumps >= 20, `${totalBumps} bumps across the seeds`);
-  assert.ok(resetsInPlace >= 10, `${resetsInPlace} resets in place`);
-  assert.ok(seekNegative >= 5, `${seekNegative} seek segments with a raw negative throttle`);
-  assert.ok(seekGarbage >= 2, `${seekGarbage} seek segments with a NaN or infinite throttle`);
-  assert.equal(perSeed.size, 12, 'every seed ran');
-  for (const [seed, c] of perSeed) {
-    assert.ok(c.bumps >= MIN_BUMPS, `seed ${seed}: ${c.bumps} bumps, floor ${MIN_BUMPS}`);
-  }
-  assert.equal(nearResets, resetsInPlace, 'every reset in place found open water within 400 m (never the harbor fallback)');
-});
+// The floors hold for each model on its own counts: the same floors for every model, the
+// default ship's exactly today's.
+for (const { id } of SHIP_MODELS) {
+  test(`${id === 'ship' ? '' : `${id}: `}the fuzz is not vacuous: it meets the shore often, and resets in place stay near the bump`, () => {
+    const { totalBumps, resetsInPlace, nearResets, seekNegative, seekGarbage, perSeed } = countsOf(id);
+    assert.ok(totalBumps >= 20, `${totalBumps} bumps across the seeds`);
+    assert.ok(resetsInPlace >= 10, `${resetsInPlace} resets in place`);
+    assert.ok(seekNegative >= 5, `${seekNegative} seek segments with a raw negative throttle`);
+    assert.ok(seekGarbage >= 2, `${seekGarbage} seek segments with a NaN or infinite throttle`);
+    assert.equal(perSeed.size, 12, 'every seed ran');
+    for (const [seed, c] of perSeed) {
+      assert.ok(c.bumps >= MIN_BUMPS, `seed ${seed}: ${c.bumps} bumps, floor ${MIN_BUMPS}`);
+    }
+    assert.equal(nearResets, resetsInPlace, 'every reset in place found open water within 400 m (never the harbor fallback)');
+  });
+}
 
 test('the world edge turns the ship back: full ahead into the open sea for 10 minutes stays inside', () => {
   /** @type {import('../types/contracts.js').WorldQuery} */

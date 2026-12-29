@@ -10,7 +10,10 @@ import { existsSync } from 'node:fs';
 import { REGISTRY, findModel, resolveModel, spawnVehicle } from '../js/vehicles/registry.js';
 import { AIRPLANE } from '../js/vehicles/airplane/index.js';
 import { SHIP } from '../js/vehicles/ship/index.js';
-import { HARBOR_SPAWN, HOME_RUNWAY_START } from '../js/world/terrain.js';
+import { HARBOR_SPAWN, HOME_RUNWAY_START, WATER_LEVEL, WORLD } from '../js/world/terrain.js';
+import { EN, ZH_TW } from '../js/i18n/strings.js';
+import { DT } from '../js/core/clock.js';
+import { NEUTRAL_INPUT } from '../js/core/input-map.js';
 
 /** @typedef {import('../types/contracts.js').ModelEntry} ModelEntry */
 /** @typedef {import('../types/contracts.js').ModelId} ModelId */
@@ -44,10 +47,51 @@ test('the default model\'s module is today\'s module: resolveModel(airplane, "ai
   assert.equal(entryOf('rocket').models, undefined, 'the rocket lists no models');
 });
 
-test('every available vehicle lists its models; the models shipped today are the two defaults', () => {
+test('every available vehicle lists its models; the models shipped today are the two defaults and the ferry', () => {
   assert.deepEqual(REGISTRY.filter((e) => e.available).map((e) => e.id), ['airplane', 'ship']);
   for (const e of REGISTRY.filter((r) => r.available)) assert.ok(e.models, `${e.id}: lists models`);
-  assert.deepEqual(ALL.map((m) => m.spec.id), ['airplane', 'ship']);
+  assert.deepEqual(ALL.map((m) => m.spec.id), ['airplane', 'ship', 'ferry']);
+});
+
+// ---- the ferry (M2, Story 4): the design's spec, checked against literals written here ------
+
+test('the ferry: an available ship model with its own module, card, label, 30 × 8 hull and the Bubble Ferry livery', () => {
+  const found = findModel(REGISTRY, 'ferry');
+  assert.equal(found?.vehicle, 'ship');
+  const m = /** @type {ModelEntry} */ (found?.model);
+  assert.equal(m.spec.available, true);
+  assert.equal(m.spec.labelKey, 'model_ferry');
+  assert.equal(m.spec.card, 'assets/models/ferry.svg');
+  assert.deepEqual({ ...m.spec.hull }, { halfLength: 30, halfBeam: 8 }, 'the design\'s half sizes: a 60 m × 16 m hull');
+  assert.notEqual(m.module, SHIP, 'its own module, not the cruise ship\'s');
+  assert.equal(m.module.modelId, 'ferry');
+  assert.equal(EN[/** @type {import('../types/contracts.js').StringKey} */ (m.spec.labelKey)], 'Ferry');
+  assert.equal(ZH_TW[/** @type {import('../types/contracts.js').StringKey} */ (m.spec.labelKey)], '渡輪');
+  assert.ok(m.spec.livery, 'a fictional operator');
+  assert.equal(EN[m.spec.livery.nameKey], 'Bubble Ferry');
+  assert.equal(ZH_TW[m.spec.livery.nameKey], '泡泡渡輪');
+  for (const [k, c] of Object.entries(m.spec.livery.colors)) assert.ok(Number.isInteger(c) && c >= 0 && c <= 0xffffff, `${k}: a colour`);
+});
+
+test('the ferry\'s camera bounds come from its hull: ±8 m across, ±30 m along', () => {
+  const o = findModel(REGISTRY, 'ferry')?.model.module.cameraOffsets;
+  assert.ok(o);
+  assert.deepEqual([o.bounds.min.x, o.bounds.max.x, o.bounds.min.z, o.bounds.max.z], [-8, 8, -30, 30]);
+});
+
+test('the ferry feels small and quick: faster at full throttle and quicker to turn than the cruise ship', () => {
+  const ferry = /** @type {import('../types/contracts.js').VehicleModule<import('../types/contracts.js').ShipState>} */ (findModel(REGISTRY, 'ferry')?.model.module);
+  const ship = /** @type {import('../types/contracts.js').VehicleModule<import('../types/contracts.js').ShipState>} */ (SHIP);
+  const sea = { ...WORLD, isWater: () => true };
+  /** @param {typeof ship} mod @param {number} rudder @param {number} seconds */
+  const run = (mod, rudder, seconds) => {
+    let s = mod.spawn({ pos: { x: 0, y: WATER_LEVEL, z: 0 }, heading: 0, airborne: false });
+    for (let i = 0; i < seconds / DT; i++) s = mod.step(s, { ...NEUTRAL_INPUT, throttle: 1, bank: rudder }, { world: sea, dt: DT }).state;
+    return s;
+  };
+  assert.ok(run(ferry, 0, 10).speed > run(ship, 0, 10).speed, 'quicker to speed up');
+  assert.ok(run(ferry, 0, 120).speed > run(ship, 0, 120).speed, 'a higher top speed');
+  assert.ok(Math.abs(run(ferry, 1, 15).heading) > Math.abs(run(ship, 1, 15).heading), 'turns further in 15 s of full rudder (less than half a turn: no wrap)');
 });
 
 test('model ids are unique across vehicles, and every default model\'s id is its vehicle\'s id', () => {
