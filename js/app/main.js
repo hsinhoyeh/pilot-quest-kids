@@ -127,6 +127,7 @@ function startFlight(doc, mode, vehicle, registry, i18n, port, onLanded) {
   const spawned = spawnVehicle(vehicle, vehicle === 'ship' ? HARBOR_SPAWN : HOME_RUNWAY_START, registry);
   if (!spawned) throw new Error(`main: ${vehicle} is not available`);
   doc.getElementById('flight')?.setAttribute('data-vehicle', vehicle);
+  doc.getElementById('flight')?.setAttribute('data-model', spawned.module.modelId);
 
   const { module } = spawned;
   let state = spawned.state;
@@ -245,7 +246,7 @@ function startFlight(doc, mode, vehicle, registry, i18n, port, onLanded) {
       },
       snapshot() {
         const phase = module.guidance[copilot.mode][copilot.stepIndex]?.phase ?? 'done';
-        return { vehicle: state, stepId: stepId(), phase, mission, seconds: ticks * DT, view, camera: shownPose, rendered: scene.renderedCamera() };
+        return { vehicle: state, modelId: module.modelId, stepId: stepId(), phase, mission, seconds: ticks * DT, view, camera: shownPose, rendered: scene.renderedCamera() };
       },
       setPilot(fn) { pilot = fn; },
     });

@@ -19,39 +19,52 @@ export const GAUGE_TUNING = Object.freeze({
 });
 
 /**
- * @param {number} speed
- * @param {Phase} phase
- * @returns {Zone}
+ * The airplane's gauges for a tuning table (vehicle models, component 2): the speed gauge's `max`
+ * is the table's `vMax`; every zone reads the module-wide thresholds, which no model changes.
+ * `planeGauges` is the factory applied to TUNING itself.
+ * @param {import('./dynamics.js').PlaneTuning} tuning
+ * @returns {(s: PlaneState, phase: Phase) => readonly GaugeReading[]}
  */
-function speedZone(speed, phase) {
-  if (phase === 'takeoff') {
-    if (speed >= TUNING.vRotate) return 'green';
-    return speed >= TUNING.vRotate * GAUGE_TUNING.takeoffYellowFrac ? 'yellow' : 'red';
+export function createPlaneGauges(tuning) {
+  /**
+   * @param {number} speed
+   * @param {Phase} phase
+   * @returns {Zone}
+   */
+  function speedZone(speed, phase) {
+    if (phase === 'takeoff') {
+      if (speed >= tuning.vRotate) return 'green';
+      return speed >= tuning.vRotate * GAUGE_TUNING.takeoffYellowFrac ? 'yellow' : 'red';
+    }
+    if (phase === 'landing') {
+      if (speed <= LANDING_TUNING.approachSpeedMax) return 'green';
+      return speed <= tuning.softSpeedMax ? 'yellow' : 'red';
+    }
+    return 'green';
   }
-  if (phase === 'landing') {
-    if (speed <= LANDING_TUNING.approachSpeedMax) return 'green';
-    return speed <= TUNING.softSpeedMax ? 'yellow' : 'red';
+
+  /**
+   * @param {number} altitude
+   * @returns {Zone}
+   */
+  function altitudeZone(altitude) {
+    if (altitude >= tuning.ceiling - GAUGE_TUNING.ceilingRed) return 'red';
+    return altitude >= tuning.ceiling - GAUGE_TUNING.ceilingYellow ? 'yellow' : 'green';
   }
-  return 'green';
+
+  /**
+   * @param {PlaneState} s
+   * @param {Phase} phase
+   * @returns {readonly GaugeReading[]}
+   */
+  function planeGauges(s, phase) {
+    return [
+      { kind: 'speed', value: s.speed, max: tuning.vMax, zone: speedZone(s.speed, phase) },
+      { kind: 'altitude', value: s.pos.y, max: tuning.ceiling, zone: altitudeZone(s.pos.y) },
+    ];
+  }
+
+  return planeGauges;
 }
 
-/**
- * @param {number} altitude
- * @returns {Zone}
- */
-function altitudeZone(altitude) {
-  if (altitude >= TUNING.ceiling - GAUGE_TUNING.ceilingRed) return 'red';
-  return altitude >= TUNING.ceiling - GAUGE_TUNING.ceilingYellow ? 'yellow' : 'green';
-}
-
-/**
- * @param {PlaneState} s
- * @param {Phase} phase
- * @returns {readonly GaugeReading[]}
- */
-export function planeGauges(s, phase) {
-  return [
-    { kind: 'speed', value: s.speed, max: TUNING.vMax, zone: speedZone(s.speed, phase) },
-    { kind: 'altitude', value: s.pos.y, max: TUNING.ceiling, zone: altitudeZone(s.pos.y) },
-  ];
-}
+export const planeGauges = createPlaneGauges(TUNING);

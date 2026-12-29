@@ -381,7 +381,10 @@ export interface VehicleModule<S extends BaseVehicleState = BaseVehicleState> {
   readonly modelId: string;           // view picks the mesh builder by this id
   readonly cameraOffsets?: CameraOffsets; // per-view camera offsets (#106); missing → DEFAULT_CAMERA_OFFSETS
 }
-export interface RegistryEntry { readonly id: VehicleId; readonly available: boolean; readonly module?: VehicleModule }
+export interface RegistryEntry {
+  readonly id: VehicleId; readonly available: boolean; readonly module?: VehicleModule;
+  readonly models?: readonly ModelEntry[]; // vehicle models: [0] is the default, module === models[0].module (see vehicle-models.md)
+}
 
 export interface CopilotState {
   readonly mode: 'mission' | 'free'; readonly stepIndex: number;

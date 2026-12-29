@@ -37,13 +37,24 @@ function speedZone(speed, phase) {
 }
 
 /**
- * @param {ShipState} s
- * @param {Phase} phase
- * @returns {readonly GaugeReading[]}
+ * The ship's gauges for a tuning table (vehicle models, component 2): the speed gauge's `max` is
+ * the table's `vMax`; the zones read only the module-wide thresholds, which no model changes.
+ * `shipGauges` is the factory applied to TUNING itself.
+ * @param {import('./dynamics.js').ShipTuning} tuning
+ * @returns {(s: ShipState, phase: Phase) => readonly GaugeReading[]}
  */
-export function shipGauges(s, phase) {
-  return [
-    { kind: 'speed', value: s.speed, max: TUNING.vMax, zone: speedZone(s.speed, phase) },
-    { kind: 'altitude', value: 0, max: 1, zone: 'green' },
-  ];
+export function createShipGauges(tuning) {
+  /**
+   * @param {ShipState} s
+   * @param {Phase} phase
+   * @returns {readonly GaugeReading[]}
+   */
+  return function shipGauges(s, phase) {
+    return [
+      { kind: 'speed', value: s.speed, max: tuning.vMax, zone: speedZone(s.speed, phase) },
+      { kind: 'altitude', value: 0, max: 1, zone: 'green' },
+    ];
+  };
 }
+
+export const shipGauges = createShipGauges(TUNING);

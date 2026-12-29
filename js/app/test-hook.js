@@ -16,6 +16,7 @@
 /**
  * @typedef {object} TestSnapshot
  * @property {BaseVehicleState} vehicle
+ * @property {string} modelId the flying module's modelId: which model is in the air (vehicle models)
  * @property {string} stepId the co-pilot's current step ('end' once finished)
  * @property {string} phase the current step's phase ('done' once finished)
  * @property {MissionState | null} mission
