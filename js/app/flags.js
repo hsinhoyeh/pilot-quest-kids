@@ -8,12 +8,13 @@ import { findModel, resolveModel } from '../vehicles/registry.js';
 
 /** @typedef {import('../../types/contracts.js').RegistryEntry} RegistryEntry */
 /** @typedef {import('../../types/contracts.js').VehicleId} VehicleId */
+/** @typedef {import('../../types/contracts.js').ModelId} ModelId */
 
 /**
  * @typedef {object} StartFlags
  * @property {'mission' | 'free'} mode
  * @property {VehicleId} vehicle
- * @property {string} model the model id to fly
+ * @property {ModelId} model the model id to fly
  */
 
 /**

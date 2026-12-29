@@ -7,6 +7,7 @@ import { createI18n } from '../i18n/i18n.js';
 /** @typedef {import('../../types/contracts.js').RegistryEntry} RegistryEntry */
 /** @typedef {import('../../types/contracts.js').VehicleId} VehicleId */
 /** @typedef {import('../../types/contracts.js').ModelEntry} ModelEntry */
+/** @typedef {import('../../types/contracts.js').ModelId} ModelId */
 /** @typedef {Pick<ReturnType<typeof createI18n>, 'set' | 't'>} Setter */
 /** @typedef {'mission' | 'free'} Mode */
 /**
@@ -15,9 +16,9 @@ import { createI18n } from '../i18n/i18n.js';
  * @property {VehicleId} [selected] the vehicle selected on first draw; defaults to the first available one
  * @property {Setter} [i18n] defaults to English
  * @property {(vehicle: VehicleId) => void} [onSelect] a vehicle card was tapped; lets the caller keep the choice across a redraw
- * @property {Readonly<Partial<Record<VehicleId, string>>>} [chosenModels] the model each vehicle shows pressed on first draw (the remembered choice); a missing, unknown or unavailable id is that vehicle's default
- * @property {(vehicle: VehicleId, model: string) => void} [onSelectModel] a model card was tapped; lets the caller remember it
- * @property {(mode: Mode, vehicle: VehicleId, model?: string) => void} onStart one tap on a mode button, with the selected vehicle's selected model (none for a vehicle with no models)
+ * @property {Readonly<Partial<Record<VehicleId, ModelId>>>} [chosenModels] the model each vehicle shows pressed on first draw (the remembered choice); a missing, unknown or unavailable id is that vehicle's default
+ * @property {(vehicle: VehicleId, model: ModelId) => void} [onSelectModel] a model card was tapped; lets the caller remember it
+ * @property {(mode: Mode, vehicle: VehicleId, model?: ModelId) => void} onStart one tap on a mode button, with the selected vehicle's selected model (none for a vehicle with no models)
  * @property {() => void} onLang the language toggle was tapped
  * @property {() => void} onPassport the passport button was tapped
  */
@@ -65,11 +66,11 @@ export function renderStart(root, opts) {
     return b;
   };
 
-  /** @type {Partial<Record<VehicleId, string>>} the model pressed for each vehicle, kept while the screen is up */
+  /** @type {Partial<Record<VehicleId, ModelId>>} the model pressed for each vehicle, kept while the screen is up */
   const picked = { ...opts.chosenModels };
   /** @param {VehicleId | undefined} vehicle @returns {readonly ModelEntry[]} the vehicle's available models, registry order */
   const modelsOf = (vehicle) => (opts.registry.find((r) => r.id === vehicle)?.models ?? []).filter((m) => m.spec.available);
-  /** @param {VehicleId | undefined} vehicle @returns {string | undefined} the pressed model: the picked one if it is still offered, else the default */
+  /** @param {VehicleId | undefined} vehicle @returns {ModelId | undefined} the pressed model: the picked one if it is still offered, else the default */
   const pressedOf = (vehicle) => {
     const models = modelsOf(vehicle);
     return (models.find((m) => m.spec.id === (vehicle === undefined ? undefined : picked[vehicle])) ?? models[0])?.spec.id;
@@ -124,7 +125,7 @@ export function renderStart(root, opts) {
       selected = entry.id;
       opts.onSelect?.(entry.id);
       for (const c of cards) c.setAttribute('aria-pressed', String(c.getAttribute('data-vehicle') === selected));
-      layout();
+      showRow(); // the row only changes in place: replacing the screen would drop the focus from the tapped card
     });
     card.setAttribute('data-vehicle', entry.id);
     card.setAttribute('aria-pressed', String(entry.id === selected));
@@ -163,9 +164,15 @@ export function renderStart(root, opts) {
   about.className = 'start-about';
   i18n.set(about, 'about_notAffiliated');
 
-  /** Puts the screen together; the model row is in it only while the selected vehicle has a choice. */
-  const layout = () => {
-    root.replaceChildren(title, vehicles, ...(drawModels() ? [modelRow] : []), modes, extras, about);
+  /** Whether the model row is in the page now. */
+  let rowShown = false;
+  /** Redraws the model row for the selected vehicle and puts it in or takes it out, in place: the vehicle cards keep their focus. */
+  const showRow = () => {
+    const has = drawModels();
+    if (has && !rowShown) vehicles.after(modelRow);
+    else if (!has && rowShown) modelRow.remove();
+    rowShown = has;
   };
-  layout();
+  root.replaceChildren(title, vehicles, modes, extras, about); // first draw only
+  showRow();
 }

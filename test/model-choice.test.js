@@ -28,6 +28,8 @@ const FIXTURE = [
   { id: 'ship', available: true, module: /** @type {any} */ (REGISTRY[1]?.module), models: [model('ship', 'ship', true), model('ferry-x', 'ship', true)] },
   { id: 'rocket', available: false },
 ];
+/** Fixture ids are not real ModelIds; the cast is the test's, not the code's. @param {string} id @returns {import('../types/contracts.js').ModelId} */
+const mid = (id) => /** @type {import('../types/contracts.js').ModelId} */ (id);
 const PLANE = /** @type {import('../types/contracts.js').RegistryEntry} */ (FIXTURE[0]);
 const SHIP = /** @type {import('../types/contracts.js').RegistryEntry} */ (FIXTURE[1]);
 
@@ -40,19 +42,19 @@ function countingPort() {
 
 test('model choice: a remembered available model comes back through a fresh port, per vehicle independently', () => {
   const port = countingPort();
-  rememberModel(port, 'airplane', 'jet');
-  rememberModel(port, 'ship', 'ferry-x');
+  rememberModel(port, 'airplane', mid('jet'));
+  rememberModel(port, 'ship', mid('ferry-x'));
   assert.equal(loadModel(port, PLANE), 'jet');
   assert.equal(loadModel(port, SHIP), 'ferry-x');
-  rememberModel(port, 'ship', 'ship');
+  rememberModel(port, 'ship', mid('ship'));
   assert.equal(loadModel(port, PLANE), 'jet', 'the ship choice did not touch the airplane choice');
   assert.equal(loadModel(port, SHIP), 'ship');
 });
 
 test('model choice: the keys are exactly pqk_model_airplane and pqk_model_ship, holding the raw id', () => {
   const port = countingPort();
-  rememberModel(port, 'airplane', 'jet');
-  rememberModel(port, 'ship', 'ferry-x');
+  rememberModel(port, 'airplane', mid('jet'));
+  rememberModel(port, 'ship', mid('ferry-x'));
   assert.deepEqual([...port.map.entries()].sort(), [['pqk_model_airplane', 'jet'], ['pqk_model_ship', 'ferry-x']]);
 });
 
@@ -91,7 +93,7 @@ test('model choice: loadModel writes nothing (an unknown stored id stays on disk
   loadModel(port, PLANE);
   assert.equal(port.writes, 0);
   assert.equal(port.map.get('pqk_model_airplane'), 'bogus');
-  rememberModel(port, 'airplane', 'jet');
+  rememberModel(port, 'airplane', mid('jet'));
   assert.equal(port.writes, 1);
 });
 
@@ -102,7 +104,7 @@ test('model choice: the stamp save is byte-identical before and after, and neith
   assert.ok(before);
   const reads = /** @type {string[]} */ ([]);
   const spy = { ...port, read: (/** @type {string} */ k) => { reads.push(k); return port.read(k); }, write: port.write, hold: port.hold };
-  rememberModel(spy, 'airplane', 'jet');
+  rememberModel(spy, 'airplane', mid('jet'));
   loadModel(spy, PLANE);
   assert.equal(port.map.get(SAVE_KEY), before);
   assert.ok(!reads.includes(SAVE_KEY) && !reads.includes('pqk_save_bak'), 'never reads pqk_save or its backups');

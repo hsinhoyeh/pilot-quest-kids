@@ -12,3 +12,18 @@ export const AIRPLANE_CAMERA = Object.freeze({
   // The box plane (aircraft-mesh.js): 10 m wing, nose to tail -5 .. 4.1 m, wheels at y = 0, fin top 3.3 m.
   bounds: Object.freeze({ min: Object.freeze({ x: -5, y: 0, z: -5 }), max: Object.freeze({ x: 5, y: 3.3, z: 4.1 }) }),
 });
+
+/**
+ * The A350-1000's camera offsets (vehicle models, M1). Its mesh (js/view/models/a350-mesh.js) is
+ * about twice the box plane's size, so the outside views stand farther back and the eye sits just
+ * above the nose, as the box plane's eye sits just above its fuselage.
+ * @type {Readonly<import('../../../types/contracts.js').CameraOffsets>}
+ */
+export const A350_CAMERA = Object.freeze({
+  cockpit: Object.freeze({ x: 0, y: 3.4, z: -6.4 }),
+  chase: Object.freeze({ distance: 36, azimuthDeg: 180, elevationDeg: 12, lookUp: 5 }),
+  side: Object.freeze({ distance: 34, azimuthDeg: -90, elevationDeg: 8, lookUp: 2 }),
+  topDown: Object.freeze({ distance: 90, azimuthDeg: 180, elevationDeg: 90, lookUp: 0 }),
+  // The A350-1000 mesh: 16 m wing span, nose to tail -8 .. 8 m, wheels at y = 0, fin top 7 m.
+  bounds: Object.freeze({ min: Object.freeze({ x: -8, y: 0, z: -8 }), max: Object.freeze({ x: 8, y: 7, z: 8 }) }),
+});

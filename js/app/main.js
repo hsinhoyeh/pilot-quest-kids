@@ -42,6 +42,7 @@ import { SUN_PRESETS, advanceClock, nextSunPreset, sunAt } from '../world/sun.js
 const BUMP_SHOW_S = 1.5;
 
 /** @typedef {import('../../types/contracts.js').Lang} Lang */
+/** @typedef {import('../../types/contracts.js').ModelId} ModelId */
 /** @typedef {import('../../types/contracts.js').RegistryEntry} RegistryEntry */
 /** @typedef {import('../../types/contracts.js').StoragePort} StoragePort */
 /** @typedef {import('../../types/contracts.js').VehicleId} VehicleId */
@@ -85,7 +86,7 @@ export function main(doc) {
   /**
    * @param {'mission' | 'free'} mode
    * @param {VehicleId} [vehicle]
-   * @param {string} [model] the model of that vehicle; the default when missing
+   * @param {ModelId} [model] the model of that vehicle; the default when missing
    */
   const begin = (mode, vehicle = 'airplane', model = undefined) => {
     showScreen(body, 'flight');
@@ -95,7 +96,7 @@ export function main(doc) {
   if (flags) { begin(flags.mode, flags.vehicle, flags.model); return; }
   /** @type {VehicleId | undefined} the card the child picked, kept across a language toggle */
   let chosen = loadVehicle(port, registry);
-  /** @type {Partial<Record<VehicleId, string>>} each vehicle's remembered model, kept across a language toggle */
+  /** @type {Partial<Record<VehicleId, ModelId>>} each vehicle's remembered model, kept across a language toggle */
   const chosenModels = {};
   for (const entry of registry) {
     const model = entry.available ? loadModel(port, entry) : undefined;
@@ -124,7 +125,7 @@ export function main(doc) {
  * @param {Document} doc
  * @param {'mission' | 'free'} mode
  * @param {VehicleId} vehicle the vehicle to fly; the airplane starts on the home runway, the ship in the harbor
- * @param {string | undefined} modelId the model of that vehicle; undefined (or an unknown id) is the default
+ * @param {ModelId | undefined} modelId the model of that vehicle; undefined (or an unknown id) is the default
  * @param {readonly RegistryEntry[]} registry
  * @param {ReturnType<typeof createI18n>} i18n
  * @param {StoragePort} port where an awarded stamp is saved

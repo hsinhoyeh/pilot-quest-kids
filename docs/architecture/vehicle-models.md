@@ -139,7 +139,7 @@ There are seven components. The first is the contract slice; the others build on
    - **Test hook:** `snapshot()` gains `modelId` (the flying module's `modelId`), and `#flight` gains `data-model`, so an e2e asserts which model is flying on the page and in the sim.
 
 5. **Start-screen model cards** (`js/ui/screens.js`, inline CSS in `index.html`, `assets/models/*.svg`).
-   - `StartOptions` gains `selectedModel?: ModelId`, `onSelectModel?(vehicle, model)` and passes the model to `onStart(mode, vehicle, model)`.
+   - `StartOptions` gains `chosenModels?: Partial<Record<VehicleId, ModelId>>` (the remembered model of each vehicle; a missing, unknown or unavailable id means that vehicle's default), `onSelectModel?(vehicle: VehicleId, model: ModelId)` and passes the model to `onStart(mode, vehicle, model)`.
    - Under the vehicle cards, a `.model-cards` row with one `button.model-card` per available model of the selected vehicle, in registry order. Each card: the model's SVG (`<img alt="">`, the text label carries the meaning), the label through `i18n.set` (zhuyin ruby in zh-TW), and, for a model with a livery, the fictional operator's name below it. `data-model` and `aria-pressed` as on the vehicle cards; the row is a `role="group"` labelled by a "choose your model" string. The default is pressed on first draw.
    - Size: cards are drawn at least 96 px tall and 120 px wide; the e2e checks ≥ 48 px both ways for every card, as `start.spec.js` does for the buttons.
    - A vehicle with only one available model shows no row (nothing to choose).
@@ -229,7 +229,7 @@ Every new test is written red first: the PR shows it failing (against the code b
 - `?model= flag table`: (`mode=mission&model=ferry` → ship + ferry; `mode=free&model=a350-1000` → airplane + A350; `mode=mission` → airplane + default; `mode=mission&model=bogus` → airplane + default; `model=ferry` without `mode` → the start screen) through `startFlags`, which takes no storage port and so cannot write.
 
 ### 5. Start screen (`test/start-screen.test.js`, fake DOM, real i18n)
-- With a registry fixture of two models per vehicle (written in the test, so the slice can land before the real models): the row shows the selected vehicle's models in order, the default pressed; tapping a model card presses it, calls `onSelectModel` and `onStart` gets the model; tapping the other vehicle redraws the row with that vehicle's models and its `selectedModel`; a one-model vehicle shows no row; unavailable models are absent; every card has `data-model`, an `img` with `alt=""` and a label set through `i18n.set` (zhuyin ruby in zh-TW).
+- With a registry fixture of two models per vehicle (written in the test, so the slice can land before the real models): the row shows the selected vehicle's models in order, the default pressed; tapping a model card presses it, calls `onSelectModel` and `onStart` gets the model; tapping the other vehicle redraws the row with that vehicle's models and its `chosenModels` entry; a one-model vehicle shows no row; unavailable models are absent; every card has `data-model`, an `img` with `alt=""` and a label set through `i18n.set` (zhuyin ruby in zh-TW).
 - `the about line shows the not-affiliated note in both languages`.
 
 ### 6. Meshes, budget and camera (`test/view-harbor.test.js`, `test/view-budget.test.js`, `test/camera-pose.test.js`, `test/ship-camera.test.js`)

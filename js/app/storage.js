@@ -151,7 +151,7 @@ const modelKey = (vehicle) => `pqk_model_${vehicle}`;
  * Never writes, so an unknown stored id stays on disk until a card is tapped.
  * @param {StoragePort} port
  * @param {import('../../types/contracts.js').RegistryEntry} entry
- * @returns {string | undefined}
+ * @returns {import('../../types/contracts.js').ModelId | undefined}
  */
 export function loadModel(port, entry) {
   const raw = port.read(modelKey(entry.id)) ?? undefined;
@@ -163,7 +163,7 @@ export function loadModel(port, entry) {
  * Never backed up: losing it only brings the default back.
  * @param {StoragePort} port
  * @param {import('../../types/contracts.js').VehicleId} vehicle
- * @param {string} modelId
+ * @param {import('../../types/contracts.js').ModelId} modelId
  * @returns {void}
  */
 export function rememberModel(port, vehicle, modelId) {

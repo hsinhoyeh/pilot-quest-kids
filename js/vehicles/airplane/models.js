@@ -6,7 +6,7 @@
 // is the runtime allowlist in test/models.test.js ("feel only"), which fails on any key outside
 // PlaneFeel. The first spec is the default: today's box plane, unchanged.
 
-import { AIRPLANE_CAMERA } from './camera.js';
+import { A350_CAMERA, AIRPLANE_CAMERA } from './camera.js';
 
 /** @typedef {import('../../../types/contracts.js').ModelSpec<import('../../../types/contracts.js').AirplaneModelId, import('../../../types/contracts.js').PlaneFeel>} AirplaneSpec */
 
@@ -22,5 +22,28 @@ export const AIRLINER = Object.freeze(/** @satisfies {AirplaneSpec} */ ({
   livery: null,
 }));
 
+/**
+ * The A350-1000 (M1, PRD Story 3): a heavier long-haul twin. It gathers speed and slows down more
+ * slowly, pitches and rolls more gently and turns wider; every threshold the co-pilot, the gauges
+ * and the contact read stays the default's (Q3), and the golden pilot tuned for the box plane still
+ * finishes the mission with it (test/models-golden.test.js). It flies for a made-up airline.
+ */
+export const A350_1000 = Object.freeze(/** @satisfies {AirplaneSpec} */ ({
+  id: 'a350-1000',
+  vehicle: 'airplane',
+  available: true,
+  labelKey: 'model_a350',
+  card: 'assets/models/a350-1000.svg',
+  feel: Object.freeze({ vMax: 100, speedTau: 24, pitchRateDeg: 8, bankRateDeg: 36, kTurn: 2.6 }),
+  camera: A350_CAMERA,
+  livery: Object.freeze({
+    nameKey: 'livery_cloudBunnyAir',
+    // White body, sky-blue trim, a pink accent on the tail (a plain shape), dark blue windows.
+    // The `window` key is quoted so the core purity scan (test/support/scan.js), which flags the
+    // browser global of that name in code, reads it as the Livery field it is.
+    colors: Object.freeze({ body: 0xf7f9fc, trim: 0x6ec6f0, accent: 0xff8fb8, 'window': 0x2b4a6f }),
+  }),
+}));
+
 /** Every airplane model, the default first. */
-export const AIRPLANE_SPECS = /** @type {readonly AirplaneSpec[]} */ ([AIRLINER]);
+export const AIRPLANE_SPECS = /** @type {readonly AirplaneSpec[]} */ ([AIRLINER, A350_1000]);

@@ -52,7 +52,7 @@ test('the view picks the vehicle mesh by modelId: airplane â†’ aircraft, ship â†
   assert.equal(vehicleModel(AIRPLANE.modelId).eye, COCKPIT_EYE);
   assert.equal(vehicleModel(SHIP.modelId).build().name, 'ship');
   assert.equal(vehicleModel(SHIP.modelId).eye, BRIDGE_EYE);
-  assert.deepEqual(Object.keys(VEHICLE_MODELS).sort(), ['airplane', 'ship']);
+  assert.deepEqual(Object.keys(VEHICLE_MODELS).sort(), ['a350-1000', 'airplane', 'ship']);
 });
 
 test('an unknown modelId is an error, not a silent airplane', () => {

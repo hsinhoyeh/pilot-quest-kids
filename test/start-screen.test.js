@@ -9,7 +9,7 @@ import { createI18n } from '../js/i18n/i18n.js';
 import { REGISTRY } from '../js/vehicles/registry.js';
 import { renderStart, showScreen } from '../js/ui/screens.js';
 
-/** @typedef {{ tag: string; type: string; className: string; textContent: string; innerHTML: string; lang: string; hidden: boolean; disabled: boolean; attrs: Record<string, string>; children: Fake[]; listeners: Record<string, Array<() => void>>; setAttribute(k: string, v: string): void; getAttribute(k: string): string | null; replaceChildren(...c: Fake[]): void; append(...c: Fake[]): void; addEventListener(t: string, f: () => void): void; click(): void }} Fake */
+/** @typedef {{ tag: string; type: string; className: string; textContent: string; innerHTML: string; lang: string; hidden: boolean; disabled: boolean; attrs: Record<string, string>; children: Fake[]; listeners: Record<string, Array<() => void>>; parent?: Fake | undefined; after(n: Fake): void; remove(): void; setAttribute(k: string, v: string): void; getAttribute(k: string): string | null; replaceChildren(...c: Fake[]): void; append(...c: Fake[]): void; addEventListener(t: string, f: () => void): void; click(): void }} Fake */
 
 /** @returns {Fake} */
 function el(tag = 'x') {
@@ -18,8 +18,10 @@ function el(tag = 'x') {
     tag, type: '', className: '', textContent: '', innerHTML: '', lang: '', hidden: false, disabled: false, attrs: {}, children: [], listeners: {},
     setAttribute(k, v) { this.attrs[k] = v; },
     getAttribute(k) { return this.attrs[k] ?? null; },
-    replaceChildren(...c) { this.children = c; },
-    append(...c) { this.children.push(...c); },
+    replaceChildren(...c) { this.children = c; for (const k of c) k.parent = this; },
+    append(...c) { this.children.push(...c); for (const k of c) k.parent = this; },
+    after(n) { const sib = this.parent?.children; if (!sib || !this.parent) return; sib.splice(sib.indexOf(this) + 1, 0, n); n.parent = this.parent; },
+    remove() { const sib = this.parent?.children; if (sib) sib.splice(sib.indexOf(this), 1); this.parent = undefined; },
     addEventListener(t, f) { (this.listeners[t] ??= []).push(f); },
     click() { if (!this.disabled) for (const f of this.listeners['click'] ?? []) f(); },
   };
@@ -246,11 +248,24 @@ function setupModels(registry, lang = 'en', extra = {}) {
 /** @param {Fake} root */
 const modelCards = (root) => byClass(root, 'model-card');
 
-test('model cards: with only the default models (the real registry) the start screen has no row', () => {
-  const { root } = setup();
+/** Every vehicle with only its default model: the screen of a release with no second model. */
+const DEFAULT_ONLY = REGISTRY.map((e) => (e.models ? { ...e, models: e.models.slice(0, 1) } : e));
+
+test('model cards: with only the default models the start screen has no row', () => {
+  const { root } = setupModels(DEFAULT_ONLY);
   assert.equal(byClass(root, 'model-cards').length, 0);
   assert.equal(modelCards(root).length, 0);
   assert.deepEqual(root.children.map((c) => c.className), ['start-title', 'vehicle-cards', 'mode-buttons', 'start-extras', 'start-about']);
+});
+
+test('model cards: the real registry draws a row for exactly the vehicles that offer two or more models, and the airplane\'s has the A350-1000', () => {
+  const { root } = setup();
+  const offered = (/** @type {string} */ id) => (REGISTRY.find((e) => e.id === id)?.models ?? []).filter((m) => m.spec.available).map((m) => m.spec.id);
+  assert.deepEqual(offered('airplane'), ['airplane', 'a350-1000']);
+  assert.deepEqual(modelCards(root).map((c) => c.attrs['data-model']), ['airplane', 'a350-1000']);
+  assert.deepEqual(modelCards(root).map((c) => c.attrs['aria-pressed']), ['true', 'false']);
+  byClass(root, 'vehicle-card').find((c) => c.attrs['data-vehicle'] === 'ship')?.click();
+  assert.equal(byClass(root, 'model-cards').length, offered('ship').length >= 2 ? 1 : 0, 'the ship row follows the ship\'s models');
 });
 
 test('model cards: the row follows the vehicle cards and shows the selected vehicle\'s available models in order, the default pressed', () => {
@@ -306,7 +321,7 @@ test('model cards: with no tap the default model starts', () => {
 });
 
 test('model cards: tapping the other vehicle redraws the row with that vehicle\'s models and its own choice', () => {
-  const { root, log } = setupModels(TWO_MODELS, 'en', { chosenModels: { ship: 'ferry-x' } });
+  const { root, log } = setupModels(TWO_MODELS, 'en', { chosenModels: { ship: /** @type {any} */ ('ferry-x') } });
   assert.deepEqual(modelCards(root).map((c) => c.attrs['data-model']), ['airplane', 'jet']);
   byClass(root, 'vehicle-card').find((c) => c.attrs['data-vehicle'] === 'ship')?.click();
   const cards = modelCards(root);
@@ -328,7 +343,7 @@ test('model cards: a model chosen for one vehicle survives switching away and ba
 
 test('model cards: a chosen model that is unknown or unavailable falls back to the default pressed', () => {
   for (const bad of ['bogus', 'hidden-jet', 'ferry-x']) {
-    const { root } = setupModels(TWO_MODELS, 'en', { chosenModels: { airplane: bad } });
+    const { root } = setupModels(TWO_MODELS, 'en', { chosenModels: { airplane: /** @type {any} */ (bad) } });
     assert.deepEqual(modelCards(root).map((c) => c.attrs['aria-pressed']), ['true', 'false'], bad);
   }
 });
@@ -343,7 +358,21 @@ test('model cards: a vehicle with only one available model shows no row; unavail
   assert.deepEqual(log, ['start:free:ship:ship']);
 });
 
-test('model cards: a card is a real button with a size the css can make 48 px (class hooks present)', () => {
+test('model cards: every card carries the model-card class hook (the 48 px size is checked in e2e)', () => {
   const { root } = setupModels(TWO_MODELS);
+  assert.equal(modelCards(root).length, 2);
   for (const c of modelCards(root)) assert.equal(c.className, 'model-card');
+});
+
+test('model cards: a vehicle with a single choice takes the row out and the next one puts it back, without rebuilding the screen', () => {
+  const oneShip = TWO_MODELS.map((e) => (e.id === 'ship' ? { ...e, models: (e.models ?? []).slice(0, 1) } : e));
+  const { root } = setupModels(oneShip);
+  const others = root.children.filter((c) => c.className !== 'model-cards');
+  const plane = byClass(root, 'vehicle-card').find((c) => c.attrs['data-vehicle'] === 'airplane');
+  const ship = byClass(root, 'vehicle-card').find((c) => c.attrs['data-vehicle'] === 'ship');
+  ship?.click();
+  assert.deepEqual(root.children.map((c) => c.className), ['start-title', 'vehicle-cards', 'mode-buttons', 'start-extras', 'start-about']);
+  plane?.click();
+  assert.deepEqual(root.children.map((c) => c.className), ['start-title', 'vehicle-cards', 'model-cards', 'mode-buttons', 'start-extras', 'start-about']);
+  assert.ok(others.every((c) => root.children.includes(c)), 'the other children are the same elements');
 });
