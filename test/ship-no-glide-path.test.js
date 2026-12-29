@@ -34,13 +34,14 @@ test('control: the marker shows for an airborne state at that pose and not for a
 });
 
 test('control: the corridor edges, 600 m either side and from 401 m to 6,400 m south of the runway start', () => {
-  const at = (x, z) => inApproachCorridor({ ...inCorridor(false), pos: { x, y: -1, z } });
-  for (const [x, z] of [[-600, -3400], [600, -3400], [0, -6400], [0, -401]]) assert.equal(at(x, z), true, `${x} ${z}`);
-  for (const [x, z] of [[-601, -3400], [601, -3400], [0, -6401], [0, -400]]) assert.equal(at(x, z), false, `${x} ${z}`);
+  const at = (/** @type {number} */ x, /** @type {number} */ z) => inApproachCorridor({ ...inCorridor(false), pos: { x, y: -1, z } });
+  for (const [x = 0, z = 0] of [[-600, -3400], [600, -3400], [0, -6400], [0, -401]]) assert.equal(at(x, z), true, `${x} ${z}`);
+  for (const [x = 0, z = 0] of [[-601, -3400], [601, -3400], [0, -6401], [0, -400]]) assert.equal(at(x, z), false, `${x} ${z}`);
 });
 
 test('a ship stepped inside the corridor stays onGround at any speed and rudder, so the hoops never show', () => {
   for (const bank of [0, 0.5]) {
+    /** @type {ShipState} */
     let s = { ...inCorridor(true), speed: TUNING.vMax };
     for (let i = 0; i < 300; i++) {
       s = ship.step(s, { ...NEUTRAL_INPUT, throttle: 1, bank }, { world: SEA, dt: DT }).state;
