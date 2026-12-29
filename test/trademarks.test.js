@@ -65,6 +65,14 @@ function readmeSection(name) {
   return README.slice(start, next === -1 ? undefined : next);
 }
 
+/** Maker names found in a README outside its `## Not affiliated` section. @param {string} readme @returns {string[]} */
+function makersOutsideNote(readme) {
+  const start = readme.indexOf('\n## Not affiliated');
+  const next = start < 0 ? -1 : readme.indexOf('\n## ', start + 1);
+  const rest = start < 0 ? readme : readme.slice(0, start) + (next < 0 ? '' : readme.slice(next));
+  return MAKERS.filter((m) => wordRe(m).test(rest));
+}
+
 /** @type {[string, string][]} */
 const ALL_STRINGS = [
   ...Object.entries(EN).map(([k, v]) => /** @type {[string, string]} */ ([`en.${k}`, v])),
@@ -139,10 +147,18 @@ test('maker names appear only in model labels and the not-affiliated note', () =
     }
     for (const maker of MAKERS) assert.ok(!wordRe(maker).test(text), `${rel(file)} names ${maker}`);
   }
-  // The README: only inside the note's section or the Models section (a list of the shipped models).
-  const allowed = readmeSection('Not affiliated') + readmeSection('Models');
-  const rest = allowed ? README.split(allowed).join('') : README;
-  for (const maker of MAKERS) assert.ok(!wordRe(maker).test(rest), `README names ${maker} outside its allowed sections`);
+  // The README: only inside the note's own section.
+  assert.deepEqual(makersOutsideNote(README), [], 'README names a maker outside its "Not affiliated" section');
+});
+
+test('the README maker check: allowed only in the note section, wherever it sits; a Models or Controls section is not exempt', () => {
+  const note = '\n## Not affiliated\n\nAirbus is a maker.\n';
+  assert.deepEqual(makersOutsideNote(`# R\n## Controls\n\nx\n${note}`), []);
+  assert.deepEqual(makersOutsideNote(`# R\n${note}\n## Controls\n\nx\n`), []);
+  assert.deepEqual(makersOutsideNote(`# R\n## Controls\n\nAirbus\n${note}`), ['Airbus']);
+  assert.deepEqual(makersOutsideNote(`# R\n${note}\n## Models\n\nAirbus\n`), ['Airbus']);
+  assert.deepEqual(makersOutsideNote(`# R\n${note}\n## Other\n\nx\n\n## Models\n\nBoeing\n`), ['Boeing']);
+  assert.deepEqual(makersOutsideNote('# R\n\n## Models\n\n空中巴士\n'), ['空中巴士']);
 });
 
 test('the README and the start-screen text carry the not-affiliated note in both languages', () => {
@@ -151,6 +167,6 @@ test('the README and the start-screen text carry the not-affiliated note in both
   assert.ok(EN.about_notAffiliated.length > 40 && ZH_TW.about_notAffiliated.length > 15);
   assert.ok(section.includes(EN.about_notAffiliated), 'README carries the English sentence literally');
   assert.ok(section.includes(ZH_TW.about_notAffiliated), 'README carries the zh-TW sentence literally');
-  for (const word of ['not affiliated', 'aircraft maker', 'airline', 'ferry']) assert.ok(EN.about_notAffiliated.includes(word), word);
-  for (const word of ['飛機廠', '航空公司', '渡輪公司']) assert.ok(ZH_TW.about_notAffiliated.includes(word), word);
+  for (const word of ['This game', 'not affiliated', 'aircraft maker', 'airline', 'ferry']) assert.ok(EN.about_notAffiliated.includes(word), word);
+  for (const word of ['這個遊戲', '飛機廠', '航空公司', '渡輪公司']) assert.ok(ZH_TW.about_notAffiliated.includes(word), word);
 });

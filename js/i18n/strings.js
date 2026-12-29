@@ -142,7 +142,7 @@ export const ZH_TW = {
   mode_free: '🕊️ 自由飛',
   lang_toggle: '🌐 English',
   nav_back: '⬅️ 回去',
-  about_notAffiliated: '飛機的名字只是標籤。這裡的航空公司和渡輪公司都是編出來的，和任何飛機廠、航空公司或渡輪公司沒有關係。',
+  about_notAffiliated: '飛機的名字只是標籤。這裡的航空公司和渡輪公司都是編出來的。這個遊戲和任何飛機廠、航空公司或渡輪公司都沒有關係。',
   bump_tryAgain: '💥 碰！再試試看。',
 
   mission_flyTo: '🎯 飛去',
