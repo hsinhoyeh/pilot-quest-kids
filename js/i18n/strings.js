@@ -14,6 +14,9 @@ export const EN = /** @type {const} */ ({
   // vehicle models (docs/architecture/vehicle-models.md): the model card labels
   model_airplane: 'Little plane',
   model_ship: 'Cruise ship',
+  model_ferry: 'Ferry',
+  // the made-up operators painted on a model (Livery.nameKey): fictional, no real company
+  livery_bubbleFerry: 'Bubble Ferry',
   comingSoon: '🔜 Coming soon',
   mode_mission: '🎯 Mission',
   mode_free: '🕊️ Free fly',
@@ -142,6 +145,8 @@ export const ZH_TW = {
   vehicle_rocket: '🚀 火箭',
   model_airplane: '小飛機',
   model_ship: '郵輪',
+  model_ferry: '渡輪',
+  livery_bubbleFerry: '泡泡渡輪',
   comingSoon: '🔜 快來了',
   mode_mission: '🎯 任務',
   mode_free: '🕊️ 自由飛',

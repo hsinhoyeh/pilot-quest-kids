@@ -4,6 +4,8 @@
 
 import { COCKPIT_EYE, buildAircraftMesh } from './aircraft-mesh.js';
 import { BRIDGE_EYE, buildShipMesh } from './ship-mesh.js';
+import { buildFerryMesh } from './ferry-mesh.js';
+import { FERRY } from '../vehicles/ship/models.js';
 
 /**
  * @typedef {object} VehicleModel
@@ -20,6 +22,7 @@ import { BRIDGE_EYE, buildShipMesh } from './ship-mesh.js';
 export const VEHICLE_MODELS = Object.freeze({
   airplane: Object.freeze({ build: buildAircraftMesh, eye: COCKPIT_EYE, harbor: false }),
   ship: Object.freeze({ build: buildShipMesh, eye: BRIDGE_EYE, harbor: true }),
+  ferry: Object.freeze({ build: () => buildFerryMesh(FERRY.livery), eye: FERRY.camera.cockpit, harbor: true }),
 });
 
 /**
