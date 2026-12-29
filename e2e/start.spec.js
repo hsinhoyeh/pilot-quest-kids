@@ -138,3 +138,62 @@ test('the not-affiliated note is on the start screen in both languages, readable
   expect(await about.locator('.zy').count()).toBeGreaterThan(20); // zhuyin over the characters
   await page.screenshot({ path: info.outputPath('about-zh.png') });
 });
+
+// ---- model cards (vehicle models, M3) -----------------------------------------------------
+
+test('with only the default models the real start screen has no model row', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#start .vehicle-card')).toHaveCount(3);
+  await expect(page.locator('#start .model-cards')).toHaveCount(0);
+  await expect(page.locator('#start .model-card')).toHaveCount(0);
+});
+
+// The real A350-1000 and ferry are not in this slice, so the row is drawn with a two-model
+// fixture registry through the page's own renderStart and the page's own css.
+// The fixture operator line is a long sentence on purpose: a stress case for the height.
+/** @type {ReadonlyArray<readonly [number, number]>} */
+const TABLETS = [[1024, 768], [1180, 820], [1366, 1024]];
+for (const [width, height] of TABLETS) {
+  for (const lang of /** @type {const} */ (['en', 'zh-tw'])) {
+    test(`the model row fits a ${width}x${height} tablet in ${lang}: nothing cut off, nothing overlapping, cards 48 px or bigger`, async ({ page }, info) => {
+      await page.setViewportSize({ width, height });
+      await page.goto('/');
+      await page.evaluate(async (language) => {
+        // Variable URLs, so tsc does not resolve them (the page serves them from /js).
+        const urls = { screens: '/js/ui/screens.js', i18n: '/js/i18n/i18n.js', registry: '/js/vehicles/registry.js' };
+        /** @type {{ renderStart: typeof import('../js/ui/screens.js').renderStart }} */
+        const { renderStart } = await import(urls.screens);
+        /** @type {{ createI18n: typeof import('../js/i18n/i18n.js').createI18n }} */
+        const { createI18n } = await import(urls.i18n);
+        /** @type {{ REGISTRY: typeof import('../js/vehicles/registry.js').REGISTRY }} */
+        const { REGISTRY } = await import(urls.registry);
+        /** @param {string} id @param {string} labelKey @param {string | null} operator */
+        const extra = (id, labelKey, operator) => /** @type {any} */ ({
+          spec: { id, vehicle: 'airplane', available: true, labelKey, card: 'assets/models/airplane.svg', feel: {}, camera: {}, livery: operator === null ? null : { nameKey: operator, colors: {} } },
+          module: REGISTRY[0]?.module,
+        });
+        const registry = REGISTRY.map((e) => (e.id === 'airplane' ? { ...e, models: [...(e.models ?? []), extra('jet', 'vehicle_airplane', 'about_notAffiliated')] } : e));
+        const root = /** @type {HTMLElement} */ (document.getElementById('start'));
+        renderStart(root, { registry, i18n: createI18n(language), onStart() {}, onLang() {}, onPassport() {} });
+        document.documentElement.lang = language === 'en' ? 'en' : 'zh-Hant-TW';
+      }, lang);
+      await expect(page.locator('#start .model-card')).toHaveCount(2);
+      await page.screenshot({ path: info.outputPath(`model-row-${width}x${height}-${lang}.png`) });
+      /** @type {{ cls: string; top: number; bottom: number; left: number; right: number }[]} */
+      const boxes = await page.locator('#start > *').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { cls: e.className, top: r.top, bottom: r.bottom, left: r.left, right: r.right }; }));
+      expect(boxes.map((b) => b.cls)).toContain('model-cards');
+      for (const b of boxes) {
+        expect(b.top, `${b.cls} top`).toBeGreaterThanOrEqual(0);
+        expect(b.bottom, `${b.cls} bottom`).toBeLessThanOrEqual(height);
+        expect(b.left, `${b.cls} left`).toBeGreaterThanOrEqual(0);
+        expect(b.right, `${b.cls} right`).toBeLessThanOrEqual(width);
+      }
+      for (let i = 1; i < boxes.length; i++) expect(boxes[i]?.top ?? 0, `${boxes[i]?.cls} below ${boxes[i - 1]?.cls}`).toBeGreaterThanOrEqual(boxes[i - 1]?.bottom ?? 0);
+      for (const card of await page.locator('#start .model-card').all()) {
+        const box = await card.boundingBox();
+        expect(box?.width ?? 0).toBeGreaterThanOrEqual(48);
+        expect(box?.height ?? 0).toBeGreaterThanOrEqual(48);
+      }
+    });
+  }
+}

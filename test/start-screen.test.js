@@ -200,3 +200,150 @@ test('start: the foot of the screen shows the not-affiliated note, in English an
   assert.ok(han > 20);
   assert.equal((html.match(/class="zy-c"/g) ?? []).length, han, 'zhuyin over every Chinese character');
 });
+
+// ---- the model cards (vehicle models, M3) --------------------------------------------------
+// A registry fixture with a second available model per vehicle, written here so this slice does
+// not depend on the real A350-1000 or ferry. The labels reuse existing string keys.
+
+/**
+ * @param {string} id @param {'airplane' | 'ship'} vehicle @param {boolean} available
+ * @param {import('../types/contracts.js').StringKey} labelKey
+ * @param {import('../types/contracts.js').StringKey | null} [operator] the livery's name key, if the model has one
+ * @returns {import('../types/contracts.js').ModelEntry}
+ */
+function fixtureModel(id, vehicle, available, labelKey, operator = null) {
+  const real = REGISTRY.find((e) => e.id === vehicle)?.module;
+  return /** @type {any} */ ({
+    spec: { id, vehicle, available, labelKey, card: `assets/models/${id}.svg`, feel: {}, livery: operator === null ? null : { nameKey: operator, colors: {} } },
+    module: real,
+  });
+}
+/** @type {readonly import('../types/contracts.js').RegistryEntry[]} */
+const TWO_MODELS = [
+  { id: 'airplane', available: true, module: /** @type {any} */ (REGISTRY[0]?.module), models: [fixtureModel('airplane', 'airplane', true, 'model_airplane'), fixtureModel('jet', 'airplane', true, 'vehicle_airplane', 'vehicle_rocket'), fixtureModel('hidden-jet', 'airplane', false, 'vehicle_rocket')] },
+  { id: 'ship', available: true, module: /** @type {any} */ (REGISTRY[1]?.module), models: [fixtureModel('ship', 'ship', true, 'model_ship'), fixtureModel('ferry-x', 'ship', true, 'vehicle_ship')] },
+  { id: 'rocket', available: false },
+];
+
+/**
+ * @param {typeof TWO_MODELS} registry
+ * @param {'en' | 'zh-tw'} [lang]
+ * @param {Partial<import('../js/ui/screens.js').StartOptions>} [extra]
+ */
+function setupModels(registry, lang = 'en', extra = {}) {
+  const root = makeRoot();
+  /** @type {string[]} */
+  const log = [];
+  renderStart(/** @type {any} */ (root), {
+    registry, i18n: createI18n(lang),
+    onSelectModel: (vehicle, model) => log.push(`model:${vehicle}:${model}`),
+    onStart: (mode, vehicle, model) => log.push(`start:${mode}:${vehicle}:${model}`),
+    onLang: () => {}, onPassport: () => {},
+    ...extra,
+  });
+  return { root, log };
+}
+/** @param {Fake} root */
+const modelCards = (root) => byClass(root, 'model-card');
+
+test('model cards: with only the default models (the real registry) the start screen has no row', () => {
+  const { root } = setup();
+  assert.equal(byClass(root, 'model-cards').length, 0);
+  assert.equal(modelCards(root).length, 0);
+  assert.deepEqual(root.children.map((c) => c.className), ['start-title', 'vehicle-cards', 'mode-buttons', 'start-extras', 'start-about']);
+});
+
+test('model cards: the row follows the vehicle cards and shows the selected vehicle\'s available models in order, the default pressed', () => {
+  const { root } = setupModels(TWO_MODELS);
+  assert.deepEqual(root.children.map((c) => c.className), ['start-title', 'vehicle-cards', 'model-cards', 'mode-buttons', 'start-extras', 'start-about']);
+  const [row] = byClass(root, 'model-cards');
+  assert.equal(row?.getAttribute('role'), 'group');
+  assert.equal(row?.getAttribute('aria-label'), EN.model_choose);
+  const cards = modelCards(root);
+  assert.deepEqual(cards.map((c) => c.attrs['data-model']), ['airplane', 'jet'], 'registry order; the unavailable one is absent');
+  assert.deepEqual(cards.map((c) => c.attrs['aria-pressed']), ['true', 'false']);
+});
+
+test('model cards: each card is a button with a picture (alt empty), a label through i18n and the operator line when it has a livery', () => {
+  const { root } = setupModels(TWO_MODELS);
+  const [plain, jet] = modelCards(root);
+  for (const c of [plain, jet]) {
+    assert.equal(c?.tag, 'button');
+    assert.equal(c?.type, 'button');
+    const imgs = (c?.children ?? []).filter((k) => k.tag === 'img');
+    assert.equal(imgs.length, 1);
+    assert.equal(/** @type {any} */ (imgs[0]).alt, '');
+  }
+  assert.equal(/** @type {any} */ ((plain?.children ?? []).find((k) => k.tag === 'img')).src, 'assets/models/airplane.svg');
+  assert.equal(byClass(/** @type {Fake} */ (plain), 'model-label')[0]?.textContent, EN.model_airplane);
+  assert.equal(byClass(/** @type {Fake} */ (jet), 'model-label')[0]?.textContent, EN.vehicle_airplane);
+  assert.equal(byClass(/** @type {Fake} */ (plain), 'model-operator').length, 0, 'no livery, no operator line');
+  assert.equal(byClass(/** @type {Fake} */ (jet), 'model-operator')[0]?.textContent, EN.vehicle_rocket);
+});
+
+test('model cards: in zh-TW the label carries zhuyin ruby and the row is named in Chinese', () => {
+  const { root } = setupModels(TWO_MODELS, 'zh-tw');
+  const label = byClass(/** @type {Fake} */ (modelCards(root)[0]), 'model-label')[0];
+  assert.match(label?.innerHTML ?? '', /zy-b/);
+  assert.equal(byClass(root, 'model-cards')[0]?.getAttribute('aria-label'), ZH_TW.model_choose);
+});
+
+test('model cards: tapping a card presses it alone, reports it, and Mission starts with that model', () => {
+  const { root, log } = setupModels(TWO_MODELS);
+  const [plain, jet] = modelCards(root);
+  jet?.click();
+  assert.deepEqual([plain?.attrs['aria-pressed'], jet?.attrs['aria-pressed']], ['false', 'true']);
+  assert.deepEqual(log, ['model:airplane:jet']);
+  byClass(root, 'mode-mission')[0]?.click();
+  byClass(root, 'mode-free')[0]?.click();
+  assert.deepEqual(log, ['model:airplane:jet', 'start:mission:airplane:jet', 'start:free:airplane:jet']);
+});
+
+test('model cards: with no tap the default model starts', () => {
+  const { root, log } = setupModels(TWO_MODELS);
+  byClass(root, 'mode-free')[0]?.click();
+  assert.deepEqual(log, ['start:free:airplane:airplane']);
+});
+
+test('model cards: tapping the other vehicle redraws the row with that vehicle\'s models and its own choice', () => {
+  const { root, log } = setupModels(TWO_MODELS, 'en', { chosenModels: { ship: 'ferry-x' } });
+  assert.deepEqual(modelCards(root).map((c) => c.attrs['data-model']), ['airplane', 'jet']);
+  byClass(root, 'vehicle-card').find((c) => c.attrs['data-vehicle'] === 'ship')?.click();
+  const cards = modelCards(root);
+  assert.deepEqual(cards.map((c) => c.attrs['data-model']), ['ship', 'ferry-x']);
+  assert.deepEqual(cards.map((c) => c.attrs['aria-pressed']), ['false', 'true'], 'the ship\'s remembered model is pressed');
+  byClass(root, 'mode-mission')[0]?.click();
+  assert.deepEqual(log, ['start:mission:ship:ferry-x']);
+  byClass(root, 'vehicle-card').find((c) => c.attrs['data-vehicle'] === 'airplane')?.click();
+  assert.deepEqual(modelCards(root).map((c) => c.attrs['data-model']), ['airplane', 'jet'], 'and back again');
+});
+
+test('model cards: a model chosen for one vehicle survives switching away and back within the screen', () => {
+  const { root } = setupModels(TWO_MODELS);
+  modelCards(root)[1]?.click(); // jet
+  byClass(root, 'vehicle-card').find((c) => c.attrs['data-vehicle'] === 'ship')?.click();
+  byClass(root, 'vehicle-card').find((c) => c.attrs['data-vehicle'] === 'airplane')?.click();
+  assert.deepEqual(modelCards(root).map((c) => c.attrs['aria-pressed']), ['false', 'true']);
+});
+
+test('model cards: a chosen model that is unknown or unavailable falls back to the default pressed', () => {
+  for (const bad of ['bogus', 'hidden-jet', 'ferry-x']) {
+    const { root } = setupModels(TWO_MODELS, 'en', { chosenModels: { airplane: bad } });
+    assert.deepEqual(modelCards(root).map((c) => c.attrs['aria-pressed']), ['true', 'false'], bad);
+  }
+});
+
+test('model cards: a vehicle with only one available model shows no row; unavailable models are never shown', () => {
+  const oneShip = TWO_MODELS.map((e) => (e.id === 'ship' ? { ...e, models: [fixtureModel('ship', 'ship', true, 'model_ship'), fixtureModel('ferry-x', 'ship', false, 'vehicle_ship')] } : e));
+  const { root, log } = setupModels(oneShip, 'en', { selected: 'ship' });
+  assert.equal(byClass(root, 'model-cards').length, 0);
+  assert.equal(modelCards(root).length, 0);
+  assert.ok(!JSON.stringify(root.children.map((c) => c.className)).includes('model-cards'));
+  byClass(root, 'mode-free')[0]?.click();
+  assert.deepEqual(log, ['start:free:ship:ship']);
+});
+
+test('model cards: a card is a real button with a size the css can make 48 px (class hooks present)', () => {
+  const { root } = setupModels(TWO_MODELS);
+  for (const c of modelCards(root)) assert.equal(c.className, 'model-card');
+});
