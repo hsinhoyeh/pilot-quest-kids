@@ -26,8 +26,9 @@ const drawnHeight = drawnHeightOf(terrain, WORLD.halfSize);
 
 /**
  * Metres from (x, z) to the nearest sample the sim calls water, by a local brute-force search
- * on a 1 m grid out to `radius`: never under the true distance, and over it by under a metre
- * where the water is wider than a metre. Infinity when no water lies within `radius`. Unlike distanceToShore, which is only
+ * on a 1 m grid out to `radius`. Every distance is to a sample isWater calls water, so it is
+ * never under the true distance, and over it by under a metre where the water is wider than a
+ * metre. Infinity when no water lies within `radius`. Unlike distanceToShore, which is only
  * accurate to SHORE_TOLERANCE (40 m), it asks isWater itself.
  * @param {number} x
  * @param {number} z
@@ -45,12 +46,19 @@ function nearestWaterWithin(x, z, radius) {
   return best;
 }
 
-test('the local water search finds the nearest isWater sample where distanceToShore is off', () => {
-  // (10040, -10040) is in the (+x, -z) corner of the square sea, where distanceToShore cuts the
-  // corner (22.18 m); the nearest water by an exhaustive 0.1 m search is 8.50 m away.
+test('the local water search finds the nearest isWater sample (where distanceToShore says 22.18 m, as written, it finds 8.5 m), straight and diagonal', () => {
+  // (10040, -10040) is in the (+x, -z) corner of the square sea, where distanceToShore says
+  // 22.18 m (as written, not asserted here); the nearest water by an exhaustive 0.1 m search is
+  // 8.50 m away.
   const d = nearestWaterWithin(10040, -10040, 30);
   assert.ok(Math.abs(d - 8.5) <= 1, `${d} m, expected 8.5 m within 1 m`);
   assert.ok(!isWater(10040, -10040), 'the sample is land');
+  // (10580, -540) is one of the wet samples, with its nearest water diagonal: 11.96 m by an
+  // independent 0.25 m search (12.08 m on the 1 m grid). A Chebyshev search would say 9, a
+  // city-block or axis-only one 14, so only the Euclidean distance passes.
+  const diagonal = nearestWaterWithin(10580, -540, 30);
+  assert.ok(Math.abs(diagonal - 11.96) <= 1, `${diagonal} m, expected 11.96 m within 1 m`);
+  assert.ok(!isWater(10580, -540), 'the sample is land');
   assert.equal(nearestWaterWithin(0, 0, 30), Infinity, 'no water within 30 m of the home runway');
 });
 
