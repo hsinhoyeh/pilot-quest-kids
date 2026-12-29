@@ -62,7 +62,7 @@ test('the Playwright image in the Dockerfile matches the pinned @playwright/test
 
 // --- Deploy gate (#62, #100, #121): pins the constructs listed below, not every way a workflow could deploy --------
 // Pinned: (1) in test.yml, neither job has a job-level `if` or continue-on-error, no step sets continue-on-error
-// or a `shell:` override, neither the workflow nor a job sets `defaults.run.shell`, and each test step is unconditional;
+// or a `shell:` override, neither the workflow nor a job sets `defaults.run.shell` (a `defaults` or `defaults.run` that is not a block mapping is reported too), and each test step is unconditional;
 // (2) deploy.yml has exactly the jobs `check` and `deploy`, `deploy` needs `check` and has no job-level
 // `if`/continue-on-error or status-function step `if`; (3) across every .yml and .yaml file in .github/workflows, only
 // the `deploy` job of deploy.yml uses actions/deploy-pages, as a job-level `uses` or a step `uses` (any letter case),
@@ -143,19 +143,24 @@ function parseYaml(text) {
   return doc;
 }
 
-/** The `defaults.run.shell` value of a workflow or job mapping, or undefined when it sets none. */
-const defaultShell = (/** @type {Yaml | undefined} */ node) => {
-  const run = node?.defaults?.run;
-  return typeof run === 'object' && run !== null && 'shell' in run ? String(run.shell) : undefined;
-};
+const isBlockMap = (/** @type {unknown} */ v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Problems with a workflow's or job's `defaults`: a `run.shell` is reported, and so is any `defaults` or `defaults.run`
+ * that is not a block mapping (this reader would read a flow mapping or an alias as a string and miss a shell in it). */
+function defaultsProblems(/** @type {string} */ prefix, /** @type {Yaml} */ node) {
+  if (!('defaults' in node)) return [];
+  if (!isBlockMap(node.defaults)) return [`${prefix} defaults is not a block mapping`];
+  if (!('run' in node.defaults)) return [];
+  if (!isBlockMap(node.defaults.run)) return [`${prefix} defaults.run is not a block mapping`];
+  return 'shell' in node.defaults.run ? [`${prefix} defaults.run.shell (${node.defaults.run.shell})`] : [];
+}
 
 /** Problems that would let a job's failure be swallowed or the job be skipped (a skipped job reads as success). */
-function maskingProblems(/** @type {string} */ name, /** @type {Yaml} */ job, /** @type {Yaml} */ workflow = {}) {
-  /** @type {string[]} */ const bad = [];
-  const wfShell = defaultShell(workflow);
-  if (wfShell !== undefined) bad.push(`${name}: workflow-level defaults.run.shell (${wfShell})`);
-  const jobShell = defaultShell(job);
-  if (jobShell !== undefined) bad.push(`${name}: job-level defaults.run.shell (${jobShell})`);
+function maskingProblems(/** @type {string} */ name, /** @type {Yaml} */ job, /** @type {Yaml} */ workflow) {
+  /** @type {string[]} */ const bad = [
+    ...defaultsProblems(`${name}: workflow-level`, workflow),
+    ...defaultsProblems(`${name}: job-level`, job),
+  ];
   if ('continue-on-error' in job && job['continue-on-error'] !== 'false') bad.push(`${name}: job-level continue-on-error`);
   if ('if' in job) bad.push(`${name}: job-level if (${job.if})`);
   for (const s of job.steps ?? []) {
@@ -278,7 +283,7 @@ test('a `shell: true {0}` step in the e2e job is caught', () => {
   const real = read(`${WF}/test.yml`);
   const mutated = real.replace('        run: docker compose run --rm e2e\n', '        shell: true {0}\n        run: docker compose run --rm e2e\n');
   assert.notEqual(mutated, real);
-  assert.ok(maskingProblems('e2e', parseYaml(mutated).jobs.e2e).some((p) => /shell override/.test(p)));
+  assert.ok(maskingProblems('e2e', parseYaml(mutated).jobs.e2e, parseYaml(mutated)).some((p) => /shell override/.test(p)));
 });
 
 const NAMED = (/** @type {string} */ defaults, /** @type {string} */ jobDefaults = '') =>
@@ -294,6 +299,12 @@ test('a workflow-level or job-level defaults.run.shell in test.yml is caught, a 
   const jobLevel = maskOf(NAMED('', '    defaults:\n      run:\n        shell: true {0}\n'));
   assert.deepEqual(jobLevel, ['check: job-level defaults.run.shell (true {0})']);
   assert.deepEqual(maskOf(NAMED('defaults:\n  run:\n    working-directory: app\n')), []);
+  // Flow mappings and aliases are read as strings, so they fail closed rather than hiding a shell.
+  assert.deepEqual(maskOf(NAMED('defaults:\n  run: {shell: "true {0}"}\n')), ['check: workflow-level defaults.run is not a block mapping']);
+  assert.deepEqual(maskOf(NAMED('defaults: {run: {shell: "true {0}"}}\n')), ['check: workflow-level defaults is not a block mapping']);
+  assert.deepEqual(maskOf(NAMED('', '    defaults: {run: {shell: "true {0}"}}\n')), ['check: job-level defaults is not a block mapping']);
+  assert.deepEqual(maskOf(NAMED('', '    defaults:\n      run: {shell: "true {0}"}\n')), ['check: job-level defaults.run is not a block mapping']);
+  assert.deepEqual(maskOf(NAMED('env: &d {shell: "true {0}"}\ndefaults:\n  run: *d\n')), ['check: workflow-level defaults.run is not a block mapping']);
   assert.deepEqual(maskOf(NAMED('')), []);
 });
 
