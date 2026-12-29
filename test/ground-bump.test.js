@@ -15,7 +15,7 @@ import { DT } from '../js/core/clock.js';
 import { NEUTRAL_INPUT } from '../js/core/input-map.js';
 import { createCopilot } from '../js/core/copilot.js';
 import { createMission } from '../js/core/mission.js';
-import { stepFlight, stepMission } from '../js/app/flight.js';
+import { flightOver, stepFlight, stepMission } from '../js/app/flight.js';
 import { rng } from './support/rng.js';
 
 /** @typedef {import('../types/contracts.js').PlaneState} PlaneState */
@@ -157,7 +157,7 @@ for (let seed = 1; seed <= 12; seed++) {
     assertOnGroundAtRunwayStart(/** @type {PlaneState} */ (run.flight.state), `seed ${seed}`);
     assert.deepEqual(run.flight.input, NEUTRAL_INPUT, 'the held input is let go');
     assert.equal(run.flight.copilot.stepIndex, 4, 'the finished script stays finished');
-    assert.deepEqual(run.flight.lines, [], 'the co-pilot says nothing new: only the bump card shows');
+    assert.deepEqual(run.flight.lines, [], 'a finished script has no new line, so the bubble is not redrawn and the bump card stays up');
     const again = takeOffAgain(/** @type {PlaneState} */ (run.flight.state), run.flight.copilot, null);
     assert.deepEqual(again.events, [{ type: 'liftoff' }], 'it takes off again, with no second bump');
     assert.equal(again.s.onGround, false);
@@ -176,3 +176,46 @@ for (let seed = 1; seed <= 12; seed++) {
     assert.equal(again.s.onGround, false);
   });
 }
+
+// The exception to "a mission in progress goes on": the stamp can be won while the co-pilot is
+// still on headHome (a soft landing after the fly-by from outside the approach corridor, here
+// from the north end heading south). A side-edge bump on the rollout then resets the plane to
+// the runway start at speed 0, and the flight is over on that same step (main.js ends it once
+// a stamp is won and flightOver holds). Under the old rule the plane went back up to 430 m and
+// the flight went on.
+test('stamp won on headHome, then a side-edge bump: reset to the runway start at speed 0, and the flight is over on the bump step', () => {
+  const HEAD_HOME = 7; // mission: 4 takeoff steps, turnToTarget, flyToTarget, flyby, headHome
+  /** @type {MissionState | null} */
+  let m = { target: 'sydney', flownBy: true, heading: 'home', awarded: null };
+  /** @type {CopilotState} */
+  let cs = { ...createCopilot('mission', 0), stepIndex: HEAD_HOME };
+  const heading = Math.PI + 6 * DEG; // south, crabbed 6° toward the west edge
+  /** @type {PlaneState} */
+  let s = { pos: { x: 0, y: 0.5, z: 450 }, heading, pitch: -Math.asin(1 / 45), bank: 0, speed: 45, onGround: false, tick: 900, vs: -1, throttle: 0.3, flaps: true, gear: true };
+  /** @type {string[]} */
+  const order = [];
+  let awardStep = -1;
+  for (let i = 0; i < 60 / DT; i++) {
+    const input = { ...NEUTRAL_INPUT, throttle: 0.3, flaps: true, pitch: s.onGround ? 0 : -0.1 };
+    const flight = stepFlight(AIRPLANE, s, cs, input, CTX, m);
+    const out = stepMission(m, flight.state, flight.events);
+    m = out.mission;
+    s = /** @type {PlaneState} */ (flight.state);
+    cs = flight.copilot;
+    if (out.award !== null) {
+      order.push(`award ${out.award} on step ${cs.stepIndex}`);
+      awardStep = i;
+      assert.deepEqual(flight.events, [{ type: 'touchdown', soft: true }], 'a soft touchdown wins the stamp');
+      assert.equal(flightOver(AIRPLANE, s), false, 'still rolling fast: not over yet');
+    }
+    if (flight.bumped) {
+      order.push(`bump ${flight.events.map((e) => e.type === 'bump' ? e.reason : e.type).join(',')}`);
+      assert.ok(awardStep >= 0 && i > awardStep, 'the bump comes after the award');
+      assert.equal(cs.stepIndex, HEAD_HOME, 'the co-pilot is still on headHome');
+      assertOnGroundAtRunwayStart(s, 'after the stamp');
+      order.push(`flightOver ${flightOver(AIRPLANE, s)}`);
+      break;
+    }
+  }
+  assert.deepEqual(order, ['award sydney on step 7', 'bump off-runway', 'flightOver true']);
+});
