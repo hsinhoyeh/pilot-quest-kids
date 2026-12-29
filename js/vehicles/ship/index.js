@@ -22,13 +22,21 @@ import { CRUISE_SHIP, SHIP_SPECS } from './models.js';
 /** @typedef {import('../../../types/contracts.js').VehicleModule<ShipState>} ShipModule */
 /** @typedef {import('./docking.js').ShipDock} ShipDock */
 
+/**
+ * The keys createShip takes from a spec's hull: its sizes, nothing else. Anything else smuggled
+ * into a hull object (an edge margin, the reset budget) never reaches the ship's tuning.
+ * @type {readonly (keyof import('../../../types/contracts.js').Hull)[]}
+ */
+const HULL_KEYS = Object.freeze(['halfLength', 'halfBeam']);
+
 /** @type {readonly import('../../../types/contracts.js').ControlKind[]} */
 const CONTROLS = Object.freeze(['throttle', 'rudder']);
 
 /**
  * The ship module for a set of docks and a model spec (the real one is SHIP; tests pass their own
- * docks and keep the cruise ship). The tuning is TUNING with the spec's feel and hull on top,
- * merged once and frozen; a spec with neither gets today's functions, closed over TUNING itself.
+ * docks and keep the cruise ship). The tuning is TUNING with the spec's feel and the hull's two
+ * sizes (HULL_KEYS) on top, merged once and frozen; a spec with neither gets today's functions,
+ * closed over TUNING itself.
  * Every model of the real ship shares one guidance script (SHIP_GUIDANCE); a call with no script
  * builds its own for its docks, as before.
  * @param {readonly ShipDock[]} pads
@@ -38,7 +46,9 @@ const CONTROLS = Object.freeze(['throttle', 'rudder']);
  */
 export function createShip(pads, spec = CRUISE_SHIP, guidance = createShipGuidance(pads)) {
   const plain = Object.keys(spec.feel).length === 0 && spec.hull === undefined;
-  const tuning = plain ? TUNING : Object.freeze({ ...TUNING, ...spec.feel, ...spec.hull });
+  const hull = spec.hull ?? TUNING;
+  const sizes = Object.fromEntries(HULL_KEYS.map((k) => [k, hull[k]]));
+  const tuning = plain ? TUNING : Object.freeze({ ...TUNING, ...spec.feel, ...sizes });
   const dynamics = plain ? { step: stepShip, resetAfterBump: resetShipAfterBump } : createShipDynamics(tuning);
   return {
     id: 'ship',

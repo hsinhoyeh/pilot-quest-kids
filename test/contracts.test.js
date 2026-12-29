@@ -49,7 +49,7 @@ test('registry: airplane and ship are available; rocket is listed and not spawna
 /** Where each vehicle starts in the conformance run: its own home in the world. */
 const HOME = /** @type {const} */ ({ airplane: HOME_RUNWAY_START, ship: WORLD.harborSpawn, rocket: HOME_RUNWAY_START });
 
-test('every model of every registry vehicle with a module satisfies the VehicleModule contract', () => {
+test('every registry vehicle with a module satisfies the VehicleModule contract', () => {
   for (const entry of REGISTRY.filter((e) => e.available)) {
     assert.ok(entry.module, `${entry.id}: available entry carries a module`);
   }

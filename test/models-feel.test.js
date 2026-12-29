@@ -115,6 +115,42 @@ test('createShip(pads, spec) sails the spec\'s feel and hull; createShip(pads) i
   assert.deepEqual(hullPoints(0, 0, 0)[0], [0, 40]);
 });
 
+/**
+ * The eight hull points the design names (bow, stern, both sides amidships, the four quarters),
+ * worked out here, not with the code's hullPoints.
+ * @param {number} x @param {number} z @param {number} h @param {number} L @param {number} B
+ */
+const hullOnWater = (x, z, h, L, B) => [[L, 0], [-L, 0], [0, B], [0, -B], [0.6 * L, B], [0.6 * L, -B], [-0.6 * L, B], [-0.6 * L, -B]]
+  .every(([a, c]) => WORLD.isWater(x + Math.sin(h) * /** @type {number} */ (a) + Math.cos(h) * /** @type {number} */ (c),
+    z + Math.cos(h) * /** @type {number} */ (a) - Math.sin(h) * /** @type {number} */ (c)));
+
+test('createShip(pads, spec) carries the spec\'s hull into the module: at a spot where a 40 m bow is on land and a 20 m one is not, only the cruise ship bumps', () => {
+  // Facing east toward the coast west of the harbor (a spot found by a scan with hullOnWater).
+  const spot = { x: -10760, z: -3000, heading: Math.PI / 2 };
+  assert.equal(hullOnWater(spot.x, spot.z, spot.heading, 40, 10), false, 'precondition: the 80 × 20 m hull touches land here');
+  assert.equal(hullOnWater(spot.x, spot.z, spot.heading, 20, 5), true, 'precondition: a 40 × 10 m hull is afloat here');
+  const small = createShip(SHIP_PADS, { ...CRUISE_SHIP, hull: { halfLength: 20, halfBeam: 5 } });
+  const at = (/** @type {ShipModule} */ m) => /** @type {ShipState} */ (m.spawn({ pos: { x: spot.x, y: WATER_LEVEL, z: spot.z }, heading: spot.heading, airborne: false }));
+  assert.deepEqual(SHIP.step(at(SHIP), NEUTRAL_INPUT, CTX).events, [{ type: 'bump', reason: 'shore' }], 'the cruise ship meets the shore');
+  assert.deepEqual(small.step(at(small), NEUTRAL_INPUT, CTX).events, [], 'the smaller hull is afloat');
+});
+
+test('createShip(pads, spec) takes only the hull\'s sizes from spec.hull: an edge key smuggled in beside them changes nothing', () => {
+  const sneaky = /** @type {import('../types/contracts.js').Hull} */ (/** @type {unknown} */ (
+    Object.freeze({ halfLength: 40, halfBeam: 10, edgeHard: 10, edgeMargin: 50 })));
+  const ship = createShip(SHIP_PADS, { ...CRUISE_SHIP, hull: sneaky });
+  // 150 m from the east edge of an all-water world, heading straight out at full speed: the
+  // edge assist (800 m) and the hard clamp (100 m from the edge) are the cruise ship's.
+  const sea = { ...WORLD, isWater: () => true };
+  let s = /** @type {ShipState} */ (ship.spawn({ pos: { x: WORLD.halfSize - 150, y: WATER_LEVEL, z: 0 }, heading: Math.PI / 2, airborne: false, speed: 16 }));
+  let closest = Infinity;
+  for (let i = 0; i < 60 / DT; i++) {
+    s = ship.step(s, { ...NEUTRAL_INPUT, throttle: 1 }, { world: sea, dt: DT }).state;
+    closest = Math.min(closest, WORLD.halfSize - s.pos.x);
+  }
+  assert.ok(closest >= 100 - 1e-9, `came within ${closest.toFixed(1)} m of the edge`);
+});
+
 // ---- every airplane model ------------------------------------------------------------------
 
 /**

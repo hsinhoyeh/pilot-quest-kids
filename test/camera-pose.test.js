@@ -245,7 +245,7 @@ test('each vehicle declares its camera offsets next to its modelId; the view rea
   assert.deepEqual({ ...BRIDGE_EYE }, { x: 0, y: 17.5, z: -11.5 });
 });
 
-test('the declared mesh bounds contain the mesh the view draws (every model)', () => {
+test('the declared mesh bounds contain the mesh the view draws', () => {
   assert.equal(vehicleModel('airplane').build, buildAircraftMesh);
   assert.equal(vehicleModel('ship').build, buildShipMesh);
   for (const { id, mod } of VEHICLES) {

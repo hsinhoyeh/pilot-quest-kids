@@ -160,7 +160,7 @@ test('spawnVehicle: with no model the default, with a model that model, with an 
   assert.equal(spawnVehicle('rocket', HOME_RUNWAY_START, REGISTRY, 'airplane'), null, 'a model id never makes a vehicle available');
 });
 
-// ---- feel only (Q3): the runtime half of the @satisfies check ------------------------------
+// ---- feel only (Q3): the runtime guard (@satisfies rejects only a bare-literal feel or hull) ----
 
 /** The keys a model may override, per vehicle: literals, the design's PlaneFeel and ShipFeel. */
 const FEEL_KEYS = /** @type {const} */ ({
@@ -173,6 +173,9 @@ const FEEL_RANGE = /** @type {const} */ ({
   ship: { vMax: [10, 20], speedTau: [4, 12], maxTurnDeg: [3, 10], steerFloor: [0.15, 0.5], rudderRate: [1, 3], heelMaxDeg: [0, 5] },
 });
 
+/** The keys a hull may carry: literals, the design's Hull. */
+const HULL_KEYS = ['halfLength', 'halfBeam'];
+
 test('feel only: every model overrides only feel keys, each finite and inside its range; ships never grow past 40 × 10', () => {
   for (const m of ALL) {
     const v = /** @type {'airplane' | 'ship'} */ (m.vehicle);
@@ -184,6 +187,7 @@ test('feel only: every model overrides only feel keys, each finite and inside it
     }
     if (m.spec.hull) {
       assert.equal(v, 'ship', `${m.spec.id}: only ships have a hull`);
+      for (const k of Object.keys(m.spec.hull)) assert.ok(HULL_KEYS.includes(k), `${m.spec.id}: "${k}" is not a hull key`);
       assert.ok(m.spec.hull.halfLength > 0 && m.spec.hull.halfLength <= 40, `${m.spec.id}: half length ${m.spec.hull.halfLength}`);
       assert.ok(m.spec.hull.halfBeam > 0 && m.spec.hull.halfBeam <= 10, `${m.spec.id}: half beam ${m.spec.hull.halfBeam}`);
     }

@@ -1,7 +1,10 @@
 // models.js — the airplane's models (docs/architecture/vehicle-models.md, component 2): data
 // only. A model may change how the plane feels (PlaneFeel), its views and its paint, never a
-// threshold the co-pilot, the gauges or the contact read (Q3). `@satisfies` makes a non-feel
-// key in `feel` a type error. The first spec is the default: today's box plane, unchanged.
+// threshold the co-pilot, the gauges or the contact read (Q3). `@satisfies` catches a non-feel
+// key only when `feel` is written as a bare object literal (TS2353); `Object.freeze({...})`, as the
+// specs below use, or an object built elsewhere passes tsc whatever its keys. The guard that holds
+// is the runtime allowlist in test/models.test.js ("feel only"), which fails on any key outside
+// PlaneFeel. The first spec is the default: today's box plane, unchanged.
 
 import { AIRPLANE_CAMERA } from './camera.js';
 
