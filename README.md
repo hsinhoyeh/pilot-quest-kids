@@ -47,7 +47,7 @@ The game reads these address flags and no others (`js/app/main.js`):
 | --- | --- |
 | `mode` | `mission` or `free` skips the start screen (above). |
 | `tier` | `high` or `low` forces the picture quality instead of measuring the device. Any other value measures. |
-| `test` | `1` installs the end-to-end test hook for automated tests. It has no effect for a child. |
+| `test` | For automated tests only. With `1`, starting a flight installs the end-to-end test hook and stops the flight clock: nothing moves until a test advances it, so a child would see a still picture. The start screen is unchanged. |
 | `ship` | Only with `test=1`: `1` marks the ship available in the registry. The ship is already available, so today it changes nothing; alone it does nothing. |
 
 The language is not a flag: it is the saved one, or the browser default.
