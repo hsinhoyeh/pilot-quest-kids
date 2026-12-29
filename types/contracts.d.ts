@@ -149,7 +149,53 @@ export interface CameraOffsets {
 }
 /** A camera pose in sim axes (x east, y up, z north): where it is, the point it looks at, its up. */
 export interface CameraPose { readonly pos: Vec3; readonly target: Vec3; readonly up: Vec3 }
-export interface RegistryEntry { readonly id: VehicleId; readonly available: boolean; readonly module?: VehicleModule }
+
+// ---- vehicle models (docs/architecture/vehicle-models.md, component 1) ----------------------
+// Model ids are unique across vehicles, so a model id alone names its vehicle (the ?model= flag).
+// The default model's id is its vehicle's id: today's modelId values stay as they are.
+// A model id joins these unions in the slice that ships its mesh (the view's VEHICLE_MODELS is a
+// Record<ModelId, …>, so an id without a mesh fails tsc): M1 adds 'a350-1000', M2 adds 'ferry',
+// P1 adds 'a380' | 'b747' | 'prop' and 'container' | 'tallship' | 'tug'.
+export type AirplaneModelId = 'airplane';
+export type ShipModelId = 'ship';
+export type ModelId = AirplaneModelId | ShipModelId;
+
+/** The tuning keys a model may change: how it feels, never when a step is done (Q3). */
+export interface PlaneFeel {
+  readonly vMax: number; readonly speedTau: number;
+  readonly pitchRateDeg: number; readonly bankRateDeg: number; readonly kTurn: number;
+}
+export interface ShipFeel {
+  readonly vMax: number; readonly speedTau: number; readonly maxTurnDeg: number;
+  readonly steerFloor: number; readonly rudderRate: number; readonly heelMaxDeg: number;
+}
+/** A ship's hull, half sizes in metres; never larger than the default ship's (40 × 10). */
+export interface Hull { readonly halfLength: number; readonly halfBeam: number }
+
+/** Fictional paint (D2, Q2): one fixed livery per model; null for a model with no operator. */
+export interface Livery {
+  readonly nameKey: StringKey;  // the made-up airline or ferry line, zh-TW and English
+  readonly colors: { readonly body: number; readonly trim: number; readonly accent: number; readonly window: number };
+}
+
+export interface ModelSpec<Id extends ModelId = ModelId, Feel = PlaneFeel | ShipFeel> {
+  readonly id: Id;
+  readonly vehicle: VehicleId;
+  readonly available: boolean;         // false: built and conformance-tested, not on the start screen yet
+  readonly labelKey: StringKey;        // the card label: "A350-1000", "渡輪 Ferry" …
+  readonly card: string;               // hand-made SVG under assets/models/
+  readonly feel: Readonly<Partial<Feel>>;  // overrides of the feel keys only; {} for the default
+  readonly hull?: Hull;                // ships only; missing → the default hull
+  readonly camera: CameraOffsets;      // this model's views and mesh bounds
+  readonly livery: Livery | null;
+}
+export interface ModelEntry { readonly spec: ModelSpec; readonly module: VehicleModule }
+
+// RegistryEntry gains the list; `module` stays and is always models[0].module, the default.
+export interface RegistryEntry {
+  readonly id: VehicleId; readonly available: boolean; readonly module?: VehicleModule;
+  readonly models?: readonly ModelEntry[];   // [0] is the default model
+}
 
 export interface CopilotState {
   readonly mode: 'mission' | 'free'; readonly stepIndex: number;

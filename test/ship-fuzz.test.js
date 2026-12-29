@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { SHIP } from '../js/vehicles/ship/index.js';
+import { REGISTRY } from '../js/vehicles/registry.js';
 import { TUNING } from '../js/vehicles/ship/dynamics.js';
 import { HARBOR_SPAWN, WATER_LEVEL, WORLD } from '../js/world/terrain.js';
 import { DT } from '../js/core/clock.js';
@@ -16,7 +17,14 @@ import { hullAfloat } from './support/ship-hull.js';
 /** @typedef {import('../types/contracts.js').ControlInput} ControlInput */
 /** @typedef {import('../types/contracts.js').ShipState} ShipState */
 
-const ship = /** @type {import('../types/contracts.js').VehicleModule<ShipState>} */ (SHIP);
+/** @typedef {import('../types/contracts.js').VehicleModule<ShipState>} ShipModule */
+const SHIP_DEFAULT = /** @type {ShipModule} */ (SHIP);
+const ship = SHIP_DEFAULT;
+/**
+ * Every ship model (vehicle models, M0): the fuzz seeds run on each. The default model's id is
+ * 'ship', and its tests keep their names.
+ */
+const SHIP_MODELS = (REGISTRY.find((e) => e.id === 'ship')?.models ?? []).map((m) => ({ id: m.spec.id, mod: /** @type {ShipModule} */ (m.module) }));
 /** @type {readonly Checkpoint[]} */
 const CHECKPOINTS = ['none', 'none', 'none', 'runway-start', 'approach-start', 'dock-approach'];
 /** Values a broken adapter might send, besides the honest range. */
@@ -94,9 +102,10 @@ function openWater(x, z, r) {
  * reset in place.
  * @param {number} seed
  * @param {() => number} rand
+ * @param {ShipModule} [ship] the model to start
  * @returns {ShipState}
  */
-function start(seed, rand) {
+function start(seed, rand, ship = SHIP_DEFAULT) {
   if (seed % 3 === 1) return ship.spawn(HARBOR_SPAWN);
   for (;;) {
     const side = Math.floor(rand() * 4);
@@ -134,10 +143,14 @@ let nearResets = 0;
 /** @type {Map<number, {bumps: number}>} */
 const perSeed = new Map();
 
-for (let seed = 1; seed <= 12; seed++) {
-  test(`fuzz seed ${seed}: random helm never leaves the world, never grounds, never gets stuck`, () => {
+test('the fuzz runs on every ship model, the default first', () => {
+  assert.equal(SHIP_MODELS[0]?.mod, SHIP_DEFAULT);
+});
+
+for (const { id, mod: ship } of SHIP_MODELS) for (let seed = 1; seed <= 12; seed++) {
+  test(`${id === 'ship' ? '' : `${id}: `}fuzz seed ${seed}: random helm never leaves the world, never grounds, never gets stuck`, () => {
     const rand = rng(seed * 7919);
-    let s = start(seed, rand);
+    let s = start(seed, rand, ship);
     check(s, 'start');
     const helmAt = randomHelm(rand);
     let bumps = 0;

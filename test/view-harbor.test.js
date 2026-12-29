@@ -23,6 +23,7 @@ const { SHIP_PADS } = await import('../js/world/ship-pads.js');
 const { HARBOR, HARBOR_SPAWN, WATER_LEVEL, WORLD, distanceToShore, isWater } = await import('../js/world/terrain.js');
 const { AIRPLANE } = await import('../js/vehicles/airplane/index.js');
 const { SHIP } = await import('../js/vehicles/ship/index.js');
+const { REGISTRY } = await import('../js/vehicles/registry.js');
 const { TUNING, hullPoints } = await import('../js/vehicles/ship/dynamics.js');
 
 const SCENE_BUDGET = 60000;
@@ -360,9 +361,28 @@ test('the harbor and the ship pads are in the ship stage only; water is in both'
   assert.ok(names(ship.objects).includes('water') && names(plane.objects).includes('water'));
 });
 
-// ---- scene budget, every vehicle and tier ------------------------------------------------
+// ---- scene budget, every model and tier ------------------------------------------------
 
-for (const modelId of ['airplane', 'ship']) {
+/**
+ * Every model id of every vehicle (vehicle models, M0), with its vehicle: the default models'
+ * ids are their vehicles' ids, so their test names are the vehicles' names.
+ */
+const MODEL_IDS = REGISTRY.flatMap((e) => (e.models ?? []).map((m) => ({ modelId: m.spec.id, vehicle: e.id })));
+/** Per-model mesh caps by vehicle kind (vehicle models design, component 6): literals. */
+const MESH_CAP = /** @type {const} */ ({ airplane: 1200, ship: 2000 });
+
+test('the budget loops run over every model id, the two defaults included', () => {
+  assert.deepEqual(MODEL_IDS.map((m) => m.modelId).filter((id) => id === 'airplane' || id === 'ship'), ['airplane', 'ship']);
+});
+
+for (const { modelId, vehicle } of MODEL_IDS) {
+  test(`${modelId}: the vehicle mesh is within the ${vehicle} cap (≤ ${MESH_CAP[/** @type {'airplane' | 'ship'} */ (vehicle)]} triangles)`, () => {
+    const tris = triangles(vehicleModel(modelId).build());
+    assert.ok(tris > 0 && tris <= MESH_CAP[/** @type {'airplane' | 'ship'} */ (vehicle)], `${tris} triangles`);
+  });
+}
+
+for (const { modelId, vehicle } of MODEL_IDS) {
   for (const tier of /** @type {const} */ (['high', 'low'])) {
     test(`scene budget (${modelId}, ${tier} tier): everything the stage draws ≤ ${SCENE_BUDGET} triangles`, () => {
       const stage = buildStage(WORLD, modelId);
@@ -370,7 +390,7 @@ for (const modelId of ['airplane', 'ship']) {
       // The airplane's worst frame is the approach, when the glide-path hoops are shown
       // (scene.js turns them on from frame.glidePath); the ship never lands, so its
       // corridor stays hidden and its worst case is the plain scene.
-      stage.glidePath.visible = modelId === 'airplane';
+      stage.glidePath.visible = vehicle === 'airplane';
       const total = stage.objects.reduce((n, o) => n + triangles(o), 0) + triangles(stage.vehicle);
       assert.ok(total <= SCENE_BUDGET, `${total} triangles`);
     });

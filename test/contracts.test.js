@@ -49,15 +49,18 @@ test('registry: airplane and ship are available; rocket is listed and not spawna
 /** Where each vehicle starts in the conformance run: its own home in the world. */
 const HOME = /** @type {const} */ ({ airplane: HOME_RUNWAY_START, ship: WORLD.harborSpawn, rocket: HOME_RUNWAY_START });
 
-test('every registry vehicle with a module satisfies the VehicleModule contract', () => {
+test('every model of every registry vehicle with a module satisfies the VehicleModule contract', () => {
   for (const entry of REGISTRY.filter((e) => e.available)) {
     assert.ok(entry.module, `${entry.id}: available entry carries a module`);
   }
   const covered = REGISTRY.filter((e) => e.module);
   assert.ok(covered.some((e) => e.available), 'at least one vehicle is available');
   assert.ok(covered.some((e) => e.id === 'ship'), 'the ship stub is covered (#67)');
-  for (const entry of covered) {
-    const mod = entry.module;
+  // Vehicle models (M0): every ModelEntry of every entry, available or not; an entry with no
+  // models list is covered through its module.
+  const modules = covered.flatMap((e) => (e.models ?? [{ module: e.module }]).map((m) => ({ entry: e, mod: m.module })));
+  assert.ok(modules.length >= covered.length, `${modules.length} modules`);
+  for (const { entry, mod } of modules) {
     assert.ok(mod, `${entry.id}: entry carries a module`);
     assert.equal(mod.id, entry.id, `${entry.id}: module id matches its registry id`);
     assert.ok(mod.controls.length > 0, `${entry.id}: declares its controls`);

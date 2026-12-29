@@ -21,6 +21,7 @@ const { HARBOR_SPAWN, HOME_RUNWAY_START, RUNWAY, WATER_LEVEL, WORLD } = await im
 const { COCKPIT_EYE, buildAircraftMesh } = await import('../js/view/aircraft-mesh.js');
 const { BRIDGE_EYE, buildShipMesh } = await import('../js/view/ship-mesh.js');
 const { vehicleModel } = await import('../js/view/vehicle-models.js');
+const { REGISTRY } = await import('../js/vehicles/registry.js');
 
 /** @typedef {import('../types/contracts.js').BaseVehicleState} BaseVehicleState */
 /** @typedef {import('../types/contracts.js').CameraPose} CameraPose */
@@ -201,11 +202,19 @@ for (let x = -11500; x <= 11500; x += 2300) {
   }
 }
 
-/** @type {Array<{ id: string; mod: WithOffsets; poses: typeof PLANE_POSES }>} */
-const VEHICLES = [
-  { id: 'airplane', mod: AIRPLANE, poses: PLANE_POSES },
-  { id: 'ship', mod: SHIP, poses: SHIP_POSES },
-];
+/**
+ * Every model of every vehicle (vehicle models, M0): its module, its vehicle's grid of poses. The
+ * default models' ids are their vehicles' ids, so their test names are the vehicles' names.
+ * @type {Array<{ id: string; vehicle: 'airplane' | 'ship'; mod: WithOffsets; poses: typeof PLANE_POSES }>}
+ */
+const VEHICLES = REGISTRY.flatMap((e) => (e.models ?? []).map((m) => {
+  const vehicle = /** @type {'airplane' | 'ship'} */ (e.id);
+  return { id: m.spec.id, vehicle, mod: m.module, poses: vehicle === 'ship' ? SHIP_POSES : PLANE_POSES };
+}));
+
+test('the camera grid runs over every model, the two defaults first', () => {
+  assert.deepEqual(VEHICLES.filter((v) => v.id === v.vehicle).map((v) => v.mod), [AIRPLANE, SHIP]);
+});
 
 /** The distance band (metres from the vehicle's origin) every outside view stays in, per vehicle. */
 const BAND = /** @type {const} */ ({ airplane: { min: 10, max: 120 }, ship: { min: 60, max: 400 } });
@@ -236,11 +245,13 @@ test('each vehicle declares its camera offsets next to its modelId; the view rea
   assert.deepEqual({ ...BRIDGE_EYE }, { x: 0, y: 17.5, z: -11.5 });
 });
 
-test('the declared mesh bounds contain the mesh the view draws', () => {
-  for (const [id, build, mod] of /** @type {const} */ ([['airplane', buildAircraftMesh, AIRPLANE], ['ship', buildShipMesh, SHIP]])) {
+test('the declared mesh bounds contain the mesh the view draws (every model)', () => {
+  assert.equal(vehicleModel('airplane').build, buildAircraftMesh);
+  assert.equal(vehicleModel('ship').build, buildShipMesh);
+  for (const { id, mod } of VEHICLES) {
     const o = mod.cameraOffsets;
     assert.ok(o, `${id}: offsets`);
-    const box = new THREE.Box3().setFromObject(build());
+    const box = new THREE.Box3().setFromObject(vehicleModel(id).build());
     const f32 = 1e-6; // the mesh's vertices are float32
     for (const axis of /** @type {const} */ (['x', 'y', 'z'])) {
       assert.ok(o.bounds.min[axis] <= box.min[axis] + f32, `${id}: bounds.min.${axis} ${o.bounds.min[axis]} ≤ mesh ${box.min[axis]}`);
@@ -318,9 +329,9 @@ test('the cockpit pose is exactly today\'s camera (airplane cockpit and ship bri
 
 // ---- every view, every vehicle, the whole grid ------------------------------------
 
-for (const { id, mod, poses } of VEHICLES) {
+for (const { id, vehicle, mod, poses } of VEHICLES) {
   test(`${id}: the grid covers its places (${poses.length} poses)`, () => {
-    if (id === 'ship') {
+    if (vehicle === 'ship') {
       for (const pad of SHIP_PADS) assert.ok(poses.some((p) => p.label.startsWith(`dock ${pad.landmarkId}`)), `dock ${pad.landmarkId}`);
       assert.ok(poses.some((p) => p.label.startsWith('harbor spawn')), 'harbor spawn');
       assert.ok(poses.filter((p) => p.label.startsWith('harbor (')).length >= 40, 'around the harbor');
@@ -352,7 +363,7 @@ for (const { id, mod, poses } of VEHICLES) {
 
     test(`${id} / ${view}: the vehicle is in frame, outside its mesh bounds, inside the distance band`, () => {
       const o = cameraOffsetsOf(mod);
-      const band = BAND[/** @type {'airplane' | 'ship'} */ (id)];
+      const band = BAND[vehicle];
       for (const { label, s } of poses) {
         const p = cameraPose(view, s, mod, WORLD);
         const fwd = sub(p.target, p.pos);
@@ -378,8 +389,8 @@ for (const { id, mod, poses } of VEHICLES) {
 }
 
 test('chase puts the vehicle below the middle of the picture (behind and above)', () => {
-  for (const { id, mod } of VEHICLES) {
-    const s = id === 'ship'
+  for (const { id, vehicle, mod } of VEHICLES) {
+    const s = vehicle === 'ship'
       ? state({ pos: HARBOR_SPAWN.pos, heading: HARBOR_SPAWN.heading })
       : state({ pos: { x: 0, y: 300, z: 0 }, heading: 0.7 });
     const p = cameraPose('chase', s, mod, WORLD);
@@ -394,8 +405,8 @@ test('chase puts the vehicle below the middle of the picture (behind and above)'
 });
 
 test('top-down looks straight down with the nose up the screen', () => {
-  for (const { id, mod } of VEHICLES) {
-    const s = id === 'ship'
+  for (const { id, vehicle, mod } of VEHICLES) {
+    const s = vehicle === 'ship'
       ? state({ pos: HARBOR_SPAWN.pos, heading: HARBOR_SPAWN.heading })
       : state({ pos: { x: 0, y: 300, z: 0 }, heading: 0.7 });
     const p = cameraPose('top-down', s, mod, WORLD);
