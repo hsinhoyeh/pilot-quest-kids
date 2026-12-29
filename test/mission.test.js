@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import {
   arrow, createMission, flybyLandmark, missionArrow, missionStep, pickTarget, stampAward, targetPos,
 } from '../js/core/mission.js';
+import { stepMission } from '../js/app/flight.js';
 import { DT } from '../js/core/clock.js';
 import { NEUTRAL_INPUT } from '../js/core/input-map.js';
 import { AIRPLANE } from '../js/vehicles/airplane/index.js';
@@ -100,6 +101,36 @@ test('stampAward only after a soft touchdown that follows a fly-by, and null in 
   assert.equal(stampAward(m1, bump), null, 'a bump is not a touchdown');
   assert.equal(stampAward(null, down), null, 'free fly');
   assert.equal(stampAward({ ...m1, awarded: 'fuji' }, down), null, 'awarded once');
+});
+
+test('after the stamp is awarded the mission never re-arms: no second fly-by, no second award (#132)', () => {
+  const fuji = LANDMARKS.find((l) => l.id === 'fuji');
+  assert.ok(fuji);
+  const over = plane({ pos: { x: fuji.pos.x, y: fuji.pos.y + 50, z: fuji.pos.z } });
+  const far = plane({ pos: { x: 9000, y: 500, z: 9000 } });
+  const grounded = plane({ pos: { x: 0, y: 0, z: 0 }, onGround: true, speed: 0 });
+  const down = /** @type {SimEvent[]} */ ([{ type: 'touchdown', soft: true }]);
+  const done = /** @type {import('../types/contracts.js').MissionState} */ ({ target: 'fuji', flownBy: true, heading: 'home', awarded: 'fuji' });
+
+  // missionStep leaves an awarded mission untouched (same object) wherever the plane is.
+  for (const state of [over, far, grounded]) assert.equal(missionStep(done, state), done);
+
+  // The whole flow: fly-by, soft touchdown (the one award), then everything again.
+  const fresh = createMission('fuji');
+  const a = stepMission(fresh, over, []);
+  assert.equal(a.flyby?.id, 'fuji');
+  assert.equal(a.award, null);
+  const b = stepMission(a.mission, grounded, down);
+  assert.equal(b.award, 'fuji');
+  assert.deepEqual(b.mission, done);
+  /** @type {[BaseVehicleState, SimEvent[]][]} */
+  const rest = [[far, []], [over, []], [over, down], [grounded, down], [far, down]];
+  for (const [state, events] of rest) {
+    const again = stepMission(b.mission, state, events);
+    assert.equal(again.flyby, null);
+    assert.equal(again.award, null);
+    assert.deepEqual(again.mission, done);
+  }
 });
 
 test('free fly: no mission means no arrow, no fly-by and no award', () => {
