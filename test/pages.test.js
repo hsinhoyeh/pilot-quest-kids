@@ -60,12 +60,14 @@ test('the Playwright image in the Dockerfile matches the pinned @playwright/test
   assert.equal(lock.packages['node_modules/@playwright/test'].version, pinned, 'the lockfile resolves the same version');
 });
 
-// --- Deploy gate (#62, #100): pins the constructs listed below, not every way a workflow could deploy --------
+// --- Deploy gate (#62, #100, #121): pins the constructs listed below, not every way a workflow could deploy --------
 // Pinned: (1) in test.yml, neither job has a job-level `if` or continue-on-error, no step sets continue-on-error
-// or a `shell:` override, and each test step is unconditional; (2) deploy.yml has exactly the jobs `check` and
-// `deploy`, `deploy` needs `check` and has no job-level `if`/continue-on-error or status-function step `if`;
-// (3) across every file in .github/workflows, only the `deploy` job of deploy.yml uses actions/deploy-pages
-// (any letter case; a file with a backslash escape inside a double-quoted value is rejected, as it could hide the name).
+// or a `shell:` override, neither the workflow nor a job sets `defaults.run.shell` (a `defaults` or `defaults.run` that is not a block mapping is reported too), and each test step is unconditional;
+// (2) deploy.yml has exactly the jobs `check` and `deploy`, `deploy` needs `check` and has no job-level
+// `if`/continue-on-error or status-function step `if`; (3) across every .yml and .yaml file in .github/workflows, only
+// the `deploy` job of deploy.yml uses actions/deploy-pages, as a job-level `uses` or a step `uses` (any letter case),
+// the name appears in deploy.yml exactly once and in every other file never, deploy.yml must exist, and a file with a
+// backslash escape inside a double-quoted value is rejected, as it could hide the name.
 // A minimal YAML reader for the subset these workflows use (block maps, block lists, `|`/`>` scalars,
 // plain scalars). It throws on any line it did not read. No YAML dependency is installed, and a regex on the raw text cannot tell a job-level
 // key from a step-level one.
@@ -141,9 +143,24 @@ function parseYaml(text) {
   return doc;
 }
 
+const isBlockMap = (/** @type {unknown} */ v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Problems with a workflow's or job's `defaults`: a `run.shell` is reported, and so is any `defaults` or `defaults.run`
+ * that is not a block mapping (this reader would read a flow mapping or an alias as a string and miss a shell in it). */
+function defaultsProblems(/** @type {string} */ prefix, /** @type {Yaml} */ node) {
+  if (!('defaults' in node)) return [];
+  if (!isBlockMap(node.defaults)) return [`${prefix} defaults is not a block mapping`];
+  if (!('run' in node.defaults)) return [];
+  if (!isBlockMap(node.defaults.run)) return [`${prefix} defaults.run is not a block mapping`];
+  return 'shell' in node.defaults.run ? [`${prefix} defaults.run.shell (${node.defaults.run.shell})`] : [];
+}
+
 /** Problems that would let a job's failure be swallowed or the job be skipped (a skipped job reads as success). */
-function maskingProblems(/** @type {string} */ name, /** @type {Yaml} */ job) {
-  /** @type {string[]} */ const bad = [];
+function maskingProblems(/** @type {string} */ name, /** @type {Yaml} */ job, /** @type {Yaml} */ workflow) {
+  /** @type {string[]} */ const bad = [
+    ...defaultsProblems(`${name}: workflow-level`, workflow),
+    ...defaultsProblems(`${name}: job-level`, job),
+  ];
   if ('continue-on-error' in job && job['continue-on-error'] !== 'false') bad.push(`${name}: job-level continue-on-error`);
   if ('if' in job) bad.push(`${name}: job-level if (${job.if})`);
   for (const s of job.steps ?? []) {
@@ -155,10 +172,11 @@ function maskingProblems(/** @type {string} */ name, /** @type {Yaml} */ job) {
 }
 
 test('test.yml: neither the check nor the e2e job can be made non-blocking or skipped', () => {
-  const jobs = parseYaml(read('.github/workflows/test.yml')).jobs;
+  const wf = parseYaml(read('.github/workflows/test.yml'));
+  const jobs = wf.jobs;
   assert.deepEqual(Object.keys(jobs).sort(), ['check', 'e2e'], 'the gate is exactly these two jobs');
-  assert.deepEqual(maskingProblems('check', jobs.check), []);
-  assert.deepEqual(maskingProblems('e2e', jobs.e2e), []);
+  assert.deepEqual(maskingProblems('check', jobs.check, wf), []);
+  assert.deepEqual(maskingProblems('e2e', jobs.e2e, wf), []);
   for (const name of ['check', 'e2e']) {
     const needle = `docker compose run --rm ${name}`;
     const step = jobs[name].steps.find((/** @type {Yaml} */ s) => String(s.run).trim() === needle);
@@ -211,9 +229,10 @@ test('a deploy.yml with `-   uses:` steps and if: always() on deploy is caught, 
 });
 
 const WF = '.github/workflows';
+const isWorkflowFile = (/** @type {string} */ f) => /\.ya?ml$/.test(f);
 /** @returns {{ [file: string]: string }} */
 const workflowFiles = () =>
-  Object.fromEntries(readdirSync(new URL(`../${WF}`, import.meta.url)).filter((f) => /\.ya?ml$/.test(f)).map((f) => [f, read(`${WF}/${f}`)]));
+  Object.fromEntries(readdirSync(new URL(`../${WF}`, import.meta.url)).filter(isWorkflowFile).map((f) => [f, read(`${WF}/${f}`)]));
 
 /** Every place, in any workflow file, that references actions/deploy-pages other than deploy.yml's `deploy` job. */
 function deployPagesProblems(/** @type {{ [file: string]: string }} */ files) {
@@ -264,5 +283,63 @@ test('a `shell: true {0}` step in the e2e job is caught', () => {
   const real = read(`${WF}/test.yml`);
   const mutated = real.replace('        run: docker compose run --rm e2e\n', '        shell: true {0}\n        run: docker compose run --rm e2e\n');
   assert.notEqual(mutated, real);
-  assert.ok(maskingProblems('e2e', parseYaml(mutated).jobs.e2e).some((p) => /shell override/.test(p)));
+  assert.ok(maskingProblems('e2e', parseYaml(mutated).jobs.e2e, parseYaml(mutated)).some((p) => /shell override/.test(p)));
+});
+
+const NAMED = (/** @type {string} */ defaults, /** @type {string} */ jobDefaults = '') =>
+  `name: t\non: push\n${defaults}jobs:\n  check:\n${jobDefaults}    runs-on: ubuntu-latest\n    steps:\n      - run: docker compose run --rm check\n`;
+const maskOf = (/** @type {string} */ text) => {
+  const wf = parseYaml(text);
+  return maskingProblems('check', wf.jobs.check, wf);
+};
+
+test('a workflow-level or job-level defaults.run.shell in test.yml is caught, a working-directory default is not', () => {
+  const wfLevel = maskOf(NAMED('defaults:\n  run:\n    shell: true {0}\n'));
+  assert.deepEqual(wfLevel, ['check: workflow-level defaults.run.shell (true {0})']);
+  const jobLevel = maskOf(NAMED('', '    defaults:\n      run:\n        shell: true {0}\n'));
+  assert.deepEqual(jobLevel, ['check: job-level defaults.run.shell (true {0})']);
+  assert.deepEqual(maskOf(NAMED('defaults:\n  run:\n    working-directory: app\n')), []);
+  // Flow mappings and aliases are read as strings, so they fail closed rather than hiding a shell.
+  assert.deepEqual(maskOf(NAMED('defaults:\n  run: {shell: "true {0}"}\n')), ['check: workflow-level defaults.run is not a block mapping']);
+  assert.deepEqual(maskOf(NAMED('defaults: {run: {shell: "true {0}"}}\n')), ['check: workflow-level defaults is not a block mapping']);
+  assert.deepEqual(maskOf(NAMED('', '    defaults: {run: {shell: "true {0}"}}\n')), ['check: job-level defaults is not a block mapping']);
+  assert.deepEqual(maskOf(NAMED('', '    defaults:\n      run: {shell: "true {0}"}\n')), ['check: job-level defaults.run is not a block mapping']);
+  assert.deepEqual(maskOf(NAMED('env: &d {shell: "true {0}"}\ndefaults:\n  run: *d\n')), ['check: workflow-level defaults.run is not a block mapping']);
+  assert.deepEqual(maskOf(NAMED('')), []);
+});
+
+const USES = (/** @type {string} */ job) => `name: x\non: push\njobs:\n${job}`;
+const JOB_USES = USES('  d:\n    uses: actions/deploy-pages@v4\n');
+const STEP_USES = USES('  d:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/deploy-pages@v4\n');
+const NAME_IN_RUN = USES('  d:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo actions/deploy-pages\n');
+const OK_DEPLOY = USES('  deploy:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/deploy-pages@v4\n');
+const OK_OTHER = USES('  b:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n');
+
+test('deploy-pages scan, synthetic files: a job-level `uses` is reported as a use, by itself', () => {
+  assert.deepEqual(deployPagesProblems({ 'deploy.yml': OK_DEPLOY, 'x.yml': JOB_USES }), [
+    'x.yml job d uses actions/deploy-pages',
+    'x.yml mentions actions/deploy-pages 1 time(s)',
+  ]);
+});
+
+test('deploy-pages scan, synthetic files: a job named deploy outside deploy.yml is reported', () => {
+  const other = USES('  deploy:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/deploy-pages@v4\n');
+  const bad = deployPagesProblems({ 'deploy.yml': OK_DEPLOY, 'other.yml': other });
+  assert.ok(bad.includes('other.yml job deploy uses actions/deploy-pages'), bad.join('; '));
+  assert.ok(deployPagesProblems({ 'deploy.yml': OK_DEPLOY }).length === 0, 'deploy.yml alone is clean');
+});
+
+test('deploy-pages scan, synthetic files: the raw mention count is exactly one in deploy.yml and zero elsewhere', () => {
+  assert.deepEqual(deployPagesProblems({ 'deploy.yml': OK_DEPLOY, 'x.yml': NAME_IN_RUN }), ['x.yml mentions actions/deploy-pages 1 time(s)']);
+  assert.deepEqual(deployPagesProblems({ 'deploy.yml': `${OK_DEPLOY}# actions/DEPLOY-pages\n` }), ['deploy.yml mentions actions/deploy-pages 2 time(s)']);
+  assert.deepEqual(deployPagesProblems({ 'deploy.yml': OK_OTHER }), ['deploy.yml mentions actions/deploy-pages 0 time(s)']);
+  assert.deepEqual(deployPagesProblems({ 'deploy.yml': OK_DEPLOY, 'x.yml': STEP_USES }).length, 2);
+});
+
+test('deploy-pages scan, synthetic files: a missing deploy.yml is reported', () => {
+  assert.deepEqual(deployPagesProblems({ 'test.yml': OK_OTHER }), ['deploy.yml is missing']);
+});
+
+test('the workflow-file filter takes .yml and .yaml and nothing else', () => {
+  assert.deepEqual(['a.yml', 'b.yaml', 'c.YML', 'd.yml.bak', 'e.md', 'yaml'].filter(isWorkflowFile), ['a.yml', 'b.yaml']);
 });
