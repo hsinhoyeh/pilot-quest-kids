@@ -1,7 +1,7 @@
 # PRD: Vehicle models (choose an aircraft or a ship model)
 
 **Date:** 2026-12-29
-**Status:** draft
+**Status:** accepted (owner, 2026-12-29)
 **Owner:** hsinhoyeh
 
 ## Problem
