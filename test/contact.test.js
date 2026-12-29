@@ -312,3 +312,37 @@ test('over land the contact is still the ground, not the water plane (-1 m)', ()
   const { state } = untilContact(descending({ x, z, agl: 0.5, sink: 1 }), { ...NEUTRAL_INPUT, gear: true });
   assert.equal(state.pos.y, WORLD.heightAt(x, z));
 });
+
+// The contact is the drawn water over the whole sea, not only over the flat floor (#82): a
+// short descent from 0.5 m above the water down the coast slope (about -0.5 m at x = -10,990 to
+// -12 m from x = -11,200, along z = 0). Each row also pins the depth of the ground under the
+// CONTACT point with literal bands, so a row cannot pass by touching down somewhere else.
+const SLOPE_ROWS = [
+  { name: 'dry ground just inland of the water (-0.5 m): the ground', x: -10990, lo: -0.9, hi: -0.1, dry: true },
+  { name: 'shallow sea (about -2.4 m): the water plane', x: -11010, lo: -3, hi: -2, dry: false },
+  { name: 'sea on the slope (about -5.8 m): the water plane', x: -11050, lo: -7, hi: -5, dry: false },
+  { name: 'open sea, the flat floor (-12 m): the water plane', x: -11300, lo: -12, hi: -12, dry: false },
+];
+for (const r of SLOPE_ROWS) {
+  test(`contact on the coast slope: ${r.name}`, () => {
+    const ground = WORLD.heightAt(r.x, 0);
+    const y0 = r.dry ? ground + 0.5 : -0.5;
+    const base = AIRPLANE.spawn({ pos: { x: r.x, y: y0, z: 0 }, heading: 0, airborne: true, speed: 45 });
+    let s = { ...base, pitch: -Math.asin(3 / 45), gear: true };
+    let ticksBelowWater = 0;
+    /** @type {SimEvent[]} */
+    const events = [];
+    for (let i = 0; i < 600 && !s.onGround; i++) {
+      const out = AIRPLANE.step(s, { ...NEUTRAL_INPUT, gear: true }, CTX);
+      events.push(...out.events);
+      s = out.state;
+      if (s.pos.y < -1 && !r.dry) ticksBelowWater++;
+    }
+    assert.equal(s.onGround, true, 'touched down');
+    assert.equal(events.length, 1, 'one contact event');
+    const under = WORLD.heightAt(s.pos.x, s.pos.z);
+    assert.ok(under >= r.lo && under <= r.hi, `ground under the contact point ${under} m, wanted ${r.lo}..${r.hi}`);
+    assert.equal(s.pos.y, r.dry ? under : -1);
+    assert.equal(ticksBelowWater, 0);
+  });
+}
