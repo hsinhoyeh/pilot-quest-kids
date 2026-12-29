@@ -25,6 +25,7 @@ const { AIRPLANE } = await import('../js/vehicles/airplane/index.js');
 const { SHIP } = await import('../js/vehicles/ship/index.js');
 const { REGISTRY } = await import('../js/vehicles/registry.js');
 const { TUNING, hullPoints } = await import('../js/vehicles/ship/dynamics.js');
+const { hullOf } = await import('./support/model-hulls.js');
 
 const SCENE_BUDGET = 60000;
 const MODEL_BUDGET = 2000;
@@ -52,7 +53,7 @@ test('the view picks the vehicle mesh by modelId: airplane → aircraft, ship �
   assert.equal(vehicleModel(AIRPLANE.modelId).eye, COCKPIT_EYE);
   assert.equal(vehicleModel(SHIP.modelId).build().name, 'ship');
   assert.equal(vehicleModel(SHIP.modelId).eye, BRIDGE_EYE);
-  assert.deepEqual(Object.keys(VEHICLE_MODELS).sort(), ['a350-1000', 'airplane', 'ship']);
+  assert.deepEqual(Object.keys(VEHICLE_MODELS).sort(), ['a350-1000', 'airplane', 'ferry', 'ship']);
 });
 
 test('an unknown modelId is an error, not a silent airplane', () => {
@@ -86,6 +87,67 @@ test(`cruise ship: hull matches the dynamics (${2 * TUNING.halfLength} m × ${2 
   assert.ok(Math.abs(halfWidthAt(0) - TUNING.halfBeam) < 0.5, `amidships half-width ${halfWidthAt(0).toFixed(1)} m`);
   assert.ok(halfWidthAt(-TUNING.halfLength + 3) < 0.5 * TUNING.halfBeam, 'pointed bow at -z');
   assert.ok(halfWidthAt(TUNING.halfLength - 3) > 0.9 * TUNING.halfBeam, 'square stern at +z');
+});
+
+// ---- every ship model's mesh against its own hull (vehicle models, test strategy 6) ----------
+
+/** Every ship model of the registry, the default first. */
+const SHIP_MODEL_ENTRIES = REGISTRY.find((e) => e.id === 'ship')?.models ?? [];
+
+test('the ship-model mesh loop covers the cruise ship and the ferry', () => {
+  assert.deepEqual(SHIP_MODEL_ENTRIES.map((m) => m.spec.id), ['ship', 'ferry']);
+});
+
+for (const { spec } of SHIP_MODEL_ENTRIES) {
+  // The hull sizes come from the literal fixture (test/support/model-hulls.js), not from the spec.
+  const hull = hullOf(spec.id);
+  test(`${spec.id}: the mesh's waterline box matches its hull (${2 * hull.halfLength} m × ${2 * hull.halfBeam} m, within 0.5 m), bow along -z, waterline at y = 0`, () => {
+    const mesh = vehicleModel(spec.id).build();
+    assert.equal(mesh.name, spec.id, 'the mesh is named after its model');
+    const box = new THREE.Box3().setFromObject(mesh);
+    assert.ok(Math.abs(box.min.z + hull.halfLength) <= 0.5, `bow at z = ${box.min.z.toFixed(2)} m`);
+    assert.ok(Math.abs(box.max.z - hull.halfLength) <= 0.5, `stern at z = ${box.max.z.toFixed(2)} m`);
+    assert.ok(Math.abs(box.max.x - hull.halfBeam) <= 0.5 && Math.abs(box.min.x + hull.halfBeam) <= 0.5, `beam ${box.min.x.toFixed(2)}..${box.max.x.toFixed(2)} m`);
+    assert.ok(box.min.y < 0 && box.max.y > 0, `the waterline (y = 0) is inside the hull: keel ${box.min.y.toFixed(1)} m`);
+    /** @type {(z: number, y?: number) => number} the hull's half-width at local z, by a ray from starboard */
+    const halfWidthAt = (z, y = 0) => {
+      const hit = new THREE.Raycaster(new THREE.Vector3(50, y, z), new THREE.Vector3(-1, 0, 0)).intersectObject(mesh, true)[0];
+      return hit ? hit.point.x : 0;
+    };
+    assert.ok(Math.abs(halfWidthAt(0) - hull.halfBeam) < 0.5, `amidships half-width at the waterline ${halfWidthAt(0).toFixed(2)} m`);
+    assert.ok(halfWidthAt(-hull.halfLength + 3) < 0.5 * hull.halfBeam, 'the bow at -z is the narrow end');
+    assert.ok(halfWidthAt(hull.halfLength - 3) > 0.9 * hull.halfBeam, 'a square stern at +z');
+  });
+}
+
+test('the ferry: a short, high-sided ferry, not a scaled cruise ship (keel under the water, sides well above it)', () => {
+  const ferry = vehicleModel('ferry').build();
+  const box = new THREE.Box3().setFromObject(ferry);
+  assert.ok(box.min.y < 0 && box.min.y > -6, `keel ${box.min.y.toFixed(1)} m`);
+  assert.ok(box.max.y > 10 && box.max.y < 25, `top ${box.max.y.toFixed(1)} m`);
+  // High sides: amidships, the hull is full width 6 m above the waterline (a car deck inside).
+  const hit = new THREE.Raycaster(new THREE.Vector3(50, 6, 0), new THREE.Vector3(-1, 0, 0)).intersectObject(ferry, true)[0];
+  assert.ok(hit && Math.abs(hit.point.x - 8) < 0.5, `side at 6 m: ${hit?.point.x.toFixed(2)} m`);
+  assert.equal(vehicleModel('ferry').harbor, true, 'the ferry stage has the harbor and the ship pads');
+  assert.equal(buildStage(WORLD, 'ferry').vehicle.name, 'ferry');
+});
+
+/** Neutral colours a livery mesh may use besides its livery: deck greys, a black funnel top. */
+const NEUTRALS = [0x222222, 0x8d99ae, 0xbfc5cc];
+
+test('the ferry is painted in its livery: every material colour is a livery colour or a neutral grey, and each livery colour is used', () => {
+  const spec = SHIP_MODEL_ENTRIES.find((m) => m.spec.id === 'ferry')?.spec;
+  assert.ok(spec?.livery);
+  const livery = Object.values(spec.livery.colors);
+  /** @type {Set<number>} */
+  const used = new Set();
+  vehicleModel('ferry').build().traverse((o) => {
+    const m = /** @type {import('three').Mesh} */ (o).material;
+    if (!m) return;
+    for (const mat of Array.isArray(m) ? m : [m]) used.add(/** @type {import('three').MeshLambertMaterial} */ (mat).color.getHex());
+  });
+  for (const c of used) assert.ok(livery.includes(c) || NEUTRALS.includes(c), `colour #${c.toString(16).padStart(6, '0')} is not in the livery`);
+  for (const c of livery) assert.ok(used.has(c), `livery colour #${c.toString(16).padStart(6, '0')} is on the mesh`);
 });
 
 test('bridge eye: above the decks and forward of amidships, looking over the bow', () => {
