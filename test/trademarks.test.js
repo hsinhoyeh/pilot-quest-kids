@@ -16,7 +16,7 @@ register('./support/three-hook.js', import.meta.url);
 const THREE = await import('three');
 const { buildAircraftMesh } = await import('../js/view/aircraft-mesh.js');
 const { buildShipMesh } = await import('../js/view/ship-mesh.js');
-const { VEHICLE_MODELS } = await import('../js/view/vehicle-models.js');
+const { VEHICLE_MODELS, vehicleModel } = await import('../js/view/vehicle-models.js');
 
 const DENY = [...AIRLINES, ...OPERATORS, ...ZH_NAMES];
 
@@ -123,7 +123,7 @@ function inspect(root) {
 
 test('no real name in a mesh name, and no mesh carries a texture', () => {
   /** @type {[string, () => import('three').Object3D][]} */
-  const builds = [['aircraft', buildAircraftMesh], ['ship', buildShipMesh], ['a350-1000', VEHICLE_MODELS['a350-1000'].build]];
+  const builds = [['aircraft', buildAircraftMesh], ['ship', buildShipMesh], ['a350-1000', VEHICLE_MODELS['a350-1000'].build], ['ferry', () => vehicleModel('ferry').build()]];
   for (const [label, build] of builds) {
     const { names, materials } = inspect(build());
     assert.ok(names.includes(label), `${label}: the mesh is named ${label}`);

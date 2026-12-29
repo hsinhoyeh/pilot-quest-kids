@@ -25,7 +25,7 @@ const DECK = 0xc8a46a;
  * @param {number} z
  * @returns {THREE.Mesh}
  */
-function mesh(geo, color, x, y, z) {
+export function mesh(geo, color, x, y, z) {
   const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color, flatShading: true }));
   m.position.set(x, y, z);
   return m;
@@ -41,7 +41,7 @@ function mesh(geo, color, x, y, z) {
  * @param {number} z
  * @returns {THREE.Mesh}
  */
-function box(w, h, d, color, x, y, z) {
+export function box(w, h, d, color, x, y, z) {
   return mesh(new THREE.BoxGeometry(w, h, d), color, x, y, z);
 }
 
@@ -56,7 +56,7 @@ function box(w, h, d, color, x, y, z) {
  * @param {number} zBack local z of the back edge
  * @returns {THREE.Mesh}
  */
-function bow(width, length, height, color, y, zBack) {
+export function bow(width, length, height, color, y, zBack) {
   const r = width / Math.sqrt(3); // circumradius of a triangle with that back edge
   const geo = new THREE.CylinderGeometry(r, r, height, 3);
   geo.rotateY(Math.PI); // the first vertex (at +z) now points to -z

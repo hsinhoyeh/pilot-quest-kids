@@ -9,7 +9,7 @@ See [PRD](docs/product/kid-pilot-sim.md) and [design](docs/architecture/kid-pilo
 The game opens on the start screen. It shows:
 
 - **Vehicle cards**: Airplane and Ship can be picked (the first one, the airplane, is selected at first). Rocket is shown greyed out as "Coming soon" and cannot be picked yet.
-- **Model cards**: a second row of big cards under the vehicle cards, one per model of the vehicle you picked (a picture and a name; zh-TW with zhuyin). The default model is selected at first, and each vehicle remembers the model you chose last. The row only appears when the picked vehicle has two or more models, so with only the default airplane and the default cruise ship today there is no row.
+- **Model cards**: a second row of big cards under the vehicle cards, one per model of the vehicle you picked (a picture and a name; zh-TW with zhuyin). The default model is selected at first, and each vehicle remembers the model you chose last. The row only appears when the picked vehicle has two or more models (the airplane has the little plane and the A350-1000; the ship has the cruise ship and the ferry).
 - **Mission** and **Free fly**: one tap on either starts the flight with the vehicle you picked.
   - *Mission*: you get a target landmark with an arrow that points to it. The ship only visits landmarks that have a ship dock.
   - *Free fly*: no target and no arrow, just fly.

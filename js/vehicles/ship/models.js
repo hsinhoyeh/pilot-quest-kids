@@ -24,5 +24,56 @@ export const CRUISE_SHIP = Object.freeze(/** @satisfies {ShipSpec} */ ({
   livery: null,
 }));
 
+/** The ferry's hull, half sizes in metres: a 60 m × 16 m ferry (the design's 30 × 8). */
+const FERRY_HULL = Object.freeze({ halfLength: 30, halfBeam: 8 });
+
+/**
+ * The ferry's views, from its hull: the cruise ship's views (camera.js) scaled by the ratio of
+ * the hulls' half lengths (30 / 40), and the mesh bounds the hull's sides, bow and stern, keel
+ * 3 m down and mast top 22 m up (js/view/models/ferry-mesh.js).
+ * @type {Readonly<import('../../../types/contracts.js').CameraOffsets>}
+ */
+const FERRY_CAMERA = (() => {
+  const k = FERRY_HULL.halfLength / 40;
+  /** @param {import('../../../types/contracts.js').OrbitOffset} o @returns {import('../../../types/contracts.js').OrbitOffset} */
+  const scaled = (o) => Object.freeze({ ...o, distance: o.distance * k, lookUp: o.lookUp * k });
+  return Object.freeze({
+    /** The captain's eye on the ferry's bridge, behind the bridge windows. */
+    cockpit: Object.freeze({ x: 0, y: 15.5, z: -10 }),
+    chase: scaled(SHIP_CAMERA.chase),
+    side: scaled(SHIP_CAMERA.side),
+    topDown: scaled(SHIP_CAMERA.topDown),
+    bounds: Object.freeze({
+      min: Object.freeze({ x: -FERRY_HULL.halfBeam, y: -3, z: -FERRY_HULL.halfLength }),
+      max: Object.freeze({ x: FERRY_HULL.halfBeam, y: 22, z: FERRY_HULL.halfLength }),
+    }),
+  });
+})();
+
+/**
+ * The ferry (M2, Story 4): a small, quick ferry. It speeds up quicker, has a higher top speed
+ * and a quicker rudder than the cruise ship, and turns faster once it is above about 3.35 m/s
+ * (7 against 6 °/s at full speed). At docking speed (≤ 3 m/s) it turns about as fast as the
+ * cruise ship (1.4 against 1.5 °/s stopped, 2.33 against 2.34 °/s at 3 m/s). The same co-pilot,
+ * gauge zones and docks. The design's first numbers (maxTurnDeg 8, steerFloor 0.3) turned it so
+ * fast at docking speed that the scripted child came into a berth at too steep an angle. It
+ * sails for the made-up "Bubble Ferry 泡泡渡輪" (white hull, sea-green trim, yellow funnel bands).
+ */
+export const FERRY = Object.freeze(/** @satisfies {ShipSpec} */ ({
+  id: 'ferry',
+  vehicle: 'ship',
+  available: true,
+  labelKey: 'model_ferry',
+  card: 'assets/models/ferry.svg',
+  feel: Object.freeze({ vMax: 18, speedTau: 6, maxTurnDeg: 7, steerFloor: 0.2, rudderRate: 2, heelMaxDeg: 3 }),
+  hull: FERRY_HULL,
+  camera: FERRY_CAMERA,
+  livery: Object.freeze({
+    nameKey: 'livery_bubbleFerry',
+    // 'window' is quoted: the core-purity scan (test/support/scan.js) reads a bare `window` as the browser global.
+    colors: Object.freeze({ body: 0xf8f9fa, trim: 0x2a9d8f, accent: 0xffd166, 'window': 0x264653 }),
+  }),
+}));
+
 /** Every ship model, the default first. */
-export const SHIP_SPECS = /** @type {readonly ShipSpec[]} */ ([CRUISE_SHIP]);
+export const SHIP_SPECS = /** @type {readonly ShipSpec[]} */ ([CRUISE_SHIP, FERRY]);

@@ -118,7 +118,7 @@ There are seven components. The first is the contract slice; the others build on
      | `airplane` (default, today's box plane) | none | n/a | today's 60 triangles |
      | `a350-1000` | `vMax 100`, `speedTau 24` (heavier: slower to speed up and slow down), `pitchRateDeg 8`, `bankRateDeg 36`, `kTurn 2.6` (wider, calmer turns) | n/a | twin-engine wide-body, about 16 m long and 16 m span (stylised, not to scale), ≤ 1,200 triangles |
      | `ship` (default, today's cruise ship) | none | 40 × 10 (today's) | today's 220 triangles |
-     | `ferry` | `vMax 18`, `speedTau 6` (quick), `maxTurnDeg 8`, `steerFloor 0.3`, `rudderRate 2`, `heelMaxDeg 3` | 30 × 8 | short high-sided car ferry, ≤ 2,000 triangles |
+     | `ferry` | `vMax 18`, `speedTau 6` (quick), `maxTurnDeg 7`, `steerFloor 0.2` (tuned in M2, #190: 8 / 0.3 bumped the scripted child at liberty and bigben), `rudderRate 2`, `heelMaxDeg 3` | 30 × 8 | short high-sided car ferry, ≤ 2,000 triangles |
 
      Full throttle reaches rotate speed in about 12.3 s on the A350-1000 (`24·ln(100/60)`) against about 11.8 s on today's plane (`20·ln(90/50)`); the guard's 20 s limit still applies.
 
