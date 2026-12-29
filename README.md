@@ -41,6 +41,17 @@ Add a flag to the address to go straight into the flight with the airplane:
 
 For example `http://127.0.0.1:8000/?mode=free` with `npm run serve`. Any other value, or no flag, shows the start screen. The language is the saved one (or the browser default, as above). The ship is only reachable from the start screen.
 
+The game reads these address flags and no others (`js/app/main.js`):
+
+| Flag | Effect |
+| --- | --- |
+| `mode` | `mission` or `free` skips the start screen (above). |
+| `tier` | `high` or `low` forces the picture quality instead of measuring the device. Any other value measures. |
+| `test` | `1` installs the end-to-end test hook for automated tests. It has no effect for a child. |
+| `ship` | Only with `test=1`: `1` marks the ship available in the registry. The ship is already available, so today it changes nothing; alone it does nothing. |
+
+The language is not a flag: it is the saved one, or the browser default.
+
 ## Controls
 
 Each vehicle shows only the controls it has.
