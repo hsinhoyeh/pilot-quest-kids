@@ -41,8 +41,10 @@ const V_MIN_AIR = 32;
 const MAX_PITCH_DEG = 15;
 const MAX_BANK_DEG = 30;
 const CEILING = 1500;
-// The allowed range's worst dive is 110 + g*sin(15 deg)*30 ~ 186 m/s (test/models.test.js), so
-// 190 holds for every model; the dive test below drives each model at full throttle to its peak.
+// The speed step in js/vehicles/airplane/dynamics.js (accel = (throttle*vMax - speed)/speedTau
+// - g*sin(pitch)) settles at vMax + speedTau*g*sin(15 deg) in a full dive; for the worst case of
+// 110 + g*sin(15 deg)*30 ~ 186 m/s this limit is 190. The dive test below flies 180 s per model
+// from the ceiling, is reset after each ground bump, and checks the peak it reaches stays under it.
 const MAX_SPEED = 190;
 
 const models = (/** @type {import('../types/contracts.js').VehicleId} */ v) =>
@@ -221,7 +223,7 @@ for (const { id, module: mod } of PLANES) {
     }
   });
 
-  test(`${id}: a full-throttle, full nose-down dive from 1,500 m at 100 m/s stays under the speed limit`, () => {
+  test(`${id}: full-throttle dives, nose-down and nose-up, from 1,500 m at 100 m/s stays under the speed limit`, () => {
     for (const pitch of [-1, 1]) {
       let s = flying(mod, { pos: { x: 0, y: CEILING, z: 0 }, heading: 0, speed: 100 });
       let peak = 0;
