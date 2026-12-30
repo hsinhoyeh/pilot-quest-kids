@@ -40,7 +40,7 @@ test('the fixture holds one recorded run per scenario, in order, and every probe
   assert.deepEqual(Object.keys(FUZZ_FINGERPRINT.probes), Object.keys(boundaryProbes(DEPS, AIRPLANE, SHIP)));
 });
 
-test('the recorded runs bump and reset: hard landings on the runway, the hills and the approach, a ship at the shore', () => {
+test('the recorded runs include bumps: a hard landing in the takeoff, hills and landing runs, a shore bump in the ship edge run', () => {
   /** @param {string} run */
   const events = (run) => FUZZ_FINGERPRINT.runs.find((r) => r.run === run)?.events ?? {};
   for (const run of ['airplane takeoff', 'airplane hills', 'airplane landing']) {
