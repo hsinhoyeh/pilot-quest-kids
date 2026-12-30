@@ -6,7 +6,7 @@
 // is the runtime allowlist in test/models.test.js ("feel only"), which fails on any key outside
 // PlaneFeel. The first spec is the default: today's box plane, unchanged.
 
-import { A350_CAMERA, AIRPLANE_CAMERA } from './camera.js';
+import { A350_CAMERA, AIRPLANE_CAMERA, PROP_CAMERA } from './camera.js';
 
 /** @typedef {import('../../../types/contracts.js').ModelSpec<import('../../../types/contracts.js').AirplaneModelId, import('../../../types/contracts.js').PlaneFeel>} AirplaneSpec */
 
@@ -45,5 +45,29 @@ export const A350_1000 = Object.freeze(/** @satisfies {AirplaneSpec} */ ({
   }),
 }));
 
+/**
+ * The small propeller plane (#150, PRD later phases): slow and forgiving (owner, Q3 on #202). It
+ * gathers speed sooner and so reaches rotate speed on a shorter roll, has a lower top speed, slows
+ * down sooner once the throttle is closed (a short roll-out), pitches and rolls gently and turns in
+ * wider circles. Every threshold the co-pilot, the gauges and the contact read stays the
+ * default's (Q3), and the golden pilot tuned for the box plane still finishes the mission with it
+ * (test/models-golden.test.js). It flies for a made-up airline.
+ */
+export const PROP = Object.freeze(/** @satisfies {AirplaneSpec} */ ({
+  id: 'prop',
+  vehicle: 'airplane',
+  available: false,
+  labelKey: 'model_prop',
+  card: 'assets/models/prop.svg',
+  feel: Object.freeze({ vMax: 75, speedTau: 12, pitchRateDeg: 8, bankRateDeg: 30, kTurn: 2.2 }),
+  camera: PROP_CAMERA,
+  livery: Object.freeze({
+    nameKey: 'livery_dandelionAir',
+    // Dandelion yellow body, leaf-green trim, a seed-puff white accent on the tail, dark blue windows.
+    // 'window' is quoted: the core-purity scan (test/support/scan.js) reads a bare `window` as the browser global.
+    colors: Object.freeze({ body: 0xffd23f, trim: 0x4caf50, accent: 0xfdfdf5, 'window': 0x2b4a6f }),
+  }),
+}));
+
 /** Every airplane model, the default first. */
-export const AIRPLANE_SPECS = /** @type {readonly AirplaneSpec[]} */ ([AIRLINER, A350_1000]);
+export const AIRPLANE_SPECS = /** @type {readonly AirplaneSpec[]} */ ([AIRLINER, A350_1000, PROP]);
