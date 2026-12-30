@@ -2,7 +2,7 @@
 // every registry entry lists its models, the default model's module is today's module (the same
 // object), resolveModel and findModel fall back as the table says, and a model may change how a
 // vehicle feels but never a threshold, the guidance or the hull's upper size (Q3, "feel only").
-// The allowlists, ranges and sizes below are literals written here, never read from the specs.
+// The key allowlist is test/support/feel-keys.js; the ranges and sizes below are literals written here. None is read from the specs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
@@ -13,6 +13,7 @@ import { SHIP } from '../js/vehicles/ship/index.js';
 import { HARBOR_SPAWN, HOME_RUNWAY_START, WATER_LEVEL, WORLD } from '../js/world/terrain.js';
 import { EN, ZH_TW } from '../js/i18n/strings.js';
 import { DT } from '../js/core/clock.js';
+import { FEEL_KEYS } from './support/feel-keys.js';
 import { NEUTRAL_INPUT } from '../js/core/input-map.js';
 
 /** @typedef {import('../types/contracts.js').ModelEntry} ModelEntry */
@@ -206,11 +207,6 @@ test('spawnVehicle: with no model the default, with a model that model, with an 
 
 // ---- feel only (Q3): the runtime guard (@satisfies rejects only a bare-literal feel or hull) ----
 
-/** The keys a model may override, per vehicle: literals, the design's PlaneFeel and ShipFeel. */
-const FEEL_KEYS = /** @type {const} */ ({
-  airplane: ['vMax', 'speedTau', 'pitchRateDeg', 'bankRateDeg', 'kTurn'],
-  ship: ['vMax', 'speedTau', 'maxTurnDeg', 'steerFloor', 'rudderRate', 'heelMaxDeg'],
-});
 /** Allowed ranges per key: aircraft vMax 70..110 keeps rotate speed (40 m/s) reachable; ships 10..20. */
 const FEEL_RANGE = /** @type {const} */ ({
   airplane: { vMax: [70, 110], speedTau: [10, 30], pitchRateDeg: [5, 15], bankRateDeg: [25, 60], kTurn: [2, 4] },

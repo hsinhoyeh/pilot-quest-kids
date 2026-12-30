@@ -15,6 +15,7 @@ import { CRUISE_SHIP } from '../js/vehicles/ship/models.js';
 import { SHIP_PADS } from '../js/world/ship-pads.js';
 import { WATER_LEVEL, WORLD } from '../js/world/terrain.js';
 import { DT } from '../js/core/clock.js';
+import { FEEL_KEYS } from './support/feel-keys.js';
 import { NEUTRAL_INPUT } from '../js/core/input-map.js';
 
 /** @typedef {import('../types/contracts.js').PlaneFeel} PlaneFeel */
@@ -67,13 +68,10 @@ function run(m, start, input, seconds) {
 /** The signed angle from a to b, across the ±π wrap. @param {number} a @param {number} b */
 const turned = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 
-// ---- the allowlists are covered ----------------------------------------------------------------
-// Literals, copied from the design's PlaneFeel and ShipFeel. `COVERED` lists the keys the tests
-// below change; adding a key to either interface (and to the allowlist in test/models.test.js)
-// without a case here fails this test.
-
-const PLANE_KEYS = ['vMax', 'speedTau', 'pitchRateDeg', 'bankRateDeg', 'kTurn'];
-const SHIP_KEYS = ['vMax', 'speedTau', 'maxTurnDeg', 'steerFloor', 'rudderRate', 'heelMaxDeg'];
+// ---- the allowlist is covered ------------------------------------------------------------------
+// The keys come from test/support/feel-keys.js, the allowlist test/models.test.js checks every
+// spec against, which `tsc` ties to PlaneFeel and ShipFeel. `COVERED` lists the keys the cases
+// below change: a key in the allowlist with no case here fails the last test of this section.
 
 /** @type {{ airplane: string[]; ship: string[] }} */
 const COVERED = { airplane: [], ship: [] };
@@ -208,8 +206,8 @@ covers('ship', 'heelMaxDeg', () => {
 });
 
 test('every feel key of both vehicles has a case in this file', () => {
-  assert.deepEqual([...COVERED.airplane].sort(), [...PLANE_KEYS].sort());
-  assert.deepEqual([...COVERED.ship].sort(), [...SHIP_KEYS].sort());
+  assert.deepEqual([...COVERED.airplane].sort(), [...FEEL_KEYS.airplane].sort());
+  assert.deepEqual([...COVERED.ship].sort(), [...FEEL_KEYS.ship].sort());
 });
 
 // ---- the hull and the reset budget -------------------------------------------------------------
