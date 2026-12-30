@@ -9,7 +9,7 @@ See [PRD](docs/product/kid-pilot-sim.md) and [design](docs/architecture/kid-pilo
 The game opens on the start screen. It shows:
 
 - **Vehicle cards**: Airplane and Ship can be picked (the first one, the airplane, is selected at first). Rocket is shown greyed out as "Coming soon" and cannot be picked yet.
-- **Model cards**: a second row of big cards under the vehicle cards, one per model of the vehicle you picked (a picture and a name; zh-TW with zhuyin). The default model is selected at first, and each vehicle remembers the model you chose last. The row only appears when the picked vehicle has two or more models (the airplane has the little plane, the A350-1000 and the propeller plane; the ship has the cruise ship and the ferry).
+- **Model cards**: a second row of big cards under the vehicle cards, one per model of the vehicle you picked (a picture and a name; zh-TW with zhuyin). The default model is selected at first, and each vehicle remembers the model you chose last. The row only appears when the picked vehicle has two or more models (the airplane has the little plane, the A350-1000, the A380 and the propeller plane; the ship has the cruise ship and the ferry).
 - **Mission** and **Free fly**: one tap on either starts the flight with the vehicle you picked.
   - *Mission*: you get a target landmark with an arrow that points to it. The ship only visits landmarks that have a ship dock.
   - *Free fly*: no target and no arrow, just fly.
@@ -100,13 +100,14 @@ On the airplane, releasing the pitch and bank controls levels the plane by itsel
 
 ## Models
 
-The airplane comes in three models and the ship in two. Pick one on the model cards (see "Start screen"); the game remembers the model you chose for each vehicle. A model changes how the vehicle looks, how its camera sits and how it feels to drive. It never changes the guided steps, the co-pilot's prompts, the gauge zones or what wins a stamp, so every model can finish every mission.
+Each vehicle comes in more than one model. Pick one on the model cards (see "Start screen"); the game remembers the model you chose for each vehicle. A model changes how the vehicle looks, how its camera sits and how it feels to drive. It never changes the guided steps, the co-pilot's prompts, the gauge zones or what wins a stamp, so every model can finish every mission.
 
 | Vehicle | Model (card name) | What it is like |
 | --- | --- | --- |
 | Airplane | Little plane (小飛機), the default | The box plane the game started with. |
 | Airplane | A350-1000 | A bigger white twin-engine jet painted for the made-up airline "Cloud Bunny Air" (雲朵兔航空). It is heavier: it gathers speed and slows down more slowly (a top speed of 100 m/s against 90), pitches and rolls more gently and turns in wider circles. Its camera stands farther back. |
-| Airplane | Propeller plane (螺旋槳飛機) | A small yellow high-wing plane with one propeller, flying for the made-up airline "Dandelion Air" (蒲公英航空). It is slow and forgiving: it gathers speed sooner, so it leaves the runway after a shorter roll, has a lower top speed (75 m/s against 90), slows down sooner once the throttle is closed (a short roll-out after landing), pitches and rolls more gently and, at the same speed, turns in wider circles. Its chase camera stands a little farther back. |
+| Airplane | A380 | The biggest jet: a double-deck, four-engine jumbo painted for the made-up airline "Moon Whale Air" (月亮鯨航空), white with a night-blue tail and a yellow moon on it. It feels heavier still than the A350-1000: it gathers speed a little more slowly (the same top speed of 100 m/s), pitches more gently, rolls into a turn more slowly and turns a little wider. Its camera stands farther back again. |
+| Airplane | Propeller plane (螺旋槳飛機) | A small yellow high-wing plane with one propeller, flying for the made-up airline "Dandelion Air" (蒲公英航空). Next to the little plane it is slow and forgiving: it gathers speed sooner, so it leaves the runway after a shorter roll, has a lower top speed (75 m/s against 90), slows down sooner once the throttle is closed (a short roll-out after landing), pitches and rolls more gently and, at the same speed, turns in wider circles. Its chase camera stands a little farther back. |
 | Ship | Cruise ship (郵輪), the default | The 80 m cruise ship the game started with. |
 | Ship | Ferry (渡輪) | A shorter, 60 m ferry sailing for the made-up "Bubble Ferry" (泡泡渡輪). It speeds up quicker, has a higher top speed (18 m/s against 16) and a quicker rudder, and turns faster at speed. At docking speed it turns about as slowly as the cruise ship, so docking feels the same. |
 

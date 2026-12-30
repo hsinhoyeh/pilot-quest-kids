@@ -6,7 +6,7 @@
 // is the runtime allowlist in test/models.test.js ("feel only"), which fails on any key outside
 // PlaneFeel. The first spec is the default: today's box plane, unchanged.
 
-import { A350_CAMERA, AIRPLANE_CAMERA, PROP_CAMERA } from './camera.js';
+import { A350_CAMERA, A380_CAMERA, AIRPLANE_CAMERA, PROP_CAMERA } from './camera.js';
 
 /** @typedef {import('../../../types/contracts.js').ModelSpec<import('../../../types/contracts.js').AirplaneModelId, import('../../../types/contracts.js').PlaneFeel>} AirplaneSpec */
 
@@ -46,6 +46,33 @@ export const A350_1000 = Object.freeze(/** @satisfies {AirplaneSpec} */ ({
 }));
 
 /**
+ * The A380 (#148, PRD "Later phases"): a double-deck four-engine jumbo, bigger than the A350-1000.
+ * Its feel starts from the A350-1000's: it rolls in more slowly (bankRateDeg 32 against 36), turns a
+ * little wider at the same bank and speed (kTurn 2.55 against 2.6), pitches more gently (7 against
+ * 8 °/s) and gathers speed a little more slowly (speedTau 26 against 24), with the same top speed.
+ * kTurn cannot go much lower: at 2.5 the world-edge property in test/models-feel.test.js (90 m/s,
+ * full throttle, 1,000 m from the corner) carries the plane past the world edge. Every
+ * threshold the co-pilot, the gauges and the contact read stays the default's (Q3), and the golden
+ * pilot tuned for the box plane still finishes the mission with it (test/models-golden.test.js).
+ * It flies for a made-up airline.
+ */
+export const A380 = Object.freeze(/** @satisfies {AirplaneSpec} */ ({
+  id: 'a380',
+  vehicle: 'airplane',
+  available: true,
+  labelKey: 'model_a380',
+  card: 'assets/models/a380.svg',
+  feel: Object.freeze({ vMax: 100, speedTau: 26, pitchRateDeg: 7, bankRateDeg: 32, kTurn: 2.55 }),
+  camera: A380_CAMERA,
+  livery: Object.freeze({
+    nameKey: 'livery_moonWhaleAir',
+    // Moon-white body, night-blue trim, a yellow moon on the tail (a plain disc), dark blue windows.
+    // The `window` key is quoted for the core purity scan, as on the A350-1000's livery.
+    colors: Object.freeze({ body: 0xf5f7ff, trim: 0x3d5a9e, accent: 0xffd24a, 'window': 0x1f2d4f }),
+  }),
+}));
+
+/**
  * The small propeller plane (#150, PRD later phases): slow and forgiving (owner, Q3 on #202). It
  * gathers speed sooner and so reaches rotate speed on a shorter roll, has a lower top speed, slows
  * down sooner once the throttle is closed (a short roll-out), pitches and rolls gently and turns in
@@ -70,4 +97,4 @@ export const PROP = Object.freeze(/** @satisfies {AirplaneSpec} */ ({
 }));
 
 /** Every airplane model, the default first. */
-export const AIRPLANE_SPECS = /** @type {readonly AirplaneSpec[]} */ ([AIRLINER, A350_1000, PROP]);
+export const AIRPLANE_SPECS = /** @type {readonly AirplaneSpec[]} */ ([AIRLINER, A350_1000, A380, PROP]);
