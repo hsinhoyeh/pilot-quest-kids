@@ -57,6 +57,7 @@ export const CHARS = {
     "雲": "ㄩㄣˊ", "朵": "ㄉㄨㄛˇ", "兔": "ㄊㄨˋ",
     "月": "ㄩㄝˋ", "鯨": "ㄐㄧㄥ",
     "螺": "ㄌㄨㄛˊ", "旋": "ㄒㄩㄢˊ", "槳": "ㄐㄧㄤˇ", "蒲": "ㄆㄨˊ", "英": "ㄧㄥ",
+    "布": "ㄅㄨˋ", "丁": "ㄉㄧㄥ", "河": "ㄏㄜˊ", "馬": "ㄇㄚˇ",
 };
 
 /** Readings that depend on the word. @type {Readonly<Record<string, readonly string[]>>} */

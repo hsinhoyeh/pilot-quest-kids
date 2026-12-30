@@ -58,3 +58,19 @@ export const PROP_CAMERA = Object.freeze({
   // The propeller plane mesh: 11 m wing span, spinner tip to tail -4.5 .. 4 m, wheels at y = 0, fin top 2.9 m.
   bounds: Object.freeze({ min: Object.freeze({ x: -5.5, y: 0, z: -4.5 }), max: Object.freeze({ x: 5.5, y: 2.9, z: 4 }) }),
 });
+
+/**
+ * The 747's camera offsets (#149). Its mesh (js/view/models/b747-mesh.js) is 18 m long and 18 m
+ * across; the outside views stand back far enough to keep all of it in frame
+ * (test/camera-pose.test.js, e2e/models.spec.js), and the eye sits up on the hump over the nose,
+ * where the 747's flight deck is.
+ * @type {Readonly<import('../../../types/contracts.js').CameraOffsets>}
+ */
+export const B747_CAMERA = Object.freeze({
+  cockpit: Object.freeze({ x: 0, y: 4.3, z: -7.4 }),
+  chase: Object.freeze({ distance: 41, azimuthDeg: 180, elevationDeg: 12, lookUp: 5.5 }),
+  side: Object.freeze({ distance: 38, azimuthDeg: -90, elevationDeg: 8, lookUp: 2.2 }),
+  topDown: Object.freeze({ distance: 101, azimuthDeg: 180, elevationDeg: 90, lookUp: 0 }),
+  // The 747 mesh: 18 m wing span, nose to tail -9 .. 9 m, wheels at y = 0, fin top 8 m.
+  bounds: Object.freeze({ min: Object.freeze({ x: -9, y: 0, z: -9 }), max: Object.freeze({ x: 9, y: 8, z: 9 }) }),
+});
