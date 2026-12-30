@@ -87,10 +87,13 @@ test('it is slower to turn than the A350-1000: it rolls in more slowly and, at t
   const rollBig = hold(big, cruising(big), 0.4, { throttle: 0.6, bank: 1 }).bank;
   const rollTwin = hold(twin, cruising(twin), 0.4, { throttle: 0.6, bank: 1 }).bank;
   assert.ok(rollBig > 0 && rollBig < rollTwin, `bank after 0.4 s: ${(rollBig / DEG).toFixed(2)}° vs ${(rollTwin / DEG).toFixed(2)}°`);
-  // Turning: one step at a 20° bank and 60 m/s, idle throttle, so only the turn law differs.
-  const banked = (/** @type {PlaneModule} */ m) => ({ ...cruising(m), bank: 20 * DEG });
-  const turnBig = big.step(banked(big), { ...NEUTRAL_INPUT, bank: 0.5 }, { world: WORLD, dt: DT }).state.heading;
-  const turnTwin = twin.step(banked(twin), { ...NEUTRAL_INPUT, bank: 0.5 }, { world: WORLD, dt: DT }).state.heading;
+  // Turning: one step held at the 30° bank limit (full bank input keeps both there) at 60 m/s,
+  // with throttle 0.6 of a 100 m/s top speed (both models' vMax) holding the speed at 60, so only
+  // the turn law differs.
+  const banked = (/** @type {PlaneModule} */ m) => ({ ...cruising(m), bank: 30 * DEG });
+  const input = { ...NEUTRAL_INPUT, throttle: 0.6, bank: 1 };
+  const turnBig = big.step(banked(big), input, { world: WORLD, dt: DT }).state.heading;
+  const turnTwin = twin.step(banked(twin), input, { world: WORLD, dt: DT }).state.heading;
   assert.ok(turnBig > 0 && turnBig < turnTwin, `heading after one step: ${turnBig} vs ${turnTwin} rad`);
 });
 
