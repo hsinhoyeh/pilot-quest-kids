@@ -3,8 +3,9 @@
 // view-harbor.test.js, camera-pose.test.js, trademarks.test.js) already loop over every model of
 // the registry; this file checks what is particular to the propeller plane: its
 // labels and its made-up airline in both languages, that it feels slow and forgiving (owner, Q3 on
-// #202: gentle speeds, wide turns, a short takeoff and a short roll-out), and that its mesh reads as
-// a small high-wing plane with one propeller, painted only in its livery. Expected strings, sizes,
+// #202: gentle speeds, wide turns, a short, easy takeoff and landing; measured here as a lower top
+// speed, a slower turn at full bank, a gentler roll and pitch, a shorter takeoff roll and a shorter
+// roll-out than the default plane), and that its mesh reads as a small high-wing plane with one propeller, painted only in its livery. Expected strings, sizes,
 // times and the neutral greys are literals here; the feel is measured against the default plane's
 // module, which the pinned fingerprint holds to its 9143a89 behaviour.
 import { test } from 'node:test';
@@ -104,11 +105,27 @@ test('gentle speeds: its top speed is lower than the default plane\'s, and still
   assert.ok(prop >= V_ROTATE + 20, `${prop.toFixed(1)} m/s`);
 });
 
-test('wide turns: at the same speed and full bank it turns more slowly than the default plane, and rolls in more gently', () => {
-  const turned = (/** @type {PlaneModule} */ m) => Math.abs(hold(m, flying(m, 50), 4, { throttle: 0.6, bank: 1 }).heading);
-  assert.ok(turned(PROP()) < turned(LITTLE), `${(turned(PROP()) / DEG).toFixed(1)}° against ${(turned(LITTLE) / DEG).toFixed(1)}° in 4 s`);
+test('wide turns: already at full bank (30°) and 50 m/s, it turns more slowly than the default plane, at most 16°/s', () => {
+  // Starting at full bank, the roll rate plays no part: only the turn rate at that bank is measured.
+  // Over 1 s at throttle 0.6 the propeller plane slows a little and the default plane speeds up a
+  // little, which can only make the propeller plane turn faster: the inequality holds against that.
+  const rate = (/** @type {PlaneModule} */ m) => {
+    const start = /** @type {PlaneState} */ ({ ...flying(m, 50), bank: 30 * DEG });
+    return Math.abs(hold(m, start, 1, { throttle: 0.6, bank: 1 }).heading) / DEG;
+  };
+  assert.ok(rate(PROP()) < rate(LITTLE), `${rate(PROP()).toFixed(2)}°/s against ${rate(LITTLE).toFixed(2)}°/s`);
+  assert.ok(rate(PROP()) <= 16, `${rate(PROP()).toFixed(2)}°/s`);
+});
+
+test('a gentle roll: from wings level, full bank input rolls it less far in 0.4 s than the default plane', () => {
   const rolled = (/** @type {PlaneModule} */ m) => Math.abs(hold(m, flying(m, 50), 0.4, { throttle: 0.6, bank: 1 }).bank);
   assert.ok(rolled(PROP()) < rolled(LITTLE), `${(rolled(PROP()) / DEG).toFixed(1)}° against ${(rolled(LITTLE) / DEG).toFixed(1)}° of bank after 0.4 s`);
+});
+
+test('a gentle pitch: from level flight, full nose-up input raises its nose less far in 0.4 s than the default plane', () => {
+  const pitched = (/** @type {PlaneModule} */ m) => hold(m, flying(m, 50), 0.4, { throttle: 0.6, pitch: 1 }).pitch;
+  assert.ok(pitched(PROP()) > 0, 'the nose rises');
+  assert.ok(pitched(PROP()) < pitched(LITTLE), `${(pitched(PROP()) / DEG).toFixed(2)}° against ${(pitched(LITTLE) / DEG).toFixed(2)}° after 0.4 s`);
 });
 
 test('a short roll-out: rolling at 40 m/s on the runway with the throttle closed, it slows to 5 m/s sooner than the default plane', () => {
