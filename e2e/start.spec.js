@@ -220,17 +220,18 @@ test('?mode=free&model=a350-1000 starts the A350-1000 and writes no remembered v
 });
 
 // The model row comes and goes in a real browser as the vehicle cards are tapped: a vehicle with
-// one model draws no row, a vehicle with two does (#195; the real registry has two for each).
+// one model draws no row, a vehicle with two or more does (#195; the real registry has three for
+// the airplane and two for the ship).
 test('with the ship reduced to one model, tapping Ship removes the model row and tapping Airplane brings it back', async ({ page }) => {
   await page.goto('/');
   await drawTwoModelScreen(page, 'en', 'ship');
-  await expect(page.locator('#start .model-card')).toHaveCount(2); // the airplane's two
+  await expect(page.locator('#start .model-card')).toHaveCount(3); // the airplane's three
   await page.locator('.vehicle-card[data-vehicle="ship"]').click();
   await expect(page.locator('.vehicle-card[data-vehicle="ship"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#start .model-card')).toHaveCount(0);
   await expect(page.locator('#start .mode-mission')).toBeVisible();
   await page.locator('.vehicle-card[data-vehicle="airplane"]').click();
-  await expect(page.locator('#start .model-card')).toHaveCount(2);
+  await expect(page.locator('#start .model-card')).toHaveCount(3);
   await expect(page.locator('#start .model-card[data-model="airplane"]')).toHaveAttribute('aria-pressed', 'true');
 });
 

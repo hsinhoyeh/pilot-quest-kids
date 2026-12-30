@@ -1,7 +1,7 @@
 // Vehicle models, later phase: the small propeller plane (#150; docs/architecture/vehicle-models.md,
 // components 2, 6 and 7; PRD "Later phases", D1). The M0 guard suites (models*.test.js,
 // view-harbor.test.js, camera-pose.test.js, trademarks.test.js) already loop over every model of
-// the registry, offered or not; this file checks what is particular to the propeller plane: its
+// the registry; this file checks what is particular to the propeller plane: its
 // labels and its made-up airline in both languages, that it feels slow and forgiving (owner, Q3 on
 // #202: gentle speeds, wide turns, a short takeoff and a short roll-out), and that its mesh reads as
 // a small high-wing plane with one propeller, painted only in its livery. Expected strings, sizes,
@@ -31,16 +31,16 @@ const entry = REGISTRY.find((e) => e.id === 'airplane')?.models?.find((m) => m.s
 const DEG = Math.PI / 180;
 const V_ROTATE = 40; // m/s, the module-wide liftoff threshold (a literal: a model may not move it)
 
-test('the propeller plane is an airplane model with its own module, built and guarded but not offered yet', () => {
+test('the propeller plane is an available airplane model, found by its id, and spawns as itself', () => {
   assert.ok(entry, 'listed among the airplane models');
   assert.equal(entry.spec.vehicle, 'airplane');
   assert.equal(entry.spec.card, 'assets/models/prop.svg');
   assert.equal(entry.module.modelId, ID);
   assert.notEqual(entry.module, AIRPLANE, 'not the default module');
   assert.equal(entry.module.guidance, AIRPLANE.guidance, 'the same co-pilot script');
-  assert.equal(entry.spec.available, false, 'not on the start screen yet');
-  assert.equal(findModel(REGISTRY, ID), null, 'a ?model=prop link does not find it');
-  assert.equal(spawnVehicle('airplane', HOME_RUNWAY_START, REGISTRY, ID)?.module, AIRPLANE, 'asking for it spawns the default');
+  assert.equal(entry.spec.available, true);
+  assert.equal(findModel(REGISTRY, ID)?.vehicle, 'airplane');
+  assert.equal(spawnVehicle('airplane', HOME_RUNWAY_START, REGISTRY, ID)?.module, entry.module, 'asking for it spawns it');
 });
 
 test('its card label is "Propeller plane 螺旋槳飛機", and it flies for the made-up "Dandelion Air 蒲公英航空"', () => {

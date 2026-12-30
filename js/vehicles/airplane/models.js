@@ -56,7 +56,7 @@ export const A350_1000 = Object.freeze(/** @satisfies {AirplaneSpec} */ ({
 export const PROP = Object.freeze(/** @satisfies {AirplaneSpec} */ ({
   id: 'prop',
   vehicle: 'airplane',
-  available: false,
+  available: true,
   labelKey: 'model_prop',
   card: 'assets/models/prop.svg',
   feel: Object.freeze({ vMax: 75, speedTau: 12, pitchRateDeg: 8, bankRateDeg: 30, kTurn: 2.2 }),
