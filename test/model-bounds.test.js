@@ -22,8 +22,8 @@ for (const { vehicle, spec } of declared) {
     const { min, max } = spec.camera.bounds;
     assert.deepEqual([min.x, max.x], [...f.right], 'right');
     assert.deepEqual([min.y, max.y], [...f.up], 'up');
-    // An airplane's nose points along local -z; a ship's mesh is symmetric along z.
-    const ahead = vehicle === 'airplane' ? [-max.z, -min.z] : [min.z, max.z];
+    // Every model's nose or bow points along local -z, so ahead is the negated z range.
+    const ahead = [-max.z, -min.z];
     assert.deepEqual(ahead, [...f.ahead], 'ahead');
   });
 }

@@ -509,7 +509,7 @@ for (const [id, m] of Object.entries(MODELS)) {
       const ahead = dx * s + dz * c;
       const up = cam.pos.y - snap.vehicle.pos.y;
       if (view === 'cockpit') {
-        // The eye is inside the model's box (and over the hull outline for the ferry), and
+        // The eye is inside the model's box (and, for a ship, over the hull outline), and
         // part of the model is in the picture.
         expect(right, `cockpit: the eye is ${right.toFixed(1)} m off the centreline`).toBeGreaterThan(m.right[0]);
         expect(right, `cockpit: the eye is ${right.toFixed(1)} m off the centreline`).toBeLessThan(m.right[1]);
