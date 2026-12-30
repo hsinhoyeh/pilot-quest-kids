@@ -1,7 +1,7 @@
 // Vehicle models P1: the 747 (#149; docs/architecture/vehicle-models.md, components 2, 6 and 7;
 // PRD "Later phases"). The M0 guard suites (models*.test.js, view-harbor.test.js,
 // camera-pose.test.js, trademarks.test.js) already loop over every model of the registry; this
-// file checks what is particular to the 747: its registry entry, its labels and its fictional
+// file checks what is particular to the 747: its registry entry and availability, its labels and its fictional
 // airline in both languages, that it is livelier than the A380 and still heavier than the default,
 // that its size sits between the A350-1000 and the A380, and that its mesh reads as a four-engine
 // jumbo with a hump over the front of a round fuselage, painted only in its livery. Expected
@@ -40,11 +40,11 @@ test('the 747 is an airplane model with its own module and card', () => {
   assert.equal(entry.module.guidance, AIRPLANE.guidance, 'the same co-pilot script');
 });
 
-test('the 747 is not available yet: no card, and asking for it gives the default plane', () => {
+test('the 747 is available: found by its id, and it spawns as itself', () => {
   assert.ok(entry);
-  assert.equal(entry.spec.available, false);
-  assert.equal(findModel(REGISTRY, ID), null);
-  assert.equal(spawnVehicle('airplane', HOME_RUNWAY_START, REGISTRY, ID)?.module, AIRPLANE);
+  assert.equal(entry.spec.available, true);
+  assert.equal(findModel(REGISTRY, ID)?.vehicle, 'airplane');
+  assert.equal(spawnVehicle('airplane', HOME_RUNWAY_START, REGISTRY, ID)?.module, entry.module);
 });
 
 test('its card label is the plain model name, and it flies for the fictional "Pudding Hippo Air 布丁河馬航空"', () => {

@@ -37,6 +37,8 @@ export const MODEL_BOUNDS = Object.freeze({
   'a350-1000': Object.freeze({ vehicle: 'airplane', right: span(-8, 8), up: span(0, 7), ahead: span(-8, 8), bow: null, first: 'cockpit', cycle: AIRPLANE_VIEWS }),
   // The A380: 20 m long, 20 m across the wings, wheels at 0, fin top at 9 m.
   a380: Object.freeze({ vehicle: 'airplane', right: span(-10, 10), up: span(0, 9), ahead: span(-10, 10), bow: null, first: 'cockpit', cycle: AIRPLANE_VIEWS }),
+  // The 747: 18 m long, 18 m across the wings, wheels at 0, fin top at 8 m.
+  b747: Object.freeze({ vehicle: 'airplane', right: span(-9, 9), up: span(0, 8), ahead: span(-9, 9), bow: null, first: 'cockpit', cycle: AIRPLANE_VIEWS }),
   // The cruise ship: 80 m x 20 m, 16 m pointed bow, keel 4 m down, mast top 25 m up.
   ship: Object.freeze({ vehicle: 'ship', right: span(-10, 10), up: span(-4, 25), ahead: span(-40, 40), bow: 16, first: 'chase', cycle: SHIP_VIEWS }),
   // The ferry: 60 m x 16 m, 10 m pointed bow, keel 3 m down, mast top 22 m up.
