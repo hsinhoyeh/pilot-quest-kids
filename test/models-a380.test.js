@@ -39,11 +39,11 @@ test('the A380 is an airplane model with its own module and card', () => {
   assert.equal(entry.module.guidance, AIRPLANE.guidance, 'the same co-pilot script');
 });
 
-test('the A380 is not available yet: findModel does not offer it, and asking for it spawns the default', () => {
+test('the A380 is available: found by its id, and it spawns as itself', () => {
   assert.ok(entry);
-  assert.equal(entry.spec.available, false);
-  assert.equal(findModel(REGISTRY, ID), null);
-  assert.equal(spawnVehicle('airplane', HOME_RUNWAY_START, REGISTRY, ID)?.module, AIRPLANE);
+  assert.equal(entry.spec.available, true);
+  assert.equal(findModel(REGISTRY, ID)?.vehicle, 'airplane');
+  assert.equal(spawnVehicle('airplane', HOME_RUNWAY_START, REGISTRY, ID)?.module, entry.module);
 });
 
 test('its card label is the plain model name, and it flies for the fictional "Moon Whale Air 月亮鯨航空"', () => {
