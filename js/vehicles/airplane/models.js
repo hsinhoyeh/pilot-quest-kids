@@ -54,12 +54,12 @@ export const A350_1000 = Object.freeze(/** @satisfies {AirplaneSpec} */ ({
  * full throttle, 1,000 m from the corner) carries the plane past the world edge. Every
  * threshold the co-pilot, the gauges and the contact read stays the default's (Q3), and the golden
  * pilot tuned for the box plane still finishes the mission with it (test/models-golden.test.js).
- * It flies for a made-up airline. Not on the start screen until its guards pass (`available`).
+ * It flies for a made-up airline.
  */
 export const A380 = Object.freeze(/** @satisfies {AirplaneSpec} */ ({
   id: 'a380',
   vehicle: 'airplane',
-  available: false,
+  available: true,
   labelKey: 'model_a380',
   card: 'assets/models/a380.svg',
   feel: Object.freeze({ vMax: 100, speedTau: 26, pitchRateDeg: 7, bankRateDeg: 32, kTurn: 2.55 }),

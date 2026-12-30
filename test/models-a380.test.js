@@ -94,12 +94,14 @@ test('it is slower to turn than the A350-1000: it rolls in more slowly and, at t
   assert.ok(turnBig > 0 && turnBig < turnTwin, `heading after one step: ${turnBig} vs ${turnTwin} rad`);
 });
 
-test('it is heavier than the default: on the runway at full throttle it gathers speed more slowly', () => {
-  assert.ok(entry);
+test('it is heavier than the default and the A350-1000: on the runway at full throttle it gathers speed more slowly', () => {
+  assert.ok(entry && a350);
   const runway = (/** @type {PlaneModule} */ m) => hold(m, /** @type {PlaneState} */ (m.spawn(HOME_RUNWAY_START)), 8, { throttle: 1 }).speed;
   const big = runway(/** @type {PlaneModule} */ (entry.module));
+  const twin = runway(/** @type {PlaneModule} */ (a350.module));
   const little = runway(/** @type {PlaneModule} */ (AIRPLANE));
-  assert.ok(big < little - 0.5, `after 8 s: ${big.toFixed(2)} vs ${little.toFixed(2)} m/s`);
+  assert.ok(big < little - 0.5, `after 8 s: ${big.toFixed(2)} vs the default's ${little.toFixed(2)} m/s`);
+  assert.ok(big < twin, `after 8 s: ${big.toFixed(2)} vs the A350-1000's ${twin.toFixed(2)} m/s`);
 });
 
 // ---- the mesh ---------------------------------------------------------------------------------
