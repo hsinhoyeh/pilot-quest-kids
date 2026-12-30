@@ -6,7 +6,7 @@
 // is the runtime allowlist in test/models.test.js ("feel only"), which fails on any key outside
 // PlaneFeel. The first spec is the default: today's box plane, unchanged.
 
-import { A350_CAMERA, A380_CAMERA, AIRPLANE_CAMERA } from './camera.js';
+import { A350_CAMERA, A380_CAMERA, AIRPLANE_CAMERA, B747_CAMERA } from './camera.js';
 
 /** @typedef {import('../../../types/contracts.js').ModelSpec<import('../../../types/contracts.js').AirplaneModelId, import('../../../types/contracts.js').PlaneFeel>} AirplaneSpec */
 
@@ -72,5 +72,31 @@ export const A380 = Object.freeze(/** @satisfies {AirplaneSpec} */ ({
   }),
 }));
 
+/**
+ * The 747 (#149, PRD "Later phases"): a four-engine jumbo with a hump over its nose, between the
+ * A350-1000 and the A380 in size. Its feel starts from the A380's and is a little livelier: it rolls
+ * in faster (bankRateDeg 34 against 32), turns more at the same bank and speed (kTurn 2.7 against
+ * 2.55), pitches faster (7.5 against 7 °/s) and gathers speed faster (speedTau 25 against 26), with
+ * the same top speed; it still gathers speed more slowly than the default plane
+ * (test/models-b747.test.js). Every threshold the co-pilot, the gauges and the contact read stays
+ * the default's (Q3), and the golden pilot tuned for the box plane still finishes the mission with
+ * it (test/models-golden.test.js). It flies for a made-up airline.
+ */
+export const B747 = Object.freeze(/** @satisfies {AirplaneSpec} */ ({
+  id: 'b747',
+  vehicle: 'airplane',
+  available: false,
+  labelKey: 'model_b747',
+  card: 'assets/models/b747.svg',
+  feel: Object.freeze({ vMax: 100, speedTau: 25, pitchRateDeg: 7.5, bankRateDeg: 34, kTurn: 2.7 }),
+  camera: B747_CAMERA,
+  livery: Object.freeze({
+    nameKey: 'livery_puddingHippoAir',
+    // Pudding-cream body, hippo-lavender trim, a mint disc on the tail (a plain shape), plum windows.
+    // The `window` key is quoted for the core purity scan, as on the A350-1000's livery.
+    colors: Object.freeze({ body: 0xfff6e0, trim: 0x8e6cc8, accent: 0x7fd8b6, 'window': 0x3e2f5b }),
+  }),
+}));
+
 /** Every airplane model, the default first. */
-export const AIRPLANE_SPECS = /** @type {readonly AirplaneSpec[]} */ ([AIRLINER, A350_1000, A380]);
+export const AIRPLANE_SPECS = /** @type {readonly AirplaneSpec[]} */ ([AIRLINER, A350_1000, A380, B747]);
