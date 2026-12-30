@@ -48,10 +48,10 @@ test('the default model\'s module is today\'s module: resolveModel(airplane, "ai
   assert.equal(entryOf('rocket').models, undefined, 'the rocket lists no models');
 });
 
-test('every available vehicle lists its models; the models built today are the two defaults, the A350-1000, the A380, the 747 and the ferry', () => {
+test('every available vehicle lists its models; the models built today are the two defaults, the A350-1000, the A380, the propeller plane, the 747 and the ferry', () => {
   assert.deepEqual(REGISTRY.filter((e) => e.available).map((e) => e.id), ['airplane', 'ship']);
   for (const e of REGISTRY.filter((r) => r.available)) assert.ok(e.models, `${e.id}: lists models`);
-  assert.deepEqual(ALL.map((m) => m.spec.id), ['airplane', 'a350-1000', 'a380', 'b747', 'ship', 'ferry']);
+  assert.deepEqual(ALL.map((m) => m.spec.id), ['airplane', 'a350-1000', 'a380', 'prop', 'b747', 'ship', 'ferry']);
 });
 
 // ---- the ferry (M2, Story 4): the design's spec, checked against literals written here ------

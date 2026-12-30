@@ -11,7 +11,7 @@
 // The in-frame tests read the page's real three camera (the snapshot's `rendered` matrices, as
 // ship-views.spec.js does) and use the literal sizes of test/support/model-bounds.js, not the
 // app's own numbers: a wrong camera offset must fail. Every model (the little plane, the
-// A350-1000, the A380, the 747, the cruise ship and the ferry) is checked in every view. That the drawn mesh fits its declared bounds is held in Node
+// A350-1000, the A380, the propeller plane, the 747, the cruise ship and the ferry) is checked in every view. That the drawn mesh fits its declared bounds is held in Node
 // (test/camera-pose.test.js, "the declared mesh bounds contain the mesh the view draws", and the
 // ferry hull tests), not here.
 import { expect, test } from '@playwright/test';
@@ -382,7 +382,7 @@ test('model cards are 48 px or bigger, with a picture and a label; zhuyin ruby i
   await page.evaluate(() => localStorage.clear());
   await page.reload();
   /** @type {Record<string, string[]>} */
-  const expected = { airplane: ['airplane', 'a350-1000', 'a380', 'b747'], ship: ['ship', 'ferry'] };
+  const expected = { airplane: ['airplane', 'a350-1000', 'a380', 'prop', 'b747'], ship: ['ship', 'ferry'] };
   for (const vehicle of ['airplane', 'ship']) {
     await page.locator(`.vehicle-card[data-vehicle="${vehicle}"]`).click();
     const cards = page.locator('#start .model-card');
@@ -400,10 +400,10 @@ test('model cards are 48 px or bigger, with a picture and a label; zhuyin ruby i
       // Zhuyin ruby in zh-TW: over the label of every card whose label has Chinese characters
       // (all but the A350-1000, the A380 and the 747, whose labels are plain names), and over the
       // operator line of the cards that have one (the A350-1000's 雲朵兔航空, the A380's 月亮鯨航空,
-      // the 747's 布丁河馬航空 and the ferry's 泡泡渡輪).
+      // the propeller plane's 蒲公英航空, the 747's 布丁河馬航空 and the ferry's 泡泡渡輪).
       const id = await card.getAttribute('data-model');
       if (id !== 'a350-1000' && id !== 'a380' && id !== 'b747') expect(await card.locator('.model-label .zy').count(), `${id}: zhuyin ruby over the label`).toBeGreaterThan(0);
-      if (id === 'a350-1000' || id === 'a380' || id === 'b747' || id === 'ferry') expect(await card.locator('.model-operator .zy').count(), `${id}: zhuyin ruby over the operator line`).toBeGreaterThan(0);
+      if (id === 'a350-1000' || id === 'a380' || id === 'prop' || id === 'b747' || id === 'ferry') expect(await card.locator('.model-operator .zy').count(), `${id}: zhuyin ruby over the operator line`).toBeGreaterThan(0);
     }
     const png = await page.screenshot({ path: info.outputPath(`cards-${vehicle}.png`) });
     await info.attach(`cards-${vehicle}`, { body: png, contentType: 'image/png' });
