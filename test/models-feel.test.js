@@ -41,7 +41,9 @@ const V_MIN_AIR = 32;
 const MAX_PITCH_DEG = 15;
 const MAX_BANK_DEG = 30;
 const CEILING = 1500;
-const MAX_SPEED = 150; // a sustained dive tops out near 141 m/s on today's plane
+// The allowed range's worst dive is 110 + g*sin(15 deg)*30 ~ 186 m/s (test/models.test.js), so
+// 190 holds for every model; the dive test below drives each model at full throttle to its peak.
+const MAX_SPEED = 190;
 
 const models = (/** @type {import('../types/contracts.js').VehicleId} */ v) =>
   (REGISTRY.find((e) => e.id === v)?.models ?? []).map((m) => ({ id: m.spec.id, module: m.module }));
@@ -216,6 +218,19 @@ for (const { id, module: mod } of PLANES) {
         far = Math.max(far, Math.abs(s.pos.x), Math.abs(s.pos.z));
       }
       assert.ok(far < WORLD.halfSize, `from (${x}, ${z}): furthest ${far.toFixed(0)} m`);
+    }
+  });
+
+  test(`${id}: a full-throttle, full nose-down dive from 1,500 m at 100 m/s stays under the speed limit`, () => {
+    for (const pitch of [-1, 1]) {
+      let s = flying(mod, { pos: { x: 0, y: CEILING, z: 0 }, heading: 0, speed: 100 });
+      let peak = 0;
+      for (let i = 0; i < 180 / DT; i++) {
+        const out = mod.step(s, { ...NEUTRAL_INPUT, throttle: 1, pitch }, CTX);
+        s = out.events.some((e) => e.type === 'bump') ? mod.resetAfterBump(out.state, 'none', WORLD) : out.state;
+        peak = Math.max(peak, s.speed);
+      }
+      assert.ok(peak <= MAX_SPEED, `pitch ${pitch}: peak ${peak.toFixed(2)} m/s`);
     }
   });
 
