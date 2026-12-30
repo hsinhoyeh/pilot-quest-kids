@@ -32,18 +32,29 @@ const SEP = '[\\s\\-_.]*';
  * @param {string} name @returns {RegExp}
  */
 const wordRe = (name) => (/[A-Za-z]/.test(name)
-  ? new RegExp(`(?<![A-Za-z0-9])${name.split(' ').map(escapeRe).join(SEP)}(?![A-Za-z0-9])`, 'i')
+  ? new RegExp(`(?<![A-Za-z0-9])${name.split(/[\s-]+/).map(escapeRe).join(SEP)}(?![A-Za-z0-9])`, 'i')
   : new RegExp(escapeRe(name)));
 
-/** The logo or livery words within 40 characters of a match. @param {string} text @param {RegExpExecArray} m @returns {string[]} */
+/** A Latin logo word as a whole word (an optional plural s); a non-Latin one as is. @param {string} w @returns {RegExp} */
+const logoRe = (w) => (/[A-Za-z]/.test(w) ? new RegExp(`(?<![A-Za-z])${escapeRe(w)}s?(?![A-Za-z])`) : new RegExp(escapeRe(w)));
+const LOGO_RES = LOGO_WORDS.map((w) => /** @type {[string, RegExp]} */ ([w, logoRe(w)]));
+
+/** The logo or livery words within 40 characters of a match, in lower case text. @param {string} text @param {RegExpExecArray} m @returns {string[]} */
 function logoWordsNear(text, m) {
   const near = text.slice(Math.max(0, m.index - 40), m.index + m[0].length + 40).toLowerCase();
-  return LOGO_WORDS.filter((w) => near.includes(w));
+  return LOGO_RES.filter(([, re]) => re.test(near)).map(([w]) => w);
+}
+
+/** Every match of a name in a text. @param {string} name @param {string} text @returns {RegExpExecArray[]} */
+function allMatches(name, text) {
+  const re = wordRe(name);
+  return [...text.matchAll(new RegExp(re.source, 'gi'))];
 }
 
 /**
- * The denylist hits in a text: every denied name, and every logo word within 40 characters of one.
- * An everyday-word brand (Delta, United, Swiss) is a hit only with a logo word next to it.
+ * The denylist hits in a text: every denied name, and every logo word within 40 characters of any
+ * occurrence of one. An everyday-word brand (Delta, United, Swiss) is a hit only with a logo word
+ * next to one of its occurrences.
  * @param {string} raw
  * @returns {string[]}
  */
@@ -51,14 +62,14 @@ function hits(raw) {
   const text = norm(raw);
   /** @type {string[]} */
   const found = [];
+  const add = (/** @type {string} */ h) => { if (!found.includes(h)) found.push(h); };
   for (const name of DENY) {
-    const m = wordRe(name).exec(text);
-    if (!m) continue;
-    found.push(name, ...logoWordsNear(text, m).map((w) => `${name} + ${w}`));
+    const ms = allMatches(name, text);
+    if (ms.length) add(name);
+    for (const m of ms) for (const w of logoWordsNear(text, m)) add(`${name} + ${w}`);
   }
   for (const name of EVERYDAY_BRANDS) {
-    const m = wordRe(name).exec(text);
-    if (m) found.push(...logoWordsNear(text, m).map((w) => `${name} + ${w}`));
+    for (const m of allMatches(name, text)) for (const w of logoWordsNear(text, m)) add(`${name} + ${w}`);
   }
   return found;
 }
@@ -139,6 +150,33 @@ test('the matcher: a logo or livery word next to an everyday-word brand is a hit
   assert.deepEqual(hits('the DELTA LOGO'), ['Delta + logo']);
   // Without a logo word the everyday word is fine, and a logo word alone is fine.
   for (const ok of ['delta', 'united we fly', 'swiss cheese', 'a logo is a picture', 'the delta of a river, and then a very long way across the whole wide world, a logo of a cat']) assert.deepEqual(hits(ok), [], ok);
+});
+
+test('the matcher: every occurrence of an everyday-word brand is checked, not the first only', () => {
+  assert.deepEqual(hits('const delta = 1;\n' + 'x'.repeat(100) + '\n// paint the Delta logo here'), ['Delta + logo']);
+  assert.deepEqual(hits('united we fly ' + 'y'.repeat(100) + ' the United livery of blue'), ['United + livery of']);
+  // A denied name's first occurrence has no logo word but a later one does.
+  assert.ok(hits('KLM is a name ' + 'z'.repeat(100) + ' the KLM logo').includes('KLM + logo'));
+});
+
+test('the matcher: every word of a multi-word name may be joined by any separator or none', () => {
+  for (const v of ['Hapag-Lloyd', 'Hapag Lloyd', 'HapagLloyd', 'hapag_lloyd']) assert.deepEqual(hits(`ship of ${v}`), ['Hapag-Lloyd'], v);
+  for (const [name, variants] of /** @type {[string, string[]][]} */ ([
+    ['China Airlines', ['China-Airlines', 'ChinaAirlines']],
+    ['Singapore Airlines', ['Singapore-Airlines', 'SingaporeAirlines']],
+    ['British Airways', ['British-Airways', 'BritishAirways']],
+    ['Royal Caribbean', ['Royal-Caribbean', 'RoyalCaribbean']],
+    ['Brittany Ferries', ['Brittany-Ferries', 'BrittanyFerries']],
+    ['Washington State Ferries', ['Washington-State-Ferries', 'WashingtonStateFerries']],
+    ['Staten Island Ferry', ['Staten-Island-Ferry', 'StatenIslandFerry']],
+    ['Viking Line', ['Viking-Line', 'VikingLine']],
+  ])) for (const v of variants) assert.deepEqual(hits(`a ${v} b`), [name], v);
+});
+
+test('the matcher: a Latin logo word is a whole word, not a piece of another word', () => {
+  for (const ok of ['united states; logout', 'swiss analogous', 'delta catalogue', 'delta biology']) assert.deepEqual(hits(ok), [], ok);
+  assert.deepEqual(hits('the Delta logos'), ['Delta + logo']);
+  assert.deepEqual(hits('Delta-logo'), ['Delta + logo']);
 });
 
 test('the matcher: makers include the small-plane makers, in variant spellings', () => {
