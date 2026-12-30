@@ -5,7 +5,8 @@
 import { COCKPIT_EYE, buildAircraftMesh } from './aircraft-mesh.js';
 import { BRIDGE_EYE, buildShipMesh } from './ship-mesh.js';
 import { buildA350Mesh } from './models/a350-mesh.js';
-import { A350_1000 } from '../vehicles/airplane/models.js';
+import { buildA380Mesh } from './models/a380-mesh.js';
+import { A350_1000, A380 } from '../vehicles/airplane/models.js';
 import { buildFerryMesh } from './models/ferry-mesh.js';
 import { FERRY } from '../vehicles/ship/models.js';
 
@@ -24,6 +25,7 @@ import { FERRY } from '../vehicles/ship/models.js';
 export const VEHICLE_MODELS = Object.freeze({
   airplane: Object.freeze({ build: buildAircraftMesh, eye: COCKPIT_EYE, harbor: false }),
   'a350-1000': Object.freeze({ build: () => buildA350Mesh(A350_1000.livery), eye: A350_1000.camera.cockpit, harbor: false }),
+  a380: Object.freeze({ build: () => buildA380Mesh(A380.livery), eye: A380.camera.cockpit, harbor: false }),
   ship: Object.freeze({ build: buildShipMesh, eye: BRIDGE_EYE, harbor: true }),
   ferry: Object.freeze({ build: () => buildFerryMesh(FERRY.livery), eye: FERRY.camera.cockpit, harbor: true }),
 });
