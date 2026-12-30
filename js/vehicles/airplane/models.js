@@ -6,7 +6,7 @@
 // is the runtime allowlist in test/models.test.js ("feel only"), which fails on any key outside
 // PlaneFeel. The first spec is the default: today's box plane, unchanged.
 
-import { A350_CAMERA, AIRPLANE_CAMERA } from './camera.js';
+import { A350_CAMERA, A380_CAMERA, AIRPLANE_CAMERA } from './camera.js';
 
 /** @typedef {import('../../../types/contracts.js').ModelSpec<import('../../../types/contracts.js').AirplaneModelId, import('../../../types/contracts.js').PlaneFeel>} AirplaneSpec */
 
@@ -45,5 +45,32 @@ export const A350_1000 = Object.freeze(/** @satisfies {AirplaneSpec} */ ({
   }),
 }));
 
+/**
+ * The A380 (#148, PRD "Later phases"): a double-deck four-engine jumbo, bigger than the A350-1000.
+ * Its feel starts from the A350-1000's: it rolls in more slowly (bankRateDeg 32 against 36), turns a
+ * little wider at the same bank and speed (kTurn 2.55 against 2.6), pitches more gently (7 against
+ * 8 °/s) and gathers speed a little more slowly (speedTau 26 against 24), with the same top speed.
+ * kTurn cannot go much lower: at 2.5 the world-edge property in test/models-feel.test.js (90 m/s,
+ * full throttle, 1,000 m from the corner) carries the plane past the world edge. Every
+ * threshold the co-pilot, the gauges and the contact read stays the default's (Q3), and the golden
+ * pilot tuned for the box plane still finishes the mission with it (test/models-golden.test.js).
+ * It flies for a made-up airline. Not on the start screen until its guards pass (`available`).
+ */
+export const A380 = Object.freeze(/** @satisfies {AirplaneSpec} */ ({
+  id: 'a380',
+  vehicle: 'airplane',
+  available: false,
+  labelKey: 'model_a380',
+  card: 'assets/models/a380.svg',
+  feel: Object.freeze({ vMax: 100, speedTau: 26, pitchRateDeg: 7, bankRateDeg: 32, kTurn: 2.55 }),
+  camera: A380_CAMERA,
+  livery: Object.freeze({
+    nameKey: 'livery_moonWhaleAir',
+    // Moon-white body, night-blue trim, a yellow moon on the tail (a plain disc), dark blue windows.
+    // The `window` key is quoted for the core purity scan, as on the A350-1000's livery.
+    colors: Object.freeze({ body: 0xf5f7ff, trim: 0x3d5a9e, accent: 0xffd24a, 'window': 0x1f2d4f }),
+  }),
+}));
+
 /** Every airplane model, the default first. */
-export const AIRPLANE_SPECS = /** @type {readonly AirplaneSpec[]} */ ([AIRLINER, A350_1000]);
+export const AIRPLANE_SPECS = /** @type {readonly AirplaneSpec[]} */ ([AIRLINER, A350_1000, A380]);
