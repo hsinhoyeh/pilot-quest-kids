@@ -45,8 +45,9 @@ export const A380_CAMERA = Object.freeze({
 
 /**
  * The 747's camera offsets (#149). Its mesh (js/view/models/b747-mesh.js) is 18 m long and 18 m
- * across, between the A350-1000's 16 m and the A380's 20 m, so the outside views stand between
- * theirs; the eye sits up on the hump over the nose, where the 747's flight deck is.
+ * across; the outside views stand back far enough to keep all of it in frame
+ * (test/camera-pose.test.js, e2e/models.spec.js), and the eye sits up on the hump over the nose,
+ * where the 747's flight deck is.
  * @type {Readonly<import('../../../types/contracts.js').CameraOffsets>}
  */
 export const B747_CAMERA = Object.freeze({

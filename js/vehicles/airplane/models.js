@@ -85,7 +85,7 @@ export const A380 = Object.freeze(/** @satisfies {AirplaneSpec} */ ({
 export const B747 = Object.freeze(/** @satisfies {AirplaneSpec} */ ({
   id: 'b747',
   vehicle: 'airplane',
-  available: false,
+  available: true,
   labelKey: 'model_b747',
   card: 'assets/models/b747.svg',
   feel: Object.freeze({ vMax: 100, speedTau: 25, pitchRateDeg: 7.5, bankRateDeg: 34, kTurn: 2.7 }),
