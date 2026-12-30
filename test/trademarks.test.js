@@ -14,9 +14,9 @@ import { AIRLINES, OPERATORS, ZH_NAMES, LOGO_WORDS, MAKERS, EVERYDAY_BRANDS } fr
 
 register('./support/three-hook.js', import.meta.url);
 const THREE = await import('three');
-const { buildAircraftMesh } = await import('../js/view/aircraft-mesh.js');
-const { buildShipMesh } = await import('../js/view/ship-mesh.js');
 const { VEHICLE_MODELS, vehicleModel } = await import('../js/view/vehicle-models.js');
+const { A350_1000 } = await import('../js/vehicles/airplane/models.js');
+const { FERRY } = await import('../js/vehicles/ship/models.js');
 
 const DENY = [...AIRLINES, ...OPERATORS, ...ZH_NAMES];
 
@@ -212,17 +212,51 @@ function inspect(root) {
   return { names, materials };
 }
 
-test('no real name in a mesh name, and no mesh carries a texture', () => {
-  /** @type {[string, () => import('three').Object3D][]} */
-  const builds = [['aircraft', buildAircraftMesh], ['ship', buildShipMesh], ['a350-1000', VEHICLE_MODELS['a350-1000'].build], ['ferry', () => vehicleModel('ferry').build()]];
-  for (const [label, build] of builds) {
-    const { names, materials } = inspect(build());
-    assert.ok(names.includes(label), `${label}: the mesh is named ${label}`);
-    assert.ok(materials.length > 0, `${label}: the mesh has materials`);
-    for (const n of names) assert.deepEqual(hits(n), [], `${label}: object "${n}"`);
-    for (const m of materials) assert.equal(/** @type {import('three').MeshLambertMaterial} */ (m).map ?? null, null, `${label}: no texture map`);
+/** The ids of every model the view can draw. @returns {string[]} */
+const modelIds = () => Object.keys(VEHICLE_MODELS);
+
+test('every model in VEHICLE_MODELS is scanned: a floor on the count, and the aircraft, ship, A350 and ferry among them', () => {
+  const ids = modelIds();
+  assert.ok(ids.length >= 4, `at least 4 models, got ${ids.length}`);
+  for (const id of ['airplane', 'a350-1000', 'ship', 'ferry']) assert.ok(ids.includes(id), id);
+});
+
+test('no real name and no maker name in a mesh name of any model, and no mesh carries a texture', () => {
+  for (const id of modelIds()) {
+    const { names, materials } = inspect(vehicleModel(id).build());
+    assert.ok(names.some((n) => n !== ''), `${id}: the mesh has named objects, so the name scan has something to read`);
+    assert.ok(materials.length > 0, `${id}: the mesh has materials`);
+    for (const n of names) {
+      assert.deepEqual(hits(n), [], `${id}: object "${n}"`);
+      for (const maker of MAKERS) assert.ok(!wordRe(maker).test(norm(n)), `${id}: object "${n}" names ${maker}`);
+    }
+    for (const m of materials) assert.equal(/** @type {import('three').MeshLambertMaterial} */ (m).map ?? null, null, `${id}: no texture map`);
   }
   assert.ok(THREE.Object3D, 'the real three.js ran');
+});
+
+test('the maker rule catches a maker in a mesh name, joined or in any case', () => {
+  for (const n of ['Airbus', 'AirBUS', 'BOEING', 'wing-Cessna']) {
+    assert.ok(MAKERS.some((m) => wordRe(m).test(norm(n))), n);
+  }
+  for (const ok of ['fuselage', 'wing-left', 'a350-1000', 'fin']) {
+    assert.ok(!MAKERS.some((m) => wordRe(m).test(norm(ok))), ok);
+  }
+});
+
+test('every livery name of every model resolves in both languages and is not on the denylist', () => {
+  const liveries = [A350_1000.livery, FERRY.livery];
+  const named = liveries.filter((l) => l !== null);
+  assert.ok(named.length >= 2, 'the A350 and the ferry both carry a livery');
+  for (const l of named) {
+    const key = /** @type {keyof typeof EN} */ (l.nameKey);
+    for (const [lang, table] of /** @type {[string, Record<string, string>][]} */ ([['en', EN], ['zh-TW', ZH_TW]])) {
+      const value = table[key];
+      assert.ok(typeof value === 'string' && value.length > 0, `${lang}.${key} exists`);
+      assert.deepEqual(hits(value), [], `${lang}.${key}`);
+      for (const maker of MAKERS) assert.ok(!wordRe(maker).test(norm(value)), `${lang}.${key} names ${maker}`);
+    }
+  }
 });
 
 test('maker names appear only in model labels and the not-affiliated note', () => {
