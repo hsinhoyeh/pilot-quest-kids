@@ -42,3 +42,19 @@ export const A380_CAMERA = Object.freeze({
   // The A380 mesh: 20 m wing span, nose to tail -10 .. 10 m, wheels at y = 0, fin top 9 m.
   bounds: Object.freeze({ min: Object.freeze({ x: -10, y: 0, z: -10 }), max: Object.freeze({ x: 10, y: 9, z: 10 }) }),
 });
+
+/**
+ * The propeller plane's camera offsets (#150). Its mesh (js/view/models/prop-mesh.js) is about the
+ * box plane's size, so the side and top-down views stand where the box plane's do; the chase view
+ * stands 2 m farther back, which its 11 m wing needs to stay in frame when the plane banks. The eye
+ * sits just above the nose, in front of the high wing.
+ * @type {Readonly<import('../../../types/contracts.js').CameraOffsets>}
+ */
+export const PROP_CAMERA = Object.freeze({
+  cockpit: Object.freeze({ x: 0, y: 2.2, z: -2.2 }),
+  chase: Object.freeze({ ...AIRPLANE_CAMERA.chase, distance: 22 }),
+  side: AIRPLANE_CAMERA.side,
+  topDown: AIRPLANE_CAMERA.topDown,
+  // The propeller plane mesh: 11 m wing span, spinner tip to tail -4.5 .. 4 m, wheels at y = 0, fin top 2.9 m.
+  bounds: Object.freeze({ min: Object.freeze({ x: -5.5, y: 0, z: -4.5 }), max: Object.freeze({ x: 5.5, y: 2.9, z: 4 }) }),
+});

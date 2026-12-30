@@ -118,6 +118,7 @@ There are seven components. The first is the contract slice; the others build on
      | `airplane` (default, today's box plane) | none | n/a | today's 60 triangles |
      | `a350-1000` | `vMax 100`, `speedTau 24` (heavier: slower to speed up and slow down), `pitchRateDeg 8`, `bankRateDeg 36`, `kTurn 2.6` (wider, calmer turns) | n/a | twin-engine wide-body, about 16 m long and 16 m span (stylised, not to scale), ≤ 1,200 triangles |
      | `a380` (#148, tuned from the A350-1000) | `vMax 100`, `speedTau 26`, `pitchRateDeg 7`, `bankRateDeg 32` (slower to roll in), `kTurn 2.55` (a little wider: 2.5 carried the plane past the world edge from the corner start of the world-edge property) | n/a | double-deck four-engine jumbo, about 20 m long and 20 m span, fin top 9 m (stylised, not to scale), ≤ 1,200 triangles (716; worst scene 59,084 on the high tier) |
+     | `prop` (P1, #150) | `vMax 75` (gentler top speed), `speedTau 12` (quicker to speed up and slow down: rotate speed in about 9.2 s, `12·ln(75/35)`, and a short roll-out), `pitchRateDeg 8`, `bankRateDeg 30`, `kTurn 2.2` (gentler roll, wider turns) | n/a | high-wing single-engine plane with one propeller, about 8.5 m long and 11 m span, ≤ 1,200 triangles |
      | `ship` (default, today's cruise ship) | none | 40 × 10 (today's) | today's 220 triangles |
      | `ferry` | `vMax 18`, `speedTau 6` (quick), `maxTurnDeg 7`, `steerFloor 0.2` (tuned in M2, #190: 8 / 0.3 bumped the scripted child at liberty and bigben), `rudderRate 2`, `heelMaxDeg 3` | 30 × 8 | short high-sided car ferry, ≤ 2,000 triangles |
 
