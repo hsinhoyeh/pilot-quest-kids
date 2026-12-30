@@ -10,7 +10,7 @@ import { register } from 'node:module';
 
 import { EN, ZH_TW } from '../js/i18n/strings.js';
 import { ROOT } from './support/scan.js';
-import { AIRLINES, OPERATORS, ZH_NAMES, LOGO_WORDS, MAKERS } from './support/trademarks.js';
+import { AIRLINES, OPERATORS, ZH_NAMES, LOGO_WORDS, MAKERS, EVERYDAY_BRANDS } from './support/trademarks.js';
 
 register('./support/three-hook.js', import.meta.url);
 const THREE = await import('three');
@@ -20,27 +20,56 @@ const { VEHICLE_MODELS, vehicleModel } = await import('../js/view/vehicle-models
 
 const DENY = [...AIRLINES, ...OPERATORS, ...ZH_NAMES];
 
+/** Text as the matcher sees it: NFKC (non-breaking and full-width forms folded), invisible characters removed. @param {string} s @returns {string} */
+const norm = (s) => s.normalize('NFKC').replace(/[\u00ad\u200b-\u200d\u2060\ufeff]/g, '');
 /** @param {string} s @returns {string} */
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/** Whole-word, case-insensitive: a Latin name is not matched inside a longer word. @param {string} name @returns {RegExp} */
+/** Between two words of a Latin name: any run of spaces, hyphens, underscores or dots, or nothing. */
+const SEP = '[\\s\\-_.]*';
+/**
+ * Whole-word, case-insensitive: a Latin name is not matched inside a longer word, and its words may be
+ * joined by any separator or none (EVA-Air, EVAAir). Run it on norm(text).
+ * @param {string} name @returns {RegExp}
+ */
 const wordRe = (name) => (/[A-Za-z]/.test(name)
-  ? new RegExp(`(?<![A-Za-z0-9])${escapeRe(name)}(?![A-Za-z0-9])`, 'i')
+  ? new RegExp(`(?<![A-Za-z0-9])${name.split(/[\s-]+/).map(escapeRe).join(SEP)}(?![A-Za-z0-9])`, 'i')
   : new RegExp(escapeRe(name)));
 
+/** A Latin logo word as a whole word (an optional plural s); a non-Latin one as is. @param {string} w @returns {RegExp} */
+const logoRe = (w) => (/[A-Za-z]/.test(w) ? new RegExp(`(?<![A-Za-z])${escapeRe(w)}s?(?![A-Za-z])`) : new RegExp(escapeRe(w)));
+const LOGO_RES = LOGO_WORDS.map((w) => /** @type {[string, RegExp]} */ ([w, logoRe(w)]));
+
+/** The logo or livery words within 40 characters of a match, in lower case text. @param {string} text @param {RegExpExecArray} m @returns {string[]} */
+function logoWordsNear(text, m) {
+  const near = text.slice(Math.max(0, m.index - 40), m.index + m[0].length + 40).toLowerCase();
+  return LOGO_RES.filter(([, re]) => re.test(near)).map(([w]) => w);
+}
+
+/** Every match of a name in a text. @param {string} name @param {string} text @returns {RegExpExecArray[]} */
+function allMatches(name, text) {
+  const re = wordRe(name);
+  return [...text.matchAll(new RegExp(re.source, 'gi'))];
+}
+
 /**
- * The denylist hits in a text: every denied name, and every logo word within 40 characters of one.
- * @param {string} text
+ * The denylist hits in a text: every denied name, and every logo word within 40 characters of any
+ * occurrence of one. An everyday-word brand (Delta, United, Swiss) is a hit only with a logo word
+ * next to one of its occurrences.
+ * @param {string} raw
  * @returns {string[]}
  */
-function hits(text) {
+function hits(raw) {
+  const text = norm(raw);
   /** @type {string[]} */
   const found = [];
+  const add = (/** @type {string} */ h) => { if (!found.includes(h)) found.push(h); };
   for (const name of DENY) {
-    const m = wordRe(name).exec(text);
-    if (!m) continue;
-    found.push(name);
-    const near = text.slice(Math.max(0, m.index - 40), m.index + name.length + 40);
-    for (const w of LOGO_WORDS) if (near.toLowerCase().includes(w)) found.push(`${name} + ${w}`);
+    const ms = allMatches(name, text);
+    if (ms.length) add(name);
+    for (const m of ms) for (const w of logoWordsNear(text, m)) add(`${name} + ${w}`);
+  }
+  for (const name of EVERYDAY_BRANDS) {
+    for (const m of allMatches(name, text)) for (const w of logoWordsNear(text, m)) add(`${name} + ${w}`);
   }
   return found;
 }
@@ -71,7 +100,7 @@ function makersOutsideNote(readme) {
   const start = readme.indexOf('\n## Not affiliated');
   const next = start < 0 ? -1 : readme.indexOf('\n## ', start + 1);
   const rest = start < 0 ? readme : readme.slice(0, start) + (next < 0 ? '' : readme.slice(next));
-  return MAKERS.filter((m) => wordRe(m).test(rest));
+  return MAKERS.filter((m) => wordRe(m).test(norm(rest)));
 }
 
 /** @type {[string, string][]} */
@@ -91,6 +120,68 @@ test('the matcher: finds real names in any case, not look-alikes or this repo\'s
   for (const ok of ['Evaporate', 'Cathayan', 'banana', 'Fuji', 'Sydney', 'Eiffel', 'Taipei 101', 'delta', 'united we fly', 'a logo is a picture', '雪梨歌劇院', '富士山', 'Cloud Bunny Air', 'Bubble Ferry']) {
     assert.deepEqual(hits(ok), [], ok);
   }
+});
+
+test('the matcher: separator, spelling and width variants of a denied name are still hits', () => {
+  for (const v of ['EVA-Air', 'EVAAir', 'eva_air', 'EVA.Air', 'EVA\u00a0Air', 'EVA  Air', 'ＥＶＡ Ａｉｒ', 'E\u200bVA Air']) {
+    assert.deepEqual(hits(`fly ${v} now`), ['EVA Air'], JSON.stringify(v));
+  }
+  assert.deepEqual(hits('Air-France'), ['Air France']);
+  assert.deepEqual(hits('AirFrance'), ['Air France']);
+  assert.deepEqual(hits('Delta Airlines'), ['Delta Air Lines']);
+  assert.deepEqual(hits('Costa Cruises'), ['Costa Cruises']);
+  assert.deepEqual(hits('Swiss Air'), ['Swiss Air']);
+  // A variant is still whole-word: letters around it make it a different word.
+  for (const ok of ['evaairs', 'xevaair', 'cathayan', 'swiss airship']) assert.deepEqual(hits(ok), [], ok);
+});
+
+test('the matcher: simplified Chinese, other Taiwanese carriers, container lines', () => {
+  /** @type {[string, string][]} */
+  const cases = [['长荣', '长荣'], ['华航', '华航'], ['国泰航空', '国泰航空'], ['立榮航空', '立榮航空'], ['華信航空', '華信航空'], ['台灣虎航', '台灣虎航'], ['台湾虎航', '台湾虎航'],
+    ['Evergreen Marine', 'Evergreen Marine'], ['Yang Ming', 'Yang Ming'], ['yang-ming', 'Yang Ming'], ['COSCO', 'COSCO'], ['長榮海運', '長榮海運'], ['陽明海運', '陽明海運']];
+  for (const [text, name] of cases) assert.ok(hits(`a ${text} b`).includes(name), text);
+  for (const ok of ['evergreen tree', '陽明山', 'coscos']) assert.deepEqual(hits(ok), [], ok);
+});
+
+test('the matcher: a logo or livery word next to an everyday-word brand is a hit', () => {
+  assert.deepEqual(hits('the Delta logo'), ['Delta + logo']);
+  assert.deepEqual(hits('United livery of blue'), ['United + livery of']);
+  assert.deepEqual(hits('swiss 標誌'), ['Swiss + 標誌']);
+  assert.deepEqual(hits('the DELTA LOGO'), ['Delta + logo']);
+  // Without a logo word the everyday word is fine, and a logo word alone is fine.
+  for (const ok of ['delta', 'united we fly', 'swiss cheese', 'a logo is a picture', 'the delta of a river, and then a very long way across the whole wide world, a logo of a cat']) assert.deepEqual(hits(ok), [], ok);
+});
+
+test('the matcher: every occurrence of an everyday-word brand is checked, not the first only', () => {
+  assert.deepEqual(hits('const delta = 1;\n' + 'x'.repeat(100) + '\n// paint the Delta logo here'), ['Delta + logo']);
+  assert.deepEqual(hits('united we fly ' + 'y'.repeat(100) + ' the United livery of blue'), ['United + livery of']);
+  // A denied name's first occurrence has no logo word but a later one does.
+  assert.ok(hits('KLM is a name ' + 'z'.repeat(100) + ' the KLM logo').includes('KLM + logo'));
+});
+
+test('the matcher: every word of a multi-word name may be joined by any separator or none', () => {
+  for (const v of ['Hapag-Lloyd', 'Hapag Lloyd', 'HapagLloyd', 'hapag_lloyd']) assert.deepEqual(hits(`ship of ${v}`), ['Hapag-Lloyd'], v);
+  for (const [name, variants] of /** @type {[string, string[]][]} */ ([
+    ['China Airlines', ['China-Airlines', 'ChinaAirlines']],
+    ['Singapore Airlines', ['Singapore-Airlines', 'SingaporeAirlines']],
+    ['British Airways', ['British-Airways', 'BritishAirways']],
+    ['Royal Caribbean', ['Royal-Caribbean', 'RoyalCaribbean']],
+    ['Brittany Ferries', ['Brittany-Ferries', 'BrittanyFerries']],
+    ['Washington State Ferries', ['Washington-State-Ferries', 'WashingtonStateFerries']],
+    ['Staten Island Ferry', ['Staten-Island-Ferry', 'StatenIslandFerry']],
+    ['Viking Line', ['Viking-Line', 'VikingLine']],
+  ])) for (const v of variants) assert.deepEqual(hits(`a ${v} b`), [name], v);
+});
+
+test('the matcher: a Latin logo word is a whole word, not a piece of another word', () => {
+  for (const ok of ['united states; logout', 'swiss analogous', 'delta catalogue', 'delta biology']) assert.deepEqual(hits(ok), [], ok);
+  assert.deepEqual(hits('the Delta logos'), ['Delta + logo']);
+  assert.deepEqual(hits('Delta-logo'), ['Delta + logo']);
+});
+
+test('the matcher: makers include the small-plane makers, in variant spellings', () => {
+  for (const m of ['Cessna', 'Piper', 'Embraer', 'Bombardier']) assert.ok(MAKERS.includes(m), m);
+  assert.deepEqual(makersOutsideNote('# R\n\n## Models\n\nCessna and EMBRAER\n'), ['Cessna', 'Embraer']);
 });
 
 test('no real airline or operator name or logo in a shipped file', () => {
@@ -138,7 +229,7 @@ test('maker names appear only in model labels and the not-affiliated note', () =
   const allowedKey = (/** @type {string} */ k) => /^(en|zh-TW)\.(model_|about_notAffiliated$)/.test(k);
   for (const [key, value] of ALL_STRINGS) {
     if (allowedKey(key)) continue;
-    for (const maker of MAKERS) assert.ok(!wordRe(maker).test(value), `${key} names ${maker}`);
+    for (const maker of MAKERS) assert.ok(!wordRe(maker).test(norm(value)), `${key} names ${maker}`);
   }
   // The files: the strings file only on its allowed keys' lines; no other shipped file at all.
   for (const file of SHIPPED) {
@@ -146,7 +237,7 @@ test('maker names appear only in model labels and the not-affiliated note', () =
     if (rel(file) === join('js', 'i18n', 'strings.js')) {
       text = text.split('\n').filter((l) => !/^\s*(model_|about_notAffiliated)/.test(l)).join('\n');
     }
-    for (const maker of MAKERS) assert.ok(!wordRe(maker).test(text), `${rel(file)} names ${maker}`);
+    for (const maker of MAKERS) assert.ok(!wordRe(maker).test(norm(text)), `${rel(file)} names ${maker}`);
   }
   // The README: only inside the note's own section.
   assert.deepEqual(makersOutsideNote(README), [], 'README names a maker outside its "Not affiliated" section');
