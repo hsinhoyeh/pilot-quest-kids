@@ -108,6 +108,12 @@ test('it pitches faster than the A380', () => {
   assert.ok(pitchJumbo > pitchBig, `pitch after 0.4 s: ${(pitchJumbo / DEG).toFixed(2)}° vs the A380's ${(pitchBig / DEG).toFixed(2)}°`);
 });
 
+test('it has the same top speed as the A380: 100 m/s', () => {
+  assert.ok(entry && a380);
+  assert.equal(/** @type {import('../types/contracts.js').PlaneFeel} */ (entry.spec.feel).vMax, 100);
+  assert.equal(/** @type {import('../types/contracts.js').PlaneFeel} */ (a380.spec.feel).vMax, 100);
+});
+
 test('on the runway at full throttle it gathers speed faster than the A380 and more slowly than the default', () => {
   assert.ok(entry && a380);
   const runway = (/** @type {PlaneModule} */ m) => hold(m, /** @type {PlaneState} */ (m.spawn(HOME_RUNWAY_START)), 8, { throttle: 1 }).speed;
@@ -163,7 +169,8 @@ test('it reads as a hump-nose jumbo: a round fuselage, a hump over its front wit
 
   const hump = part('hump');
   const length = fuselage.max.z - fuselage.min.z;
-  assert.ok(hump.max.y - fuselage.max.y >= 0.5, `the hump rises ${(hump.max.y - fuselage.max.y).toFixed(2)} m over the fuselage`);
+  const rise = hump.max.y - fuselage.max.y;
+  assert.ok(Math.abs(rise - 0.7) < 0.01, `the hump rises 0.7 m over the fuselage (${rise.toFixed(3)} m)`);
   assert.ok(hump.max.z <= fuselage.min.z + 0.55 * length, `the hump ends ${(hump.max.z - fuselage.min.z).toFixed(1)} m behind the nose, in the front half of ${length.toFixed(1)} m`);
   assert.ok(hump.max.z - hump.min.z >= 0.3 * length, `the hump runs ${(hump.max.z - hump.min.z).toFixed(1)} m`);
   assert.ok(hump.max.x - hump.min.x < width, 'the hump is narrower than the fuselage');

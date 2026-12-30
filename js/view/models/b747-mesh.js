@@ -16,7 +16,7 @@ const GEAR_GREY = 0x9aa3ad;
 const FUSELAGE_Y = 2.4;    // the fuselage's centre line
 const FUSELAGE_R = 1.05;   // its radius (round: one deck)
 const HUMP_Y = 3.35;       // the hump's centre line
-const HUMP_R = 0.8;        // its radius: its top is 0.65 m over the fuselage's
+const HUMP_R = 0.8;        // its radius: its top is 0.7 m over the fuselage's
 const SEGMENTS = 16;
 
 /** @param {number} color */
