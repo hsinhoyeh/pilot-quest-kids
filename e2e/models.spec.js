@@ -9,11 +9,13 @@
 // reload. A screenshot is taken at every step (test-results/ and attached to the report).
 //
 // The in-frame tests read the page's real three camera (the snapshot's `rendered` matrices, as
-// ship-views.spec.js does) and use literal sizes written out below, not the app's own numbers:
-// a wrong camera offset must fail. That the drawn mesh fits its declared bounds is held in Node
+// ship-views.spec.js does) and use the literal sizes of test/support/model-bounds.js, not the
+// app's own numbers: a wrong camera offset must fail. Every model (the little plane, the
+// A350-1000, the cruise ship and the ferry) is checked in every view. That the drawn mesh fits its declared bounds is held in Node
 // (test/camera-pose.test.js, "the declared mesh bounds contain the mesh the view draws", and the
 // ferry hull tests), not here.
 import { expect, test } from '@playwright/test';
+import { MODEL_BOUNDS } from '../test/support/model-bounds.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
 /** @typedef {import('../js/app/test-hook.js').TestApi} TestApi */
@@ -416,22 +418,13 @@ const EDGE = 0.95;
 /** The mesh's box must fill at least this fraction of the picture's height or width (not a speck). */
 const MIN_FILL = 0.12;
 
-/**
- * The models under test, with their sizes written out as literals (metres; local x right, y up,
- * z ahead for the test's own frame): the A350-1000 is 16 m long, 16 m across the wings, wheels
- * at 0 and fin top at 7 m; the ferry is 60 m × 16 m with a 10 m pointed bow, keel 3 m down,
- * open deck 9 m up and mast top 22 m up. The views in the button's order from where each flight
- * starts (the airplane in the cockpit, the ship in chase).
- */
-const MODELS = {
-  'a350-1000': { query: 'mode=mission&model=a350-1000', halfLength: 8, halfBeam: 8, low: 0, high: 7, first: 'cockpit', cycle: ['chase', 'side', 'top-down', 'cockpit'] },
-  ferry: { query: 'mode=mission&model=ferry', halfLength: 30, halfBeam: 8, low: -3, high: 22, first: 'chase', cycle: ['side', 'top-down', 'cockpit', 'chase'] },
-};
+/** The sizes and views of every model: literals in test/support/model-bounds.js. */
+const MODELS = MODEL_BOUNDS;
 
 /**
  * The eight corners of the model's box in the world (sim axes: x east, y up, z north; heading
  * clockwise from north).
- * @param {typeof MODELS[keyof typeof MODELS]} m
+ * @param {import('../test/support/model-bounds.js').ModelBounds} m
  * @param {V3} pos
  * @param {number} heading
  * @returns {V3[]}
@@ -441,9 +434,9 @@ function corners(m, pos, heading) {
   const c = Math.cos(heading);
   /** @type {V3[]} */
   const out = [];
-  for (const right of [-m.halfBeam, m.halfBeam]) {
-    for (const ahead of [-m.halfLength, m.halfLength]) {
-      for (const up of [m.low, m.high]) {
+  for (const right of m.right) {
+    for (const ahead of m.ahead) {
+      for (const up of m.up) {
         out.push({ x: pos.x + right * c + ahead * s, y: pos.y + up, z: pos.z - right * s + ahead * c });
       }
     }
@@ -470,15 +463,20 @@ function project(cam, points) {
 }
 
 /**
- * Whether a spot, `right` of the centreline and `ahead` of the centre, is over the ferry's
- * 60 m × 16 m outline with its pointed 10 m bow.
+ * Whether a spot, `right` of the centreline and `ahead` of the centre, is over a ship's outline:
+ * the rectangle of the model's box, narrowing in a straight line to a point over the last `bow`
+ * metres at the front.
+ * @param {import('../test/support/model-bounds.js').ModelBounds} m
  * @param {number} right
  * @param {number} ahead
  */
-function onFerry(right, ahead) {
-  if (Math.abs(ahead) > 30 || Math.abs(right) > 8 + TIP_EPSILON) return false;
-  if (ahead <= 20) return true;
-  return Math.abs(right) <= (8 * (30 - ahead)) / 10 + TIP_EPSILON;
+function onHull(m, right, ahead) {
+  const halfBeam = m.right[1];
+  const front = m.ahead[1];
+  if (ahead < m.ahead[0] || ahead > front || Math.abs(right) > halfBeam + TIP_EPSILON) return false;
+  const bow = m.bow ?? 0;
+  if (bow === 0 || ahead <= front - bow) return true;
+  return Math.abs(right) <= (halfBeam * (front - ahead)) / bow + TIP_EPSILON;
 }
 
 for (const [id, m] of Object.entries(MODELS)) {
@@ -487,7 +485,7 @@ for (const [id, m] of Object.entries(MODELS)) {
     const errors = [];
     page.on('console', (e) => { if (e.type() === 'error') errors.push(e.text()); });
     page.on('pageerror', (e) => errors.push(String(e)));
-    await page.goto(`/?test=1&${m.query}`);
+    await page.goto(`/?test=1&mode=mission&model=${id}`);
     await expect(page.locator('#flight')).toHaveAttribute('data-model', id);
     await page.waitForFunction(() => 'pqk' in window);
     let shot = 0;
@@ -513,15 +511,17 @@ for (const [id, m] of Object.entries(MODELS)) {
       if (view === 'cockpit') {
         // The eye is inside the model's box (and over the hull outline for the ferry), and
         // part of the model is in the picture.
-        expect(Math.abs(right), `cockpit: the eye is ${right.toFixed(1)} m off the centreline`).toBeLessThan(m.halfBeam);
-        expect(Math.abs(ahead), `cockpit: the eye is ${ahead.toFixed(1)} m along the model`).toBeLessThan(m.halfLength);
-        expect(up, `cockpit: the eye is ${up.toFixed(1)} m up`).toBeGreaterThan(m.low);
-        expect(up, `cockpit: the eye is ${up.toFixed(1)} m up`).toBeLessThan(m.high);
-        if (id === 'ferry') expect(onFerry(right, ahead), `cockpit: the eye (${right.toFixed(1)} right, ${ahead.toFixed(1)} ahead) is over the ferry's outline`).toBe(true);
+        expect(right, `cockpit: the eye is ${right.toFixed(1)} m off the centreline`).toBeGreaterThan(m.right[0]);
+        expect(right, `cockpit: the eye is ${right.toFixed(1)} m off the centreline`).toBeLessThan(m.right[1]);
+        expect(ahead, `cockpit: the eye is ${ahead.toFixed(1)} m along the model`).toBeGreaterThan(m.ahead[0]);
+        expect(ahead, `cockpit: the eye is ${ahead.toFixed(1)} m along the model`).toBeLessThan(m.ahead[1]);
+        expect(up, `cockpit: the eye is ${up.toFixed(1)} m up`).toBeGreaterThan(m.up[0]);
+        expect(up, `cockpit: the eye is ${up.toFixed(1)} m up`).toBeLessThan(m.up[1]);
+        if (m.bow !== null) expect(onHull(m, right, ahead), `cockpit: the eye (${right.toFixed(1)} right, ${ahead.toFixed(1)} ahead) is over the hull's outline`).toBe(true);
         // The middle of the model's front edge (the nose, the bow) is in front of the eye and in the picture.
         const sn = Math.sin(snap.vehicle.heading);
         const cs = Math.cos(snap.vehicle.heading);
-        const front = { x: snap.vehicle.pos.x + m.halfLength * sn, y: snap.vehicle.pos.y + (m.low + m.high) / 2, z: snap.vehicle.pos.z + m.halfLength * cs };
+        const front = { x: snap.vehicle.pos.x + m.ahead[1] * sn, y: snap.vehicle.pos.y + (m.up[0] + m.up[1]) / 2, z: snap.vehicle.pos.z + m.ahead[1] * cs };
         const [p] = project(rendered, [front]);
         expect(p, 'cockpit: the front of the model is in front of the eye').not.toBeNull();
         expect(Math.abs(p?.x ?? 9), 'cockpit: the front of the model is inside the picture sideways').toBeLessThanOrEqual(1);
@@ -555,7 +555,7 @@ for (const [id, m] of Object.entries(MODELS)) {
   for (const tier of ['high', 'low']) {
     test(`${id} (${tier} tier): flies a few seconds with no console error and no request to another origin`, async ({ page, baseURL }) => {
       const seen = watch(page, baseURL);
-      await page.goto(`/?test=1&${m.query}&tier=${tier}`);
+      await page.goto(`/?test=1&mode=mission&model=${id}&tier=${tier}`);
       await expect(page.locator('#flight')).toHaveAttribute('data-model', id);
       await page.waitForFunction(() => 'pqk' in window);
       const snap = await advance(page, 3);
