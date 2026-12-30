@@ -15,8 +15,8 @@ import { AIRLINES, OPERATORS, ZH_NAMES, LOGO_WORDS, MAKERS, EVERYDAY_BRANDS } fr
 register('./support/three-hook.js', import.meta.url);
 const THREE = await import('three');
 const { VEHICLE_MODELS, vehicleModel } = await import('../js/view/vehicle-models.js');
-const { A350_1000 } = await import('../js/vehicles/airplane/models.js');
-const { FERRY } = await import('../js/vehicles/ship/models.js');
+const { AIRPLANE_SPECS } = await import('../js/vehicles/airplane/models.js');
+const { SHIP_SPECS } = await import('../js/vehicles/ship/models.js');
 
 const DENY = [...AIRLINES, ...OPERATORS, ...ZH_NAMES];
 
@@ -245,9 +245,9 @@ test('the maker rule catches a maker in a mesh name, joined or in any case', () 
 });
 
 test('every livery name of every model resolves in both languages and is not on the denylist', () => {
-  const liveries = [A350_1000.livery, FERRY.livery];
+  const liveries = [...AIRPLANE_SPECS, ...SHIP_SPECS].map((spec) => spec.livery);
   const named = liveries.filter((l) => l !== null);
-  assert.ok(named.length >= 2, 'the A350 and the ferry both carry a livery');
+  assert.ok(named.length >= 2, 'at least two models carry a livery');
   for (const l of named) {
     const key = /** @type {keyof typeof EN} */ (l.nameKey);
     for (const [lang, table] of /** @type {[string, Record<string, string>][]} */ ([['en', EN], ['zh-TW', ZH_TW]])) {
