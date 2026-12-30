@@ -215,10 +215,10 @@ function inspect(root) {
 /** The ids of every model the view can draw. @returns {string[]} */
 const modelIds = () => Object.keys(VEHICLE_MODELS);
 
-test('every model in VEHICLE_MODELS is scanned: a floor on the count, and the aircraft, ship, A350, A380 and ferry among them', () => {
+test('every model in VEHICLE_MODELS is scanned: a floor on the count, and the aircraft, ship, A350, A380, 747 and ferry among them', () => {
   const ids = modelIds();
-  assert.ok(ids.length >= 5, `at least 5 models, got ${ids.length}`);
-  for (const id of ['airplane', 'a350-1000', 'a380', 'ship', 'ferry']) assert.ok(ids.includes(id), id);
+  assert.ok(ids.length >= 6, `at least 6 models, got ${ids.length}`);
+  for (const id of ['airplane', 'a350-1000', 'a380', 'b747', 'ship', 'ferry']) assert.ok(ids.includes(id), id);
 });
 
 test('no real name and no maker name in a mesh name of any model, and no mesh carries a texture', () => {
@@ -247,7 +247,7 @@ test('the maker rule catches a maker in a mesh name, joined or in any case', () 
 test('every livery name of every model resolves in both languages and is not on the denylist', () => {
   const liveries = [...AIRPLANE_SPECS, ...SHIP_SPECS].map((spec) => spec.livery);
   const named = liveries.filter((l) => l !== null);
-  assert.ok(named.length >= 3, 'at least three models carry a livery');
+  assert.ok(named.length >= 4, 'at least four models carry a livery');
   for (const l of named) {
     const key = /** @type {keyof typeof EN} */ (l.nameKey);
     for (const [lang, table] of /** @type {[string, Record<string, string>][]} */ ([['en', EN], ['zh-TW', ZH_TW]])) {
