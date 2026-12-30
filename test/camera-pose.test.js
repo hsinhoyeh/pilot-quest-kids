@@ -22,6 +22,8 @@ const { COCKPIT_EYE, buildAircraftMesh } = await import('../js/view/aircraft-mes
 const { BRIDGE_EYE, buildShipMesh } = await import('../js/view/ship-mesh.js');
 const { vehicleModel } = await import('../js/view/vehicle-models.js');
 const { REGISTRY } = await import('../js/vehicles/registry.js');
+const { A350_1000 } = await import('../js/vehicles/airplane/models.js');
+const { FERRY } = await import('../js/vehicles/ship/models.js');
 
 /** @typedef {import('../types/contracts.js').BaseVehicleState} BaseVehicleState */
 /** @typedef {import('../types/contracts.js').CameraPose} CameraPose */
@@ -243,6 +245,14 @@ test('each vehicle declares its camera offsets next to its modelId; the view rea
   // Today's values, unchanged: this slice draws nothing new.
   assert.deepEqual({ ...COCKPIT_EYE }, { x: 0, y: 2.5, z: -2.6 });
   assert.deepEqual({ ...BRIDGE_EYE }, { x: 0, y: 17.5, z: -11.5 });
+});
+
+test('the A350-1000 cockpit eye and the ferry bridge eye are pinned by literals (#197)', () => {
+  // Literals, not read back from the specs: moving either eye (say the A350's to the tail) turns this red.
+  assert.deepEqual({ ...A350_1000.camera.cockpit }, { x: 0, y: 3.4, z: -6.4 });
+  assert.deepEqual({ ...FERRY.camera.cockpit }, { x: 0, y: 15.5, z: -10 });
+  assert.equal(vehicleModel('a350-1000').eye, A350_1000.camera.cockpit, 'the view draws from the same eye');
+  assert.equal(vehicleModel('ferry').eye, FERRY.camera.cockpit, 'the view draws from the same eye');
 });
 
 test('the declared mesh bounds contain the mesh the view draws', () => {
