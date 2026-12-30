@@ -215,10 +215,10 @@ function inspect(root) {
 /** The ids of every model the view can draw. @returns {string[]} */
 const modelIds = () => Object.keys(VEHICLE_MODELS);
 
-test('every model in VEHICLE_MODELS is scanned: a floor on the count, and the aircraft, ship, A350 and ferry among them', () => {
+test('every model in VEHICLE_MODELS is scanned: a floor on the count, and the aircraft, ship, A350, propeller plane and ferry among them', () => {
   const ids = modelIds();
-  assert.ok(ids.length >= 4, `at least 4 models, got ${ids.length}`);
-  for (const id of ['airplane', 'a350-1000', 'ship', 'ferry']) assert.ok(ids.includes(id), id);
+  assert.ok(ids.length >= 5, `at least 5 models, got ${ids.length}`);
+  for (const id of ['airplane', 'a350-1000', 'prop', 'ship', 'ferry']) assert.ok(ids.includes(id), id);
 });
 
 test('no real name and no maker name in a mesh name of any model, and no mesh carries a texture', () => {
