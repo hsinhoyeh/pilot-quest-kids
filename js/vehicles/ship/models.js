@@ -117,7 +117,7 @@ const TUG_CAMERA = (() => {
 export const TUG = Object.freeze(/** @satisfies {ShipSpec} */ ({
   id: 'tug',
   vehicle: 'ship',
-  available: false,
+  available: true,
   labelKey: 'model_tug',
   card: 'assets/models/tug.svg',
   feel: Object.freeze({ maxTurnDeg: 8, steerFloor: 0.2, rudderRate: 2 }),

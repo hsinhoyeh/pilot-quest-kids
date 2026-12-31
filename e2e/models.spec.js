@@ -276,7 +276,7 @@ test('pick the ship and the ferry, sail to a dock for a stamp; the ferry is reme
 
   // 2. The ship card brings its own model row; the cruise ship is pressed, then the ferry.
   await page.locator('.vehicle-card[data-vehicle="ship"]').click();
-  await expect(page.locator('#start .model-card')).toHaveCount(2);
+  await expect(page.locator('#start .model-card')).toHaveCount(3); // the cruise ship, the ferry and the tugboat
   expect(await pressedModel(page)).toBe('ship');
   await page.locator('#start .model-card[data-model="ferry"]').click();
   await expect(page.locator('#start .model-card[data-model="ferry"]')).toHaveAttribute('aria-pressed', 'true');
