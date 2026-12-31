@@ -111,8 +111,20 @@ test('its camera bounds come from its hull (±8 m across, ±36 m along), reach i
   assert.ok(o);
   assert.deepEqual([o.bounds.min.x, o.bounds.max.x, o.bounds.min.z, o.bounds.max.z], [-8, 8, -36, 36]);
   assert.deepEqual([o.bounds.min.y, o.bounds.max.y], [-3, 31]);
-  assert.deepEqual({ ...entry.spec.camera.cockpit }, { x: 0, y: 9, z: 27 });
+  assert.deepEqual({ ...entry.spec.camera.cockpit }, { x: -2.5, y: 9, z: 27 });
   assert.equal(vehicleModel(ID).eye, entry.spec.camera.cockpit, 'the view draws from the same eye');
+});
+
+test('its outside views are the cruise ship\'s, not scaled down to its shorter hull (its masts stand higher)', () => {
+  assert.ok(entry);
+  const o = entry.spec.camera;
+  // The cruise ship's views (js/vehicles/ship/camera.js on 9143a89), written out.
+  assert.deepEqual({ ...o.chase }, { distance: 110, azimuthDeg: 180, elevationDeg: 12, lookUp: 26 });
+  assert.deepEqual({ ...o.side }, { distance: 120, azimuthDeg: -90, elevationDeg: 10, lookUp: 8 });
+  assert.deepEqual({ ...o.topDown }, { distance: 260, azimuthDeg: 180, elevationDeg: 90, lookUp: 0 });
+  const c = /** @type {NonNullable<typeof SHIP.cameraOffsets>} */ (SHIP.cameraOffsets);
+  assert.deepEqual([o.chase, o.side, o.topDown].map((v) => ({ ...v })), [c.chase, c.side, c.topDown].map((v) => ({ ...v })), 'the same as the cruise ship\'s');
+  assert.ok(o.bounds.max.y > c.bounds.max.y, `its mast top ${o.bounds.max.y} m stands above the cruise ship's ${c.bounds.max.y} m`);
 });
 
 // ---- the feel: slow and forgiving next to the cruise ship; the sails are only drawn --------------
@@ -278,7 +290,13 @@ test('it reads as a tall ship: three masts taller than the hull is wide, square 
   for (const s of sails) assert.ok(box(s).min.y > deck + 1, `${s.name}: above the deck`);
   const yards = meshesOf(part('yards'));
   assert.ok(yards.length >= 9, `a yard over each square sail: ${yards.length}`);
-  assert.ok(Math.max(...yards.map((y) => box(y).max.x - box(y).min.x)) >= 14, 'the widest yard spans most of the beam');
+  const yardLength = (/** @type {import('three').Mesh} */ y) => /** @type {import('three').BoxGeometry} */ (y.geometry).parameters.width;
+  assert.ok(Math.max(...yards.map(yardLength)) >= 14, 'the longest yard spans most of the beam');
+  // Braced round, as in a picture of a tall ship: seen from the side, each square sail shows its face.
+  for (const s of sails.filter((x) => x.name !== 'jib')) {
+    const b = box(s);
+    assert.ok(b.max.z - b.min.z > 2, `${s.name}: ${(b.max.z - b.min.z).toFixed(1)} m deep, so it shows from the side`);
+  }
 
   // Seen from astern at mid-mast height, the sails fill the view: a ray along -z meets a sail first.
   const hit = new THREE.Raycaster(new THREE.Vector3(3, 18, 80), new THREE.Vector3(0, 0, -1)).intersectObject(mesh, true)[0];
@@ -294,6 +312,7 @@ test('it reads as a tall ship: three masts taller than the hull is wide, square 
   const eye = /** @type {NonNullable<typeof entry>} */ (entry).spec.camera.cockpit;
   const lowestSail = Math.min(...sails.filter((s) => s.name !== 'jib').map((s) => box(s).min.y));
   assert.ok(eye.z >= quarterdeck.min.z && eye.z <= quarterdeck.max.z && eye.y > quarterdeck.max.y, 'the helm eye stands on the quarterdeck');
+  assert.ok(Math.abs(eye.x) >= 2, 'beside the centreline, so the mizzen mast does not stand in the middle of the picture');
   assert.ok(eye.y < lowestSail, `and looks forward under the sails (eye ${eye.y} m, lowest sail ${lowestSail.toFixed(1)} m)`);
 });
 

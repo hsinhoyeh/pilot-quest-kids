@@ -83,11 +83,12 @@ const TALL_SHIP_HULL = Object.freeze({ halfLength: 36, halfBeam: 8 });
  * against 25 m), so the outside views are the cruise ship's (camera.js), not scaled down to the
  * shorter hull. The mesh bounds are the hull's sides, bow and stern, keel 3 m down and the main
  * mast top 31 m up (js/view/models/tallship-mesh.js). The captain's eye is at the helm on the
- * quarterdeck aft, looking forward under the sails.
+ * quarterdeck aft, 2.5 m to port of the centreline (so the mizzen mast is not in the middle of the
+ * picture), looking forward under the sails.
  * @type {Readonly<import('../../../types/contracts.js').CameraOffsets>}
  */
 const TALL_SHIP_CAMERA = Object.freeze({
-  cockpit: Object.freeze({ x: 0, y: 9, z: 27 }),
+  cockpit: Object.freeze({ x: -2.5, y: 9, z: 27 }),
   chase: SHIP_CAMERA.chase,
   side: SHIP_CAMERA.side,
   topDown: SHIP_CAMERA.topDown,
@@ -110,7 +111,7 @@ const TALL_SHIP_CAMERA = Object.freeze({
 export const TALL_SHIP = Object.freeze(/** @satisfies {ShipSpec} */ ({
   id: 'tallship',
   vehicle: 'ship',
-  available: false,
+  available: true,
   labelKey: 'model_tallship',
   card: 'assets/models/tallship.svg',
   feel: Object.freeze({ speedTau: 10, steerFloor: 0.3, rudderRate: 1.2, heelMaxDeg: 3 }),

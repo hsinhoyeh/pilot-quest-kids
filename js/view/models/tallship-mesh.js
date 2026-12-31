@@ -17,13 +17,20 @@ import { bow, box, mesh } from '../ship-mesh.js';
 /** The deck's grey: the neutral beside the livery. */
 const DECK = 0xbfc5cc;
 
+/**
+ * How far the yards are braced round, in radians (about 26°), as on a tall ship in a picture: the
+ * square sails then show their faces from the side view as well as from astern. Drawn only; the
+ * sim has no wind.
+ */
+const BRACE = 0.45;
+
 /** The top of the hull's stripe, metres above the waterline: the deck sits on it. */
 const DECK_Y = 4.2;
 
 /**
  * The masts: where each stands along the deck (z), its top, and its three square sails, each
- * [bottom, top, width] in metres. The widest yard (the main course's, 15.6 m) stays inside the
- * 16 m beam.
+ * [bottom, top, width] in metres. The widest yard (the main course's, 15.6 m long) stays inside the
+ * 16 m beam, braced or not.
  */
 /** @type {ReadonlyArray<{ name: string; z: number; top: number; sails: ReadonlyArray<readonly [number, number, number]> }>} */
 const MASTS = Object.freeze([
@@ -63,10 +70,11 @@ export function buildTallShipMesh(livery = TALL_SHIP.livery) {
   quarterdeck.name = 'quarterdeck';
   quarterdeck.add(box(B - 1, 2.4, 12, c.trim, 0, DECK_Y + 0.2 + 1.2, 29));   // 4.4 to 6.8 m, z 23 to 35
   quarterdeck.add(box(B - 0.8, 0.6, 12.2, c.window, 0, 5.8, 29));
-  quarterdeck.add(box(1.2, 1.2, 0.3, c.window, 0, 7.4, 25));                 // the wheel, in front of the helm
+  quarterdeck.add(box(1.2, 1.2, 0.3, c.window, -2.5, 7.4, 25));              // the wheel, in front of the helm eye
   ship.add(quarterdeck);
 
-  // Masts, yards and square sails. Each sail hangs just forward of its mast, a yard along its top.
+  // Masts, yards and square sails. Each sail hangs just forward of its mast, a yard along its top,
+  // both braced round by BRACE.
   const masts = new THREE.Group();
   masts.name = 'masts';
   const yards = new THREE.Group();
@@ -80,9 +88,11 @@ export function buildTallShipMesh(livery = TALL_SHIP.livery) {
     masts.add(mast);
     m.sails.forEach(([bottom, top, width], i) => {
       const sail = box(width, top - bottom, 0.3, c.body, 0, (bottom + top) / 2, m.z - 0.7);
+      sail.rotation.y = BRACE;
       sail.name = `${m.name}-sail-${i}`;
       sails.add(sail);
       const yard = box(width + 0.6, 0.35, 0.35, c.window, 0, top + 0.1, m.z - 0.7);
+      yard.rotation.y = BRACE;
       yard.name = `${m.name}-yard-${i}`;
       yards.add(yard);
     });
