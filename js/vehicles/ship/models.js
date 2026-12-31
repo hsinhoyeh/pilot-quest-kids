@@ -75,5 +75,58 @@ export const FERRY = Object.freeze(/** @satisfies {ShipSpec} */ ({
   }),
 }));
 
+/** The container ship's hull, half sizes in metres: 76 m × 18 m, no longer and no wider than the cruise ship (owner, #216). */
+const CONTAINER_HULL = Object.freeze({ halfLength: 38, halfBeam: 9 });
+
+/**
+ * The container ship's views, from its hull: the cruise ship's views (camera.js) scaled by the
+ * ratio of the hulls' half lengths (38 / 40), and the mesh bounds the hull's sides, bow and stern,
+ * keel 3.5 m down and mast top 24 m up (js/view/models/container-mesh.js). The bridge is aft, as
+ * on a real container ship, so the captain's eye looks forward over the stacked boxes.
+ * @type {Readonly<import('../../../types/contracts.js').CameraOffsets>}
+ */
+const CONTAINER_CAMERA = (() => {
+  const k = CONTAINER_HULL.halfLength / 40;
+  /** @param {import('../../../types/contracts.js').OrbitOffset} o @returns {import('../../../types/contracts.js').OrbitOffset} */
+  const scaled = (o) => Object.freeze({ ...o, distance: o.distance * k, lookUp: o.lookUp * k });
+  return Object.freeze({
+    /** The captain's eye in the bridge aft, above the container stacks. */
+    cockpit: Object.freeze({ x: 0, y: 19.5, z: 22 }),
+    chase: scaled(SHIP_CAMERA.chase),
+    side: scaled(SHIP_CAMERA.side),
+    topDown: scaled(SHIP_CAMERA.topDown),
+    bounds: Object.freeze({
+      min: Object.freeze({ x: -CONTAINER_HULL.halfBeam, y: -3.5, z: -CONTAINER_HULL.halfLength }),
+      max: Object.freeze({ x: CONTAINER_HULL.halfBeam, y: 24, z: CONTAINER_HULL.halfLength }),
+    }),
+  });
+})();
+
+/**
+ * The container ship (P1, #151): slow and steady. Next to the cruise ship it has the same top
+ * speed (16 m/s), gathers way and loses it more slowly (speedTau 10 against 8), turns more slowly
+ * at full speed (5 against 6 °/s) and heels less (1° against 2°); stopped, its bow thruster turns
+ * it a little faster (1.6 against 1.5 °/s). Its hull (76 m × 18 m) is shorter and narrower than the
+ * cruise ship's. The same co-pilot, gauge zones and docks. A lower top speed (14 or 15 m/s) was
+ * tried first: the ship fuzz then met the shore too rarely to pass its "not vacuous" floors
+ * (test/ship-fuzz.test.js), so the top speed stays the cruise ship's. It sails for the made-up "Crayon Turtle Cargo 蠟筆龜貨運" (a purple hull, a cream
+ * bridge, a yellow rail and funnel band, boxes in plain crayon colours with no text on them).
+ */
+export const CONTAINER_SHIP = Object.freeze(/** @satisfies {ShipSpec} */ ({
+  id: 'container',
+  vehicle: 'ship',
+  available: true,
+  labelKey: 'model_container',
+  card: 'assets/models/container.svg',
+  feel: Object.freeze({ speedTau: 10, maxTurnDeg: 5, steerFloor: 0.32, heelMaxDeg: 1 }),
+  hull: CONTAINER_HULL,
+  camera: CONTAINER_CAMERA,
+  livery: Object.freeze({
+    nameKey: 'livery_crayonTurtleCargo',
+    // 'window' is quoted: the core-purity scan (test/support/scan.js) reads a bare `window` as the browser global.
+    colors: Object.freeze({ body: 0xfdf6e3, trim: 0x6c4ab6, accent: 0xffc93c, 'window': 0x2d2a4a }),
+  }),
+}));
+
 /** Every ship model, the default first. */
-export const SHIP_SPECS = /** @type {readonly ShipSpec[]} */ ([CRUISE_SHIP, FERRY]);
+export const SHIP_SPECS = /** @type {readonly ShipSpec[]} */ ([CRUISE_SHIP, FERRY, CONTAINER_SHIP]);

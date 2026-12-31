@@ -53,7 +53,7 @@ test('the view picks the vehicle mesh by modelId: airplane → aircraft, ship �
   assert.equal(vehicleModel(AIRPLANE.modelId).eye, COCKPIT_EYE);
   assert.equal(vehicleModel(SHIP.modelId).build().name, 'ship');
   assert.equal(vehicleModel(SHIP.modelId).eye, BRIDGE_EYE);
-  assert.deepEqual(Object.keys(VEHICLE_MODELS).sort(), ['a350-1000', 'a380', 'airplane', 'b747', 'ferry', 'prop', 'ship']);
+  assert.deepEqual(Object.keys(VEHICLE_MODELS).sort(), ['a350-1000', 'a380', 'airplane', 'b747', 'container', 'ferry', 'prop', 'ship']);
 });
 
 test('an unknown modelId is an error, not a silent airplane', () => {
@@ -94,8 +94,8 @@ test(`cruise ship: hull matches the dynamics (${2 * TUNING.halfLength} m × ${2 
 /** Every ship model of the registry, the default first. */
 const SHIP_MODEL_ENTRIES = REGISTRY.find((e) => e.id === 'ship')?.models ?? [];
 
-test('the ship-model mesh loop covers the cruise ship and the ferry', () => {
-  assert.deepEqual(SHIP_MODEL_ENTRIES.map((m) => m.spec.id), ['ship', 'ferry']);
+test('the ship-model mesh loop covers the cruise ship, the ferry and the container ship', () => {
+  assert.deepEqual(SHIP_MODEL_ENTRIES.map((m) => m.spec.id), ['ship', 'ferry', 'container']);
 });
 
 for (const { spec } of SHIP_MODEL_ENTRIES) {

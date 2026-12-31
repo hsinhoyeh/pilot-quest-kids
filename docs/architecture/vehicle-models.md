@@ -61,7 +61,7 @@ There are seven components. The first is the contract slice; the others build on
    // Model ids are unique across vehicles, so a model id alone names its vehicle (the ?model= flag).
    // The default model's id is its vehicle's id: today's modelId values stay as they are.
    export type AirplaneModelId = 'airplane' | 'a350-1000' | 'a380' | 'prop' | 'b747';   // #148 added 'a380', #150 'prop', #149 'b747'
-   export type ShipModelId = 'ship' | 'ferry';               // P1 adds 'container' | 'tallship' | 'tug'
+   export type ShipModelId = 'ship' | 'ferry' | 'container'; // #151 added 'container'; P1 adds 'tallship' | 'tug'
    export type ModelId = AirplaneModelId | ShipModelId;
 
    /** The tuning keys a model may change: how it feels, never when a step is done (Q3). */
@@ -78,7 +78,7 @@ There are seven components. The first is the contract slice; the others build on
 
    /** Fictional paint (D2, Q2): one fixed livery per model; null for a model with no operator. */
    export interface Livery {
-     readonly nameKey: StringKey;  // the made-up airline or ferry line, zh-TW and English
+     readonly nameKey: StringKey;  // the made-up airline, ferry line or shipping line, zh-TW and English
      readonly colors: { readonly body: number; readonly trim: number; readonly accent: number; readonly window: number };
    }
 
@@ -122,6 +122,7 @@ There are seven components. The first is the contract slice; the others build on
      | `b747` (#149, tuned from the A380) | `vMax 100` (the A380's), `speedTau 25`, `pitchRateDeg 7.5`, `bankRateDeg 34`, `kTurn 2.7` (a little livelier than the A380: faster to speed up, pitch and roll in, and a tighter turn; still slower to speed up than the default; from the corner start of the world-edge property it gets to 11,935 m of the 12,000 m edge) | n/a | four-engine jumbo with a hump over the front of a round fuselage, about 18 m long and 18 m span, fin top 8 m (stylised, not to scale), ≤ 1,200 triangles (876; worst scene 59,244 on the high tier) |
      | `ship` (default, today's cruise ship) | none | 40 × 10 (today's) | today's 220 triangles |
      | `ferry` | `vMax 18`, `speedTau 6` (quick), `maxTurnDeg 7`, `steerFloor 0.2` (tuned in M2, #190: 8 / 0.3 bumped the scripted child at liberty and bigben), `rudderRate 2`, `heelMaxDeg 3` | 30 × 8 | short high-sided car ferry, ≤ 2,000 triangles |
+     | `container` (P1, #151) | `speedTau 10` (slower to gather and lose way than the cruise ship's 8), `maxTurnDeg 5` (wider turns at full speed), `steerFloor 0.32` (stopped, 1.6 °/s against the cruise ship's 1.5), `heelMaxDeg 1` (less heel); top speed stays the cruise ship's 16 m/s, because 14 and 15 m/s met the shore too rarely for the ship fuzz's not-vacuous floors | 38 × 9 (shorter and narrower than the cruise ship's 40 × 10, owner decision on #216) | stylised kid container ship, 55 boxes stacked two or three high in seven bays, bridge aft, ≤ 2,000 triangles (912; scene 56,300 on the high tier) |
 
      Full throttle reaches rotate speed in about 12.3 s on the A350-1000 (`24·ln(100/60)`) against about 11.8 s on today's plane (`20·ln(90/50)`); the guard's 20 s limit still applies. The A380 takes about 13.3 s (`26·ln(100/60)`), the 747 about 12.8 s (`25·ln(100/60)`).
 
@@ -166,10 +167,10 @@ There are seven components. The first is the contract slice; the others build on
    - **Camera** (`js/core/camera.js` contract unchanged): each spec declares its full `CameraOffsets` (cockpit eye, chase, side, top-down orbits, and the mesh `bounds`). `cameraPose` and `followCamera` read them from `module.cameraOffsets`, which the factory sets from the spec, so no camera code changes. The default specs point at today's `AIRPLANE_CAMERA` and `SHIP_CAMERA` objects. The ferry's bounds derive from its hull (`±halfBeam`, `±halfLength`) as the cruise ship's do from `TUNING`. `defaultView(module.id)` keys on the vehicle, so a model starts in its vehicle's default view (cockpit for aircraft, chase for ships).
 
 7. **Fictional liveries and the trademark guard** (`js/vehicles/*/models.js`, `js/i18n/strings.js`, `README.md`).
-   - MVP liveries (names proposed by the designer per the PRD assumption, owner reviews on the tablet): the A350-1000 flies for **"Cloud Bunny Air 雲朵兔航空"** (white body, sky-blue trim, a pink accent on the tail as a plain shape); the ferry sails for **"Bubble Ferry 泡泡渡輪"** (white hull, sea-green trim, a yellow funnel band). The A380 (#148) flies for **"Moon Whale Air 月亮鯨航空"** (moon-white body, night-blue trim and fin, a yellow moon disc on the tail as a plain shape). The 747 (#149) flies for **"Pudding Hippo Air 布丁河馬航空"** (pudding-cream body, hippo-lavender trim and fin, a mint disc on the tail as a plain shape, plum windows). The default plane and the cruise ship keep their colours and have no operator (`livery: null`). Before the slice merges, the implementer searches that no real airline or ferry line uses the name and records the search on the PR.
-   - Card labels (`labelKey`): `model_airplane` ("Little plane" / "小飛機"), `model_a350` ("A350-1000" in both languages), `model_a380` ("A380" in both languages), `model_prop` ("Propeller plane" / "螺旋槳飛機"), `model_b747` ("747" in both languages), `model_ship` ("Cruise ship" / "郵輪"), `model_ferry` ("Ferry" / "渡輪"). Every Han character gets zhuyin (the existing `i18n.test.js` check covers new keys automatically).
+   - MVP liveries (names proposed by the designer per the PRD assumption, owner reviews on the tablet): the A350-1000 flies for **"Cloud Bunny Air 雲朵兔航空"** (white body, sky-blue trim, a pink accent on the tail as a plain shape); the ferry sails for **"Bubble Ferry 泡泡渡輪"** (white hull, sea-green trim, a yellow funnel band). The A380 (#148) flies for **"Moon Whale Air 月亮鯨航空"** (moon-white body, night-blue trim and fin, a yellow moon disc on the tail as a plain shape). The 747 (#149) flies for **"Pudding Hippo Air 布丁河馬航空"** (pudding-cream body, hippo-lavender trim and fin, a mint disc on the tail as a plain shape, plum windows). The container ship (#151) sails for **"Crayon Turtle Cargo 蠟筆龜貨運"** (purple hull, cream bridge, yellow rail, funnel band and lifeboats, dark windows); its boxes are painted in a fixed palette of plain crayon colours (red, orange, green, blue, pink), with no text and no logo on any box. The default plane and the cruise ship keep their colours and have no operator (`livery: null`). Before the slice merges, the implementer searches that no real airline, ferry line or shipping line uses the name and records the search on the PR.
+   - Card labels (`labelKey`): `model_airplane` ("Little plane" / "小飛機"), `model_a350` ("A350-1000" in both languages), `model_a380` ("A380" in both languages), `model_prop` ("Propeller plane" / "螺旋槳飛機"), `model_b747` ("747" in both languages), `model_ship` ("Cruise ship" / "郵輪"), `model_ferry` ("Ferry" / "渡輪"), `model_container` ("Container ship" / "貨櫃船"). Every Han character gets zhuyin (the existing `i18n.test.js` check covers new keys automatically).
    - Q4: aircraft names are plain model labels. Manufacturer names may appear only inside `model_*` label strings and the not-affiliated note. Nothing anywhere names a real airline or ferry operator, or draws a logo.
-   - The note: `about_notAffiliated` (zh-TW and English), shown on the start screen, and the same sentence in the README: the aircraft names are descriptive labels, the airlines and ferry lines are made up, and the app is not affiliated with any aircraft maker, airline or ferry operator.
+   - The note: `about_notAffiliated` (zh-TW and English), shown on the start screen, and the same sentence in the README: the aircraft names are descriptive labels, the airlines, ferry lines and shipping lines are made up, and the app is not affiliated with any aircraft maker, airline, ferry operator or shipping line (shipping lines added with the container ship, #151).
 
 ### Data flow
 
