@@ -10,8 +10,9 @@ import { buildB747Mesh } from './models/b747-mesh.js';
 import { A350_1000, A380, B747, PROP } from '../vehicles/airplane/models.js';
 import { buildPropMesh } from './models/prop-mesh.js';
 import { buildFerryMesh } from './models/ferry-mesh.js';
+import { buildContainerMesh } from './models/container-mesh.js';
 import { buildTallShipMesh } from './models/tallship-mesh.js';
-import { FERRY, TALL_SHIP } from '../vehicles/ship/models.js';
+import { CONTAINER_SHIP, FERRY, TALL_SHIP } from '../vehicles/ship/models.js';
 
 /**
  * @typedef {object} VehicleModel
@@ -33,6 +34,7 @@ export const VEHICLE_MODELS = Object.freeze({
   b747: Object.freeze({ build: () => buildB747Mesh(B747.livery), eye: B747.camera.cockpit, harbor: false }),
   ship: Object.freeze({ build: buildShipMesh, eye: BRIDGE_EYE, harbor: true }),
   ferry: Object.freeze({ build: () => buildFerryMesh(FERRY.livery), eye: FERRY.camera.cockpit, harbor: true }),
+  container: Object.freeze({ build: () => buildContainerMesh(CONTAINER_SHIP.livery), eye: CONTAINER_SHIP.camera.cockpit, harbor: true }),
   tallship: Object.freeze({ build: () => buildTallShipMesh(TALL_SHIP.livery), eye: TALL_SHIP.camera.cockpit, harbor: true }),
 });
 
