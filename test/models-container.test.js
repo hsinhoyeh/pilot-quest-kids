@@ -136,6 +136,8 @@ test('slow: from a stop it takes longer than the cruise ship to reach half its o
   };
   const mine = half(containerModule(), TOP);
   const theirs = half(cruise, CRUISE.vMax);
+  // speedTau·ln 2: 10 s and 8 s time constants give 6.93 s and 5.55 s.
+  assert.ok(Math.abs(mine - 10 * Math.LN2) < 0.05 && Math.abs(theirs - 8 * Math.LN2) < 0.05, `${mine.toFixed(3)} s and ${theirs.toFixed(3)} s`);
   assert.ok(mine > theirs + 0.5, `${mine.toFixed(2)} s against the cruise ship's ${theirs.toFixed(2)} s`);
 });
 
@@ -150,6 +152,7 @@ test('slow: from full speed with the throttle closed it loses way more slowly th
 test('steady: at full speed and full rudder it turns more slowly than the cruise ship (wider circles)', () => {
   const mine = turnRate(containerModule(), 1, 180);
   const theirs = turnRate(cruise, 1, 180);
+  assert.ok(Math.abs(mine - 5) < 0.01 && Math.abs(theirs - 6) < 0.01, `5 against 6 °/s: ${mine.toFixed(3)} and ${theirs.toFixed(3)}`);
   assert.ok(mine < theirs - 0.3, `${mine.toFixed(2)} against ${theirs.toFixed(2)} °/s`);
 });
 
@@ -161,12 +164,14 @@ test('steady: at full speed and full rudder it heels less than the cruise ship',
   };
   const mine = heel(containerModule());
   const theirs = heel(cruise);
+  assert.ok(Math.abs(mine - 1) < 0.01 && Math.abs(theirs - 2) < 0.01, `1° against 2°: ${mine.toFixed(3)} and ${theirs.toFixed(3)}`);
   assert.ok(mine < theirs - 0.5, `${mine.toFixed(2)}° against the cruise ship's ${theirs.toFixed(2)}°`);
 });
 
 test('easy to dock: stopped, its bow thruster turns it faster than the cruise ship\'s', () => {
   const mine = turnRate(containerModule(), 0, 0);
   const theirs = turnRate(cruise, 0, 0);
+  assert.ok(Math.abs(mine - 1.6) < 0.001 && Math.abs(theirs - 1.5) < 0.001, `1.6 against 1.5 °/s: ${mine.toFixed(4)} and ${theirs.toFixed(4)}`);
   assert.ok(mine > theirs + 0.05, `${mine.toFixed(3)} against ${theirs.toFixed(3)} °/s`);
 });
 
@@ -214,7 +219,7 @@ test('it reads as a container ship: stacks of boxes along the deck, two or three
     if (o instanceof THREE.Mesh) tris += o.geometry.getAttribute('position').count / 3;
   });
   const count = tris / 12;
-  assert.ok(Number.isInteger(count) && count >= 30, `${count} container boxes`);
+  assert.equal(count, 55, 'container boxes: seven bays of three stacks, two or three high');
   const stacks = box(boxes);
   assert.ok(stacks.min.y >= deck - 0.01, `the boxes stand on the deck (${stacks.min.y.toFixed(2)} against ${deck.toFixed(2)} m)`);
   assert.ok(stacks.max.y - deck >= 7, `stacked about three high: ${(stacks.max.y - deck).toFixed(1)} m over the deck`);

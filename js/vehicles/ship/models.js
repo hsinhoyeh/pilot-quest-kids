@@ -115,7 +115,7 @@ const CONTAINER_CAMERA = (() => {
 export const CONTAINER_SHIP = Object.freeze(/** @satisfies {ShipSpec} */ ({
   id: 'container',
   vehicle: 'ship',
-  available: false,
+  available: true,
   labelKey: 'model_container',
   card: 'assets/models/container.svg',
   feel: Object.freeze({ speedTau: 10, maxTurnDeg: 5, steerFloor: 0.32, heelMaxDeg: 1 }),
