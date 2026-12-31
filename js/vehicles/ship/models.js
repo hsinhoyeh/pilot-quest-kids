@@ -75,5 +75,53 @@ export const FERRY = Object.freeze(/** @satisfies {ShipSpec} */ ({
   }),
 }));
 
+/** The tall ship's hull, half sizes in metres: 72 m × 16 m, no longer and no wider than the cruise ship (owner, #216). */
+const TALL_SHIP_HULL = Object.freeze({ halfLength: 36, halfBeam: 8 });
+
+/**
+ * The tall ship's views. Its masts stand higher than the cruise ship's mast (main mast top 31 m
+ * against 25 m), so the outside views are the cruise ship's (camera.js), not scaled down to the
+ * shorter hull. The mesh bounds are the hull's sides, bow and stern, keel 3 m down and the main
+ * mast top 31 m up (js/view/models/tallship-mesh.js). The captain's eye is at the helm on the
+ * quarterdeck aft, looking forward under the sails.
+ * @type {Readonly<import('../../../types/contracts.js').CameraOffsets>}
+ */
+const TALL_SHIP_CAMERA = Object.freeze({
+  cockpit: Object.freeze({ x: 0, y: 9, z: 27 }),
+  chase: SHIP_CAMERA.chase,
+  side: SHIP_CAMERA.side,
+  topDown: SHIP_CAMERA.topDown,
+  bounds: Object.freeze({
+    min: Object.freeze({ x: -TALL_SHIP_HULL.halfBeam, y: -3, z: -TALL_SHIP_HULL.halfLength }),
+    max: Object.freeze({ x: TALL_SHIP_HULL.halfBeam, y: 31, z: TALL_SHIP_HULL.halfLength }),
+  }),
+});
+
+/**
+ * The tall sailing ship (P1, #152): slow and forgiving. Its sails are only drawn: there is no
+ * wind, no tacking and no drift, and it steers like the other ships (owner, #216). Next to the
+ * cruise ship it has the same top speed (16 m/s) and the same turn at full speed (6 °/s), gathers
+ * way and loses it more slowly (speedTau 10 against 8), its rudder moves more gently (1.2 against
+ * 1.5 a second), stopped it turns faster (1.8 against 1.5 °/s), and it leans more into a turn
+ * (3° against 2°). Its hull (72 m × 16 m) is shorter and narrower than the cruise ship's. The same
+ * co-pilot, gauge zones and docks. It sails for the made-up "Pancake Otter Sailing 鬆餅水獺帆船"
+ * (a warm brown hull, a butter-yellow stripe, cream sails with nothing on them).
+ */
+export const TALL_SHIP = Object.freeze(/** @satisfies {ShipSpec} */ ({
+  id: 'tallship',
+  vehicle: 'ship',
+  available: false,
+  labelKey: 'model_tallship',
+  card: 'assets/models/tallship.svg',
+  feel: Object.freeze({ speedTau: 10, steerFloor: 0.3, rudderRate: 1.2, heelMaxDeg: 3 }),
+  hull: TALL_SHIP_HULL,
+  camera: TALL_SHIP_CAMERA,
+  livery: Object.freeze({
+    nameKey: 'livery_pancakeOtterSailing',
+    // 'window' is quoted: the core-purity scan (test/support/scan.js) reads a bare `window` as the browser global.
+    colors: Object.freeze({ body: 0xfff4d6, trim: 0x8b5a2b, accent: 0xffc94d, 'window': 0x3d2b1f }),
+  }),
+}));
+
 /** Every ship model, the default first. */
-export const SHIP_SPECS = /** @type {readonly ShipSpec[]} */ ([CRUISE_SHIP, FERRY]);
+export const SHIP_SPECS = /** @type {readonly ShipSpec[]} */ ([CRUISE_SHIP, FERRY, TALL_SHIP]);
