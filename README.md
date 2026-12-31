@@ -112,12 +112,12 @@ Each vehicle comes in more than one model. Pick one on the model cards (see "Sta
 | Ship | Cruise ship (郵輪), the default | The 80 m cruise ship the game started with. |
 | Ship | Ferry (渡輪) | A shorter, 60 m ferry sailing for the made-up "Bubble Ferry" (泡泡渡輪). It speeds up quicker, has a higher top speed (18 m/s against 16) and a quicker rudder, and turns faster at speed. At docking speed it turns about as slowly as the cruise ship, so docking feels the same. |
 
-Every model's name here is a label; the airlines and ferry lines are made up (see the note below).
+Every model's name here is a label; the airlines, ferry lines and boat companies are made up (see the note below).
 
 ## Not affiliated
 
 The start screen shows this note at its foot, in both languages:
 
-> Aircraft names are only labels. The airlines and ferry lines here are made up. This game is not affiliated with an aircraft maker, an airline or a ferry operator.
+> Aircraft names are only labels. The airlines, ferry lines and boat companies here are made up. This game is not affiliated with an aircraft maker, an airline, a ferry operator or a boat company.
 >
-> 飛機的名字只是標籤。這裡的航空公司和渡輪公司都是編出來的。這個遊戲和任何飛機廠、航空公司或渡輪公司都沒有關係。
+> 飛機的名字只是標籤。這裡的航空公司、渡輪公司和船公司都是編出來的。這個遊戲和任何飛機廠、航空公司、渡輪公司或船公司都沒有關係。
