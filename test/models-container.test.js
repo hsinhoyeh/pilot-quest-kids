@@ -58,11 +58,11 @@ test('the container ship is a ship model with its own module and card, and the s
   assert.equal(entry.module.guidance, SHIP.guidance, 'the same co-pilot script');
 });
 
-test('the container ship is not available yet: built and guarded, but no card and no ?model= start', () => {
+test('the container ship is available: found by its id, and it spawns as itself', () => {
   assert.ok(entry);
-  assert.equal(entry.spec.available, false);
-  assert.equal(findModel(REGISTRY, ID), null);
-  assert.equal(spawnVehicle('ship', HARBOR_SPAWN, REGISTRY, ID)?.module, SHIP, 'asking for it spawns the default');
+  assert.equal(entry.spec.available, true);
+  assert.equal(findModel(REGISTRY, ID)?.vehicle, 'ship');
+  assert.equal(spawnVehicle('ship', HARBOR_SPAWN, REGISTRY, ID)?.module, entry.module);
 });
 
 test('its card label is "Container ship 貨櫃船", and it sails for the fictional "Crayon Turtle Cargo 蠟筆龜貨運"', () => {
