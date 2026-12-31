@@ -128,6 +128,61 @@ export const CONTAINER_SHIP = Object.freeze(/** @satisfies {ShipSpec} */ ({
   }),
 }));
 
+/** The tugboat's hull, half sizes in metres: a small, stout 30 m × 12 m tug. */
+const TUG_HULL = Object.freeze({ halfLength: 15, halfBeam: 6 });
+
+/**
+ * The tugboat's views: the cruise ship's views (camera.js) scaled by 0.6, not by the ratio of
+ * the hulls' half lengths (15 / 40) as the ferry's are, because every ship view keeps at least
+ * 60 m from the ship (test/camera-pose.test.js) and 0.375 would bring the chase camera to 41 m.
+ * The mesh bounds are the hull's sides, bow and stern, keel 2.5 m down and mast top 13 m up
+ * (js/view/models/tug-mesh.js).
+ * @type {Readonly<import('../../../types/contracts.js').CameraOffsets>}
+ */
+const TUG_CAMERA = (() => {
+  const k = 0.6;
+  /** @param {import('../../../types/contracts.js').OrbitOffset} o @returns {import('../../../types/contracts.js').OrbitOffset} */
+  const scaled = (o) => Object.freeze({ ...o, distance: o.distance * k, lookUp: o.lookUp * k });
+  return Object.freeze({
+    /** The skipper's eye in the tug's wheelhouse, behind its front windows. */
+    cockpit: Object.freeze({ x: 0, y: 8, z: -5.5 }),
+    chase: scaled(SHIP_CAMERA.chase),
+    side: scaled(SHIP_CAMERA.side),
+    topDown: scaled(SHIP_CAMERA.topDown),
+    bounds: Object.freeze({
+      min: Object.freeze({ x: -TUG_HULL.halfBeam, y: -2.5, z: -TUG_HULL.halfLength }),
+      max: Object.freeze({ x: TUG_HULL.halfBeam, y: 13, z: TUG_HULL.halfLength }),
+    }),
+  });
+})();
+
+/**
+ * The tugboat (P1, #153): small, stout and nimble. It is as fast as the cruise ship (16 m/s), no
+ * faster; slower than the ferry (18). It turns faster at full speed (8 against 6 °/s, so a
+ * tighter circle) and has a quicker rudder (centre to full in 0.5 s against 0.67 s). The same co-pilot, gauge
+ * zones and docks. A lower top speed was tried (11 to 15 m/s): with this small hull, each left
+ * one seed of the shared ship fuzz (test/ship-fuzz.test.js) without a single shore bump, so
+ * its "not vacuous" floor failed; and turning faster at docking speed than this made the
+ * scripted child come into some berths too steeply.
+ * It sails for the made-up "Pumpkin Tugs 南瓜拖船" (pumpkin-orange hull, leaf-green trim, a cream
+ * wheelhouse, navy windows).
+ */
+export const TUG = Object.freeze(/** @satisfies {ShipSpec} */ ({
+  id: 'tug',
+  vehicle: 'ship',
+  available: true,
+  labelKey: 'model_tug',
+  card: 'assets/models/tug.svg',
+  feel: Object.freeze({ maxTurnDeg: 8, steerFloor: 0.2, rudderRate: 2 }),
+  hull: TUG_HULL,
+  camera: TUG_CAMERA,
+  livery: Object.freeze({
+    nameKey: 'livery_pumpkinTugs',
+    // 'window' is quoted: the core-purity scan (test/support/scan.js) reads a bare `window` as the browser global.
+    colors: Object.freeze({ body: 0xf28c28, trim: 0x2d6a4f, accent: 0xfff1d0, 'window': 0x1d3557 }),
+  }),
+}));
+
 /** The tall ship's hull, half sizes in metres: 72 m × 16 m, no longer and no wider than the cruise ship (owner, #216). */
 const TALL_SHIP_HULL = Object.freeze({ halfLength: 36, halfBeam: 8 });
 
@@ -178,4 +233,4 @@ export const TALL_SHIP = Object.freeze(/** @satisfies {ShipSpec} */ ({
 }));
 
 /** Every ship model, the default first. */
-export const SHIP_SPECS = /** @type {readonly ShipSpec[]} */ ([CRUISE_SHIP, FERRY, CONTAINER_SHIP, TALL_SHIP]);
+export const SHIP_SPECS = /** @type {readonly ShipSpec[]} */ ([CRUISE_SHIP, FERRY, CONTAINER_SHIP, TUG, TALL_SHIP]);

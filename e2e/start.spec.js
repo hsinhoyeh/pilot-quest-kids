@@ -178,17 +178,18 @@ async function drawTwoModelScreen(page, lang, single) {
   }, { language: lang, only: single });
 }
 
-test('the real start screen draws a model row for the airplane and for the ship (the A350-1000, the ferry, the container ship and the tall ship are models)', async ({ page }) => {
+test('the real start screen draws a model row for the airplane and for the ship (the A350-1000, the ferry, the container ship, the tugboat and the tall ship are models)', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('#start .vehicle-card')).toHaveCount(3);
   await expect(page.locator('#start .model-cards')).toHaveCount(1);
   await expect(page.locator('#start .model-card[data-model="airplane"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#start .model-card[data-model="a350-1000"]')).toHaveAttribute('aria-pressed', 'false');
   await page.locator('.vehicle-card[data-vehicle="ship"]').click();
-  await expect(page.locator('#start .model-card')).toHaveCount(4);
+  await expect(page.locator('#start .model-card')).toHaveCount(5);
   await expect(page.locator('#start .model-card[data-model="ship"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#start .model-card[data-model="ferry"]')).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('#start .model-card[data-model="container"]')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#start .model-card[data-model="tug"]')).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('#start .model-card[data-model="tallship"]')).toHaveAttribute('aria-pressed', 'false');
 });
 
@@ -223,7 +224,7 @@ test('?mode=free&model=a350-1000 starts the A350-1000 and writes no remembered v
 
 // The model row comes and goes in a real browser as the vehicle cards are tapped: a vehicle with
 // one model draws no row, a vehicle with two or more does (#195; the real registry has five
-// airplane models and four ship models).
+// airplane models and five ship models).
 test('with the ship reduced to one model, tapping Ship removes the model row and tapping Airplane brings it back', async ({ page }) => {
   await page.goto('/');
   await drawTwoModelScreen(page, 'en', 'ship');
