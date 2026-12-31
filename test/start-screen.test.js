@@ -258,16 +258,16 @@ test('model cards: with only the default models the start screen has no row', ()
   assert.deepEqual(root.children.map((c) => c.className), ['start-title', 'vehicle-cards', 'mode-buttons', 'start-extras', 'start-about']);
 });
 
-test('model cards: the real registry draws a row for each vehicle: the A350-1000, the A380, the propeller plane and the 747 for the airplane and the ferry for the ship', () => {
+test('model cards: the real registry draws a row for each vehicle: the A350-1000, the A380, the propeller plane and the 747 for the airplane and the ferry and the tugboat for the ship', () => {
   const { root } = setup();
   const offered = (/** @type {string} */ id) => (REGISTRY.find((e) => e.id === id)?.models ?? []).filter((m) => m.spec.available).map((m) => m.spec.id);
   assert.deepEqual(offered('airplane'), ['airplane', 'a350-1000', 'a380', 'prop', 'b747']);
   assert.deepEqual(modelCards(root).map((c) => c.attrs['data-model']), ['airplane', 'a350-1000', 'a380', 'prop', 'b747']);
   assert.deepEqual(modelCards(root).map((c) => c.attrs['aria-pressed']), ['true', 'false', 'false', 'false', 'false']);
   byClass(root, 'vehicle-card').find((c) => c.attrs['data-vehicle'] === 'ship')?.click();
-  assert.deepEqual(offered('ship'), ['ship', 'ferry']);
-  assert.deepEqual(modelCards(root).map((c) => c.attrs['data-model']), ['ship', 'ferry']);
-  assert.deepEqual(modelCards(root).map((c) => c.attrs['aria-pressed']), ['true', 'false']);
+  assert.deepEqual(offered('ship'), ['ship', 'ferry', 'tug']);
+  assert.deepEqual(modelCards(root).map((c) => c.attrs['data-model']), ['ship', 'ferry', 'tug']);
+  assert.deepEqual(modelCards(root).map((c) => c.attrs['aria-pressed']), ['true', 'false', 'false']);
 });
 
 test('model cards: the row follows the vehicle cards and shows the selected vehicle\'s available models in order, the default pressed', () => {

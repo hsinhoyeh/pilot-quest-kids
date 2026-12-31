@@ -51,11 +51,11 @@ test('the tugboat is a ship model with its own module and card, and the ship\'s 
   assert.equal(entry.module.guidance, SHIP.guidance, 'the same co-pilot script');
 });
 
-test('the tugboat is not available yet: not found by its id, and the ship spawns as the default', () => {
+test('the tugboat is available: found by its id, and it spawns as itself', () => {
   assert.ok(entry);
-  assert.equal(entry.spec.available, false);
-  assert.equal(findModel(REGISTRY, ID), null);
-  assert.equal(spawnVehicle('ship', HARBOR_SPAWN, REGISTRY, ID)?.module, SHIP);
+  assert.equal(entry.spec.available, true);
+  assert.equal(findModel(REGISTRY, ID)?.vehicle, 'ship');
+  assert.equal(spawnVehicle('ship', HARBOR_SPAWN, REGISTRY, ID)?.module, entry.module);
 });
 
 test('its card label is "Tugboat 拖船", and it sails for the fictional "Pumpkin Tugs 南瓜拖船"', () => {
