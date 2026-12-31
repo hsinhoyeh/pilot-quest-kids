@@ -22,6 +22,7 @@ const { buildStage } = await import('../js/view/stage.js');
 
 /** @typedef {import('../types/contracts.js').PlaneState} PlaneState */
 
+const DEG = Math.PI / 180;
 const ID = 'a350-1000';
 const entry = REGISTRY.find((e) => e.id === 'airplane')?.models?.find((m) => m.spec.id === ID);
 
@@ -66,6 +67,49 @@ test('it feels different from the default: its own speed build-up on the runway'
   const a350 = hold(entry.module, 8, { throttle: 1 });
   const little = hold(AIRPLANE, 8, { throttle: 1 });
   assert.ok(Math.abs(a350.speed - little.speed) > 0.5, `after 8 s: ${a350.speed.toFixed(2)} vs ${little.speed.toFixed(2)} m/s`);
+});
+
+/**
+ * Level flight at 800 m and 60 m/s, heading north.
+ * @param {import('../types/contracts.js').VehicleModule} module
+ */
+const cruising = (module) => /** @type {PlaneState} */ (module.spawn({ pos: { x: 0, y: 800, z: 0 }, heading: 0, airborne: true, speed: 60 }));
+
+/**
+ * The plane after holding `input` for `seconds` from `start`.
+ * @param {import('../types/contracts.js').VehicleModule} module @param {PlaneState} start @param {number} seconds
+ * @param {Partial<import('../types/contracts.js').ControlInput>} input
+ */
+function holdFrom(module, start, seconds, input) {
+  let s = start;
+  for (let i = 0; i < Math.round(seconds / DT); i++) s = /** @type {PlaneState} */ (module.step(s, { ...NEUTRAL_INPUT, ...input }, { world: WORLD, dt: DT }).state);
+  return s;
+}
+
+test('it pitches more gently than the default: from level flight, full nose-up input raises its nose less far in 0.4 s', () => {
+  assert.ok(entry);
+  // 0.4 s from level at 60 m/s (neither reaches the 15° pitch limit).
+  const a350 = holdFrom(entry.module, cruising(entry.module), 0.4, { throttle: 0.6, pitch: 1 }).pitch;
+  const little = holdFrom(AIRPLANE, cruising(AIRPLANE), 0.4, { throttle: 0.6, pitch: 1 }).pitch;
+  assert.ok(a350 > 0 && a350 < little, `pitch after 0.4 s: ${(a350 / DEG).toFixed(2)}° vs the default's ${(little / DEG).toFixed(2)}°`);
+});
+
+test('it rolls in more gently than the default: from wings level, full bank input banks it less far in 0.4 s', () => {
+  assert.ok(entry);
+  const a350 = holdFrom(entry.module, cruising(entry.module), 0.4, { throttle: 0.6, bank: 1 }).bank;
+  const little = holdFrom(AIRPLANE, cruising(AIRPLANE), 0.4, { throttle: 0.6, bank: 1 }).bank;
+  assert.ok(a350 > 0 && a350 < little, `bank after 0.4 s: ${(a350 / DEG).toFixed(2)}° vs the default's ${(little / DEG).toFixed(2)}°`);
+});
+
+test('it turns in wider circles than the default: at the same 30° bank and 60 m/s, one step turns it less', () => {
+  assert.ok(entry);
+  // The throttle holds each plane at 60 m/s: 0.6 of the A350-1000's 100 m/s top speed, 2/3 of the
+  // default's 90 m/s, so only the turn law differs.
+  const turn = (/** @type {import('../types/contracts.js').VehicleModule} */ m, /** @type {number} */ throttle) =>
+    m.step({ ...cruising(m), bank: 30 * DEG }, { ...NEUTRAL_INPUT, throttle, bank: 1 }, { world: WORLD, dt: DT }).state.heading;
+  const a350 = turn(entry.module, 0.6);
+  const little = turn(AIRPLANE, 2 / 3);
+  assert.ok(a350 > 0 && a350 < little, `heading after one step: ${a350} vs the default's ${little} rad`);
 });
 
 // ---- the mesh ---------------------------------------------------------------------------------
