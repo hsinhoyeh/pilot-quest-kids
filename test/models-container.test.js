@@ -93,7 +93,7 @@ test('its camera bounds come from its hull (±9 m across, ±38 m along) and its 
   assert.equal(vehicleModel(ID).eye, entry.spec.camera.cockpit, 'the view draws from the same eye');
 });
 
-// ---- the feel: long, slow and steady next to the cruise ship -----------------------------------
+// ---- the feel: slow and steady next to the cruise ship -----------------------------------------
 
 /** All sea, so no shore and no dock gets in the way of a measurement. */
 const SEA = { ...WORLD, isWater: () => true };
@@ -168,7 +168,7 @@ test('steady: at full speed and full rudder it heels less than the cruise ship',
   assert.ok(mine < theirs - 0.5, `${mine.toFixed(2)}° against the cruise ship's ${theirs.toFixed(2)}°`);
 });
 
-test('easy to dock: stopped, its bow thruster turns it faster than the cruise ship\'s', () => {
+test('stopped, its bow thruster turns it a little faster than the cruise ship\'s (1.6 against 1.5 °/s)', () => {
   const mine = turnRate(containerModule(), 0, 0);
   const theirs = turnRate(cruise, 0, 0);
   assert.ok(Math.abs(mine - 1.6) < 0.001 && Math.abs(theirs - 1.5) < 0.001, `1.6 against 1.5 °/s: ${mine.toFixed(4)} and ${theirs.toFixed(4)}`);

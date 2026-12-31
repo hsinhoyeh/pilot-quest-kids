@@ -103,7 +103,7 @@ const CONTAINER_CAMERA = (() => {
 })();
 
 /**
- * The container ship (P1, #151): long, slow and steady. Next to the cruise ship it has the same top
+ * The container ship (P1, #151): slow and steady. Next to the cruise ship it has the same top
  * speed (16 m/s), gathers way and loses it more slowly (speedTau 10 against 8), turns more slowly
  * at full speed (5 against 6 °/s) and heels less (1° against 2°); stopped, its bow thruster turns
  * it a little faster (1.6 against 1.5 °/s). Its hull (76 m × 18 m) is shorter and narrower than the
