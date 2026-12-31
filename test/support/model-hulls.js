@@ -2,7 +2,7 @@
 // half sizes and the eight hull points written out as literals, so a guard checks each model
 // against its own hull and never against a number read from js/vehicles/ship/. The `ship`
 // entry is the cruise ship of test/support/ship-hull.js (80 m × 20 m); the `ferry` entry is
-// the design's 30 × 8 half sizes (60 m × 16 m). Points: [along (+ = forward), across
+// the design's 30 × 8 half sizes (60 m × 16 m); the `tug` entry the tugboat's 15 × 6 (30 m × 12 m, #153). Points: [along (+ = forward), across
 // (+ = starboard)] in metres from the centre: bow, stern, both beams, the four quarters.
 
 import { hullPointAt } from './ship-hull.js';
@@ -27,6 +27,11 @@ export const MODEL_HULLS = Object.freeze({
     halfLength: 30,
     halfBeam: 8,
     points: /** @type {ReadonlyArray<readonly [number, number]>} */ (Object.freeze([[30, 0], [-30, 0], [0, 8], [0, -8], [18, 8], [18, -8], [-18, 8], [-18, -8]])),
+  }),
+  tug: Object.freeze({
+    halfLength: 15,
+    halfBeam: 6,
+    points: /** @type {ReadonlyArray<readonly [number, number]>} */ (Object.freeze([[15, 0], [-15, 0], [0, 6], [0, -6], [9, 6], [9, -6], [-9, 6], [-9, -6]])),
   }),
 });
 
