@@ -9,7 +9,7 @@ See [PRD](docs/product/kid-pilot-sim.md) and [design](docs/architecture/kid-pilo
 The game opens on the start screen. It shows:
 
 - **Vehicle cards**: Airplane and Ship can be picked (the first one, the airplane, is selected at first). Rocket is shown greyed out as "Coming soon" and cannot be picked yet.
-- **Model cards**: a second row of big cards under the vehicle cards, one per model of the vehicle you picked (a picture and a name; zh-TW with zhuyin). The default model is selected at first, and each vehicle remembers the model you chose last. The row only appears when the picked vehicle has two or more models (the airplane has the little plane, the A350-1000, the A380, the propeller plane and the 747; the ship has the cruise ship, the ferry and the container ship).
+- **Model cards**: a second row of big cards under the vehicle cards, one per model of the vehicle you picked (a picture and a name; zh-TW with zhuyin). The default model is selected at first, and each vehicle remembers the model you chose last. The row only appears when the picked vehicle has two or more models (the airplane has the little plane, the A350-1000, the A380, the propeller plane and the 747; the ship has the cruise ship, the ferry, the container ship and the tugboat).
 - **Mission** and **Free fly**: one tap on either starts the flight with the vehicle you picked.
   - *Mission*: you get a target landmark with an arrow that points to it. The ship only visits landmarks that have a ship dock.
   - *Free fly*: no target and no arrow, just fly.
@@ -112,13 +112,14 @@ Each vehicle comes in more than one model. Pick one on the model cards (see "Sta
 | Ship | Cruise ship (郵輪), the default | The 80 m cruise ship the game started with. |
 | Ship | Ferry (渡輪) | A shorter, 60 m ferry sailing for the made-up "Bubble Ferry" (泡泡渡輪). It speeds up quicker, has a higher top speed (18 m/s against 16) and a quicker rudder, and turns faster at speed. At docking speed it turns about as slowly as the cruise ship, so docking feels the same. |
 | Ship | Container ship (貨櫃船) | A 76 m container ship with colourful boxes stacked on its deck and its bridge at the back, sailing for the made-up "Crayon Turtle Cargo" (蠟筆龜貨運). Its hull is a little shorter and narrower than the cruise ship's. Next to the cruise ship it is slow and steady: it gathers speed and slows down more slowly (the same top speed of 16 m/s), turns in wider circles and leans less at full speed, and when stopped it turns a little faster. |
+| Ship | Tugboat (拖船) | A small, stout 30 m tugboat working for the made-up "Pumpkin Tugs" (南瓜拖船): a pumpkin-orange hull with a black fender band, a cream wheelhouse at the front and one fat funnel. It is as fast as the cruise ship (16 m/s), no faster; slower than the ferry (18). It turns faster at full speed (8 °/s against 6), so in a tighter circle, and its rudder moves quicker. |
 
-Every model's name here is a label; the airlines, ferry lines and shipping lines are made up (see the note below).
+Every model's name here is a label; the airlines, ferry lines, shipping lines and boat companies are made up (see the note below).
 
 ## Not affiliated
 
 The start screen shows this note at its foot, in both languages:
 
-> Aircraft names are only labels. The airlines, ferry lines and shipping lines here are made up. This game is not affiliated with an aircraft maker, an airline, a ferry operator or a shipping line.
+> Aircraft names are only labels. The airlines, ferry lines, shipping lines and boat companies here are made up. This game is not affiliated with an aircraft maker, an airline, a ferry operator, a shipping line or a boat company.
 >
-> 飛機的名字只是標籤。這裡的航空公司、渡輪公司和貨運公司都是編出來的。這個遊戲和任何飛機廠、航空公司、渡輪公司或貨運公司都沒有關係。
+> 飛機的名字只是標籤。這裡的航空公司、渡輪公司、貨運公司和船公司都是編出來的。這個遊戲和任何飛機廠、航空公司、渡輪公司、貨運公司或船公司都沒有關係。

@@ -117,7 +117,7 @@ test('the matcher: finds real names in any case, not look-alikes or this repo\'s
   assert.deepEqual(hits('the KLM logo'), ['KLM', 'KLM + logo']);
   assert.deepEqual(hits('livery of Emirates'), ['Emirates', 'Emirates + livery of']);
   // Words that contain a denied name, and the landmarks and everyday words in the game.
-  for (const ok of ['Evaporate', 'Cathayan', 'banana', 'Fuji', 'Sydney', 'Eiffel', 'Taipei 101', 'delta', 'united we fly', 'a logo is a picture', '雪梨歌劇院', '富士山', 'Cloud Bunny Air', 'Bubble Ferry']) {
+  for (const ok of ['Evaporate', 'Cathayan', 'banana', 'Fuji', 'Sydney', 'Eiffel', 'Taipei 101', 'delta', 'united we fly', 'a logo is a picture', '雪梨歌劇院', '富士山', 'Cloud Bunny Air', 'Bubble Ferry', 'Pumpkin Tugs']) {
     assert.deepEqual(hits(ok), [], ok);
   }
 });
@@ -215,10 +215,10 @@ function inspect(root) {
 /** The ids of every model the view can draw. @returns {string[]} */
 const modelIds = () => Object.keys(VEHICLE_MODELS);
 
-test('every model in VEHICLE_MODELS is scanned: a floor on the count, and the aircraft, ship, A350, A380, propeller plane, 747, ferry and container ship among them', () => {
+test('every model in VEHICLE_MODELS is scanned: a floor on the count, and the aircraft, ship, A350, A380, propeller plane, 747, ferry, container ship and tugboat among them', () => {
   const ids = modelIds();
-  assert.ok(ids.length >= 8, `at least 8 models, got ${ids.length}`);
-  for (const id of ['airplane', 'a350-1000', 'a380', 'prop', 'b747', 'ship', 'ferry', 'container']) assert.ok(ids.includes(id), id);
+  assert.ok(ids.length >= 9, `at least 9 models, got ${ids.length}`);
+  for (const id of ['airplane', 'a350-1000', 'a380', 'prop', 'b747', 'ship', 'ferry', 'container', 'tug']) assert.ok(ids.includes(id), id);
 });
 
 test('no real name and no maker name in a mesh name of any model, and no mesh carries a texture', () => {
@@ -247,7 +247,7 @@ test('the maker rule catches a maker in a mesh name, joined or in any case', () 
 test('every livery name of every model resolves in both languages and is not on the denylist', () => {
   const liveries = [...AIRPLANE_SPECS, ...SHIP_SPECS].map((spec) => spec.livery);
   const named = liveries.filter((l) => l !== null);
-  assert.ok(named.length >= 6, 'at least six models carry a livery');
+  assert.ok(named.length >= 7, 'at least seven models carry a livery');
   for (const l of named) {
     const key = /** @type {keyof typeof EN} */ (l.nameKey);
     for (const [lang, table] of /** @type {[string, Record<string, string>][]} */ ([['en', EN], ['zh-TW', ZH_TW]])) {
@@ -293,6 +293,6 @@ test('the README and the start-screen text carry the not-affiliated note in both
   assert.ok(EN.about_notAffiliated.length > 40 && ZH_TW.about_notAffiliated.length > 15);
   assert.ok(section.includes(EN.about_notAffiliated), 'README carries the English sentence literally');
   assert.ok(section.includes(ZH_TW.about_notAffiliated), 'README carries the zh-TW sentence literally');
-  for (const word of ['This game', 'not affiliated', 'aircraft maker', 'airline', 'ferry', 'shipping line']) assert.ok(EN.about_notAffiliated.includes(word), word);
-  for (const word of ['這個遊戲', '飛機廠', '航空公司', '渡輪公司', '貨運公司']) assert.ok(ZH_TW.about_notAffiliated.includes(word), word);
+  for (const word of ['This game', 'not affiliated', 'aircraft maker', 'airline', 'ferry', 'shipping line', 'boat company']) assert.ok(EN.about_notAffiliated.includes(word), word);
+  for (const word of ['這個遊戲', '飛機廠', '航空公司', '渡輪公司', '貨運公司', '船公司']) assert.ok(ZH_TW.about_notAffiliated.includes(word), word);
 });
