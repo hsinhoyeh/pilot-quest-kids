@@ -293,6 +293,6 @@ test('the README and the start-screen text carry the not-affiliated note in both
   assert.ok(EN.about_notAffiliated.length > 40 && ZH_TW.about_notAffiliated.length > 15);
   assert.ok(section.includes(EN.about_notAffiliated), 'README carries the English sentence literally');
   assert.ok(section.includes(ZH_TW.about_notAffiliated), 'README carries the zh-TW sentence literally');
-  for (const word of ['This game', 'not affiliated', 'aircraft maker', 'airline', 'ferry']) assert.ok(EN.about_notAffiliated.includes(word), word);
-  for (const word of ['這個遊戲', '飛機廠', '航空公司', '渡輪公司']) assert.ok(ZH_TW.about_notAffiliated.includes(word), word);
+  for (const word of ['This game', 'not affiliated', 'aircraft maker', 'airline', 'ferry', 'sailing ship company']) assert.ok(EN.about_notAffiliated.includes(word), word);
+  for (const word of ['這個遊戲', '飛機廠', '航空公司', '渡輪公司', '帆船公司']) assert.ok(ZH_TW.about_notAffiliated.includes(word), word);
 });

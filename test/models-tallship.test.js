@@ -66,11 +66,11 @@ test('the tall ship is a ship model with its own module and card, and the same c
   assert.equal(entry.module.guidance, SHIP.guidance, 'the same co-pilot script');
 });
 
-test('the tall ship lands hidden (available: false): not found by its id, and asking for it spawns the cruise ship', () => {
+test('the tall ship is available: found by its id, and it spawns as itself', () => {
   assert.ok(entry);
-  assert.equal(entry.spec.available, false);
-  assert.equal(findModel(REGISTRY, ID), null);
-  assert.equal(spawnVehicle('ship', HARBOR_SPAWN, REGISTRY, ID)?.module, SHIP);
+  assert.equal(entry.spec.available, true);
+  assert.equal(findModel(REGISTRY, ID)?.vehicle, 'ship');
+  assert.equal(spawnVehicle('ship', HARBOR_SPAWN, REGISTRY, ID)?.module, entry.module);
 });
 
 test('its card label is "Tall ship 大帆船", and it sails for the fictional "Pancake Otter Sailing 鬆餅水獺帆船"', () => {

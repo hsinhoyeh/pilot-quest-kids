@@ -45,4 +45,6 @@ export const MODEL_BOUNDS = Object.freeze({
   ship: Object.freeze({ vehicle: 'ship', right: span(-10, 10), up: span(-4, 25), ahead: span(-40, 40), bow: 16, first: 'chase', cycle: SHIP_VIEWS }),
   // The ferry: 60 m x 16 m, 10 m pointed bow, keel 3 m down, mast top 22 m up.
   ferry: Object.freeze({ vehicle: 'ship', right: span(-8, 8), up: span(-3, 22), ahead: span(-30, 30), bow: 10, first: 'chase', cycle: SHIP_VIEWS }),
+  // The tall ship: 72 m x 16 m, 12 m pointed bow, keel 3 m down, main mast top 31 m up.
+  tallship: Object.freeze({ vehicle: 'ship', right: span(-8, 8), up: span(-3, 31), ahead: span(-36, 36), bow: 12, first: 'chase', cycle: SHIP_VIEWS }),
 });
