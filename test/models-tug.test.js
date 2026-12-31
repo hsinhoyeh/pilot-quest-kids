@@ -120,7 +120,7 @@ test('it is as fast as the cruise ship (16 m/s), no faster; slower than the ferr
   const ferry = /** @type {ShipModule} */ (ships.find((m) => m.spec.id === 'ferry')?.module);
   const ferryTop = hold(ferry, stopped(ferry), 180, { throttle: 1 }).speed;
   assert.ok(ferryTop > 17.9 && ferryTop <= 18, `the ferry's ${ferryTop.toFixed(3)} m/s`);
-  assert.ok(top < ferryTop, 'slower than the ferry');
+  assert.ok(ferryTop - top > 1, `slower than the ferry by more than 1 m/s (${top.toFixed(3)} against ${ferryTop.toFixed(3)})`);
 });
 
 test('at full speed it turns faster than the cruise ship (8 °/s against 6), so in a tighter circle (about 115 m radius against 153 m)', () => {
