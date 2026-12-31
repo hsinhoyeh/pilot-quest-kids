@@ -4,7 +4,7 @@
 // over every ship model of the registry; this file checks what is particular to the tall ship:
 // its registry entry and availability, its labels and its fictional operator in both languages,
 // a hull shorter and narrower than the cruise ship's, that its sails are only drawn (no wind, no
-// drift: it steers like the other ships), that it feels slow and forgiving next to the cruise
+// drift: it is steered like the other ships), that it feels slow and forgiving next to the cruise
 // ship (each comparison measured against the cruise ship, so setting that one key back to the
 // cruise ship's value fails it), and that its mesh reads as a tall ship with three masts and
 // square sails, painted only in its livery and the shared neutrals, with no text and no texture.
@@ -217,7 +217,7 @@ test('forgiving: its rudder moves more gently than the cruise ship\'s (centre to
   assert.ok(mine < theirs - 0.1, `${mine.toFixed(3)} against ${theirs.toFixed(3)} after half a second`);
 });
 
-test('easy to dock: stopped, it turns faster than the cruise ship (1.8 against 1.5 °/s)', () => {
+test('stopped, it turns faster than the cruise ship (1.8 against 1.5 °/s)', () => {
   const mine = turnRate(tallModule(), 0, 0);
   const theirs = turnRate(cruise, 0, 0);
   assert.ok(Math.abs(mine - 1.8) < 0.001 && Math.abs(theirs - 1.5) < 0.001, `1.8 against 1.5 °/s: ${mine.toFixed(4)} and ${theirs.toFixed(4)}`);
@@ -291,7 +291,8 @@ test('it reads as a tall ship: three masts taller than the hull is wide, square 
   const yards = meshesOf(part('yards'));
   assert.ok(yards.length >= 9, `a yard over each square sail: ${yards.length}`);
   const yardLength = (/** @type {import('three').Mesh} */ y) => /** @type {import('three').BoxGeometry} */ (y.geometry).parameters.width;
-  assert.ok(Math.max(...yards.map(yardLength)) >= 14, 'the longest yard spans most of the beam');
+  assert.ok(Math.max(...yards.map(yardLength)) >= 14, 'the longest yard is at least 14 m long');
+  assert.ok(Math.max(...yards.map((y) => box(y).max.x - box(y).min.x)) >= 14, 'the widest yard, as drawn, spans at least 14 m across the ship');
   // Braced round, as in a picture of a tall ship: seen from the side, each square sail shows its face.
   for (const s of sails.filter((x) => x.name !== 'jib')) {
     const b = box(s);

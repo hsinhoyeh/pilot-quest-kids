@@ -153,7 +153,7 @@ const TALL_SHIP_CAMERA = Object.freeze({
 
 /**
  * The tall sailing ship (P1, #152): slow and forgiving. Its sails are only drawn: there is no
- * wind, no tacking and no drift, and it steers like the other ships (owner, #216). Next to the
+ * wind, no tacking and no drift, and it is steered like the other ships (owner, #216). Next to the
  * cruise ship it has the same top speed (16 m/s) and the same turn at full speed (6 °/s), gathers
  * way and loses it more slowly (speedTau 10 against 8), its rudder moves more gently (1.2 against
  * 1.5 a second), stopped it turns faster (1.8 against 1.5 °/s), and it leans more into a turn
