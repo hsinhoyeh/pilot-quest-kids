@@ -157,7 +157,7 @@ export interface CameraPose { readonly pos: Vec3; readonly target: Vec3; readonl
 // Record<ModelId, …>, so an id without a mesh fails tsc): M1 added 'a350-1000', M2 added 'ferry',
 // #148 added 'a380', #150 added 'prop', #149 added 'b747'; P1 adds 'container' | 'tallship' | 'tug'.
 export type AirplaneModelId = 'airplane' | 'a350-1000' | 'a380' | 'prop' | 'b747';
-export type ShipModelId = 'ship' | 'ferry';
+export type ShipModelId = 'ship' | 'ferry' | 'container';
 export type ModelId = AirplaneModelId | ShipModelId;
 
 /** The tuning keys a model may change: how it feels, never when a step is done (Q3). */

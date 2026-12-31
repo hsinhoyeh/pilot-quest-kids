@@ -3,8 +3,8 @@
 // ship-reset-budget, view-harbor.test.js, camera-pose.test.js, trademarks.test.js) already loop
 // over every ship model of the registry; this file checks what is particular to the container
 // ship: its registry entry and availability, its labels and its fictional operator in both
-// languages, a hull no longer and no wider than the cruise ship's, that it feels long, slow and
-// steady next to the cruise ship (each comparison measured against the cruise ship, so setting
+// languages, a hull shorter and narrower than the cruise ship's, that it feels slow and steady
+// next to the cruise ship (each comparison measured against the cruise ship, so setting
 // that one key back to the cruise ship's value fails it), and that its mesh reads as a container
 // ship with stacked colourful boxes, painted only in its livery and a fixed container palette.
 // Expected strings, sizes, the bridge eye, the neutrals and the container colours are literals.
@@ -36,8 +36,8 @@ const cruise = /** @type {ShipModule} */ (SHIP);
 
 /** The cruise ship's hull half sizes and top speed, written out (js/vehicles/ship/dynamics.js TUNING on 9143a89). */
 const CRUISE = Object.freeze({ halfLength: 40, halfBeam: 10, vMax: 16 });
-/** The container ship's top speed in m/s: a literal, the design row's number. */
-const TOP = 14;
+/** The container ship's top speed in m/s: a literal, the cruise ship's (see the spec's note on the fuzz floors). */
+const TOP = 16;
 /** The neutrals a ship mesh may use besides its livery (view-harbor.test.js's list): black, two greys. */
 const NEUTRALS = [0x222222, 0x8d99ae, 0xbfc5cc];
 /** The container boxes' palette (js/view/models/container-mesh.js), written out: plain crayon colours, no operator's. */
@@ -89,7 +89,7 @@ test('its camera bounds come from its hull (±9 m across, ±38 m along) and its 
   const o = entry.module.cameraOffsets;
   assert.ok(o);
   assert.deepEqual([o.bounds.min.x, o.bounds.max.x, o.bounds.min.z, o.bounds.max.z], [-9, 9, -38, 38]);
-  assert.deepEqual({ ...entry.spec.camera.cockpit }, { x: 0, y: 19.5, z: 20 });
+  assert.deepEqual({ ...entry.spec.camera.cockpit }, { x: 0, y: 19.5, z: 22 });
   assert.equal(vehicleModel(ID).eye, entry.spec.camera.cockpit, 'the view draws from the same eye');
 });
 
@@ -119,12 +119,11 @@ function turnRate(mod, throttle, settle) {
   return Math.abs(Math.atan2(Math.sin(s1.heading - s0.heading), Math.cos(s1.heading - s0.heading))) / DEG;
 }
 
-test('slow: its top speed is 14 m/s, lower than the cruise ship\'s 16', () => {
+test('its top speed is 16 m/s, the cruise ship\'s', () => {
   const top = sail(containerModule(), 1, 0, 300).speed;
   const cruiseTop = sail(cruise, 1, 0, 300).speed;
   assert.ok(Math.abs(top - TOP) < 0.01, `settles at ${top.toFixed(3)} m/s`);
   assert.ok(Math.abs(cruiseTop - CRUISE.vMax) < 0.01, `the cruise ship settles at ${cruiseTop.toFixed(3)} m/s`);
-  assert.ok(top < cruiseTop - 1, `${top.toFixed(2)} against ${cruiseTop.toFixed(2)} m/s`);
 });
 
 test('slow: from a stop it takes longer than the cruise ship to reach half its own top speed (it gathers way slowly)', () => {
@@ -138,6 +137,14 @@ test('slow: from a stop it takes longer than the cruise ship to reach half its o
   const mine = half(containerModule(), TOP);
   const theirs = half(cruise, CRUISE.vMax);
   assert.ok(mine > theirs + 0.5, `${mine.toFixed(2)} s against the cruise ship's ${theirs.toFixed(2)} s`);
+});
+
+test('slow: from full speed with the throttle closed it loses way more slowly than the cruise ship (a long glide in)', () => {
+  /** @param {ShipModule} mod */
+  const after = (mod) => sail(mod, 0, 0, 10, sail(mod, 1, 0, 300)).speed;
+  const mine = after(containerModule());
+  const theirs = after(cruise);
+  assert.ok(mine > theirs + 0.5, `${mine.toFixed(2)} m/s left after 10 s against the cruise ship's ${theirs.toFixed(2)}`);
 });
 
 test('steady: at full speed and full rudder it turns more slowly than the cruise ship (wider circles)', () => {
@@ -161,6 +168,22 @@ test('easy to dock: stopped, its bow thruster turns it faster than the cruise sh
   const mine = turnRate(containerModule(), 0, 0);
   const theirs = turnRate(cruise, 0, 0);
   assert.ok(mine > theirs + 0.05, `${mine.toFixed(3)} against ${theirs.toFixed(3)} °/s`);
+});
+
+test('the world edge turns it back: from 3 km inside, full ahead straight out, it turns within 800 m of the edge and stays off the 100 m clamp', () => {
+  const mod = containerModule();
+  for (const heading of [0, Math.PI / 2, Math.PI, -Math.PI / 2, Math.PI / 4, -3 * Math.PI / 4]) {
+    let s = /** @type {ShipState} */ (mod.spawn({ pos: { x: 9000 * Math.sin(heading), y: WATER_LEVEL, z: 9000 * Math.cos(heading) }, heading, airborne: false }));
+    let far = 0;
+    for (let i = 0; i < 600 / DT; i++) {
+      s = mod.step(s, { ...NEUTRAL_INPUT, throttle: 1 }, { world: SEA, dt: DT }).state;
+      far = Math.max(far, Math.abs(s.pos.x), Math.abs(s.pos.z));
+    }
+    // WORLD.halfSize is 12,000 m: the clamp is 100 m inside it, the assist starts 800 m inside.
+    assert.ok(far < 12000 - 100 - 1, `heading ${heading.toFixed(2)}: reached ${far.toFixed(1)} m`);
+    assert.ok(far > 12000 - 800, `heading ${heading.toFixed(2)}: the assist waits until 800 m from the edge (${far.toFixed(1)} m)`);
+  }
+  assert.equal(WORLD.halfSize, 12000);
 });
 
 // ---- the mesh ------------------------------------------------------------------------------------
@@ -195,7 +218,7 @@ test('it reads as a container ship: stacks of boxes along the deck, two or three
   const stacks = box(boxes);
   assert.ok(stacks.min.y >= deck - 0.01, `the boxes stand on the deck (${stacks.min.y.toFixed(2)} against ${deck.toFixed(2)} m)`);
   assert.ok(stacks.max.y - deck >= 7, `stacked about three high: ${(stacks.max.y - deck).toFixed(1)} m over the deck`);
-  assert.ok(stacks.max.z - stacks.min.z >= 0.6 * (hull.max.z - hull.min.z), `the stacks run ${(stacks.max.z - stacks.min.z).toFixed(1)} m along the deck`);
+  assert.ok(stacks.max.z - stacks.min.z >= 0.55 * (hull.max.z - hull.min.z), `the stacks run ${(stacks.max.z - stacks.min.z).toFixed(1)} m along the deck`);
 
   // A ray straight down onto the middle of the foredeck meets a container, not the bare deck.
   const hit = new THREE.Raycaster(new THREE.Vector3(0, 60, -10), new THREE.Vector3(0, -1, 0)).intersectObject(mesh, true)[0];

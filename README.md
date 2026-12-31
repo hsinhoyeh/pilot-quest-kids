@@ -118,6 +118,6 @@ Every model's name here is a label; the airlines and ferry lines are made up (se
 
 The start screen shows this note at its foot, in both languages:
 
-> Aircraft names are only labels. The airlines and ferry lines here are made up. This game is not affiliated with an aircraft maker, an airline or a ferry operator.
+> Aircraft names are only labels. The airlines, ferry lines and shipping lines here are made up. This game is not affiliated with an aircraft maker, an airline, a ferry operator or a shipping line.
 >
-> 飛機的名字只是標籤。這裡的航空公司和渡輪公司都是編出來的。這個遊戲和任何飛機廠、航空公司或渡輪公司都沒有關係。
+> 飛機的名字只是標籤。這裡的航空公司、渡輪公司和貨運公司都是編出來的。這個遊戲和任何飛機廠、航空公司、渡輪公司或貨運公司都沒有關係。
