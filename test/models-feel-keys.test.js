@@ -153,6 +153,21 @@ test('airplane kTurn also sets the world-edge zone: at 120 m/s the edge assist s
   assert.ok(Math.abs(bankAfterStep(plane({ kTurn: 2 }))) > 0, 'kTurn 2: inside the wider zone, the assist banks the plane');
 });
 
+test('airplane bankRateDeg also sets the world-edge zone: at 120 m/s the roll-in part of the zone moves with it', () => {
+  // Zone = (1 + √½)·R + 120 · 2 · 30 / bankRateDeg + 100 m, with R = 120² / (3·g·tan 30°) = 847.5 m.
+  // So 1,446.8 + 100 + 160 = 1,706.8 m at 45 °/s, 1,834.8 m at 25 °/s and 1,666.8 m at 60 °/s.
+  const bankAfterStep = (/** @type {PlaneModule} */ m, /** @type {number} */ inFromEdge) => {
+    const s = flying(m, { pos: { x: WORLD.halfSize - inFromEdge, y: 800, z: 0 }, heading: Math.PI / 2, speed: 120 });
+    return m.step(s, { ...NEUTRAL_INPUT, throttle: 1 }, CTX).state.bank;
+  };
+  // 1,770 m in from the edge: outside the 45 °/s zone, inside the 25 °/s zone.
+  assert.equal(bankAfterStep(plane({}), 1770), 0, 'default 45 °/s: outside the zone, the stick stands');
+  assert.ok(Math.abs(bankAfterStep(plane({ bankRateDeg: 25 }), 1770)) > 0, '25 °/s: inside the longer zone, the assist banks the plane');
+  // 1,690 m in: inside the 45 °/s zone, outside the 60 °/s zone.
+  assert.ok(Math.abs(bankAfterStep(plane({}), 1690)) > 0, 'default 45 °/s: inside the zone, the assist banks the plane');
+  assert.equal(bankAfterStep(plane({ bankRateDeg: 60 }), 1690), 0, '60 °/s: outside the shorter zone, the stick stands');
+});
+
 // ---- ship --------------------------------------------------------------------------------------
 
 covers('ship', 'vMax', () => {
@@ -203,6 +218,16 @@ covers('ship', 'heelMaxDeg', () => {
   // which is the same for both (same tick, same place, same heading).
   const roll = (/** @type {ShipModule} */ m) => hardOver(m).after.bank / DEG;
   near(roll(ship({ heelMaxDeg: 4 })) - roll(ship({})), 4 - 2, 1e-6, 'heel 4° against 2°');
+});
+
+test("ship vMax also scales the steering way: at 12 m/s on a vMax 12 ship the way is 1, not the default's 0.75", () => {
+  // Hard rudder for 1 s at 12 m/s on full throttle (the speed holds): rate = 6 °/s · (0.25 + 0.75 · way).
+  // vMax 12: way 1, 6 °/s. (With the default 16 the way is 0.75 and the rate 6 · 0.8125 = 4.875 °/s.)
+  const at = (/** @type {ShipModule} */ m) => {
+    const s = sailing(m, { speed: 12, throttle: 1, rudder: 1 });
+    return Math.abs(turned(s.heading, run(m, s, { throttle: 1, bank: 1 }, 1).heading)) / DEG;
+  };
+  near(at(ship({ vMax: 12 })), 6, 0.01, 'vMax 12, way 1');
 });
 
 test('every feel key of both vehicles has a case in this file', () => {
