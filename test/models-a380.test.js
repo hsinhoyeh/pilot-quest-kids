@@ -97,6 +97,16 @@ test('it is slower to turn than the A350-1000: it rolls in more slowly and, at t
   assert.ok(turnBig > 0 && turnBig < turnTwin, `heading after one step: ${turnBig} vs ${turnTwin} rad`);
 });
 
+test('it pitches more gently than the A350-1000: from level flight, full nose-up input raises its nose less far in 0.4 s', () => {
+  assert.ok(entry && a350);
+  const big = /** @type {PlaneModule} */ (entry.module);
+  const twin = /** @type {PlaneModule} */ (a350.module);
+  // 0.4 s of full nose-up input from level (neither reaches the 15° pitch limit).
+  const pitchBig = hold(big, cruising(big), 0.4, { throttle: 0.6, pitch: 1 }).pitch;
+  const pitchTwin = hold(twin, cruising(twin), 0.4, { throttle: 0.6, pitch: 1 }).pitch;
+  assert.ok(pitchBig > 0 && pitchBig < pitchTwin, `pitch after 0.4 s: ${(pitchBig / DEG).toFixed(2)}° vs the A350-1000's ${(pitchTwin / DEG).toFixed(2)}°`);
+});
+
 test('it is heavier than the default and the A350-1000: on the runway at full throttle it gathers speed more slowly', () => {
   assert.ok(entry && a350);
   const runway = (/** @type {PlaneModule} */ m) => hold(m, /** @type {PlaneState} */ (m.spawn(HOME_RUNWAY_START)), 8, { throttle: 1 }).speed;
