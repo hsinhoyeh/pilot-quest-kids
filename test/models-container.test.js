@@ -1,0 +1,234 @@
+// Vehicle models P1: the container ship (#151; docs/architecture/vehicle-models.md, components 2,
+// 6 and 7; owner decisions on #216). The M0 guard suites (models*.test.js, ship-fuzz,
+// ship-reset-budget, view-harbor.test.js, camera-pose.test.js, trademarks.test.js) already loop
+// over every ship model of the registry; this file checks what is particular to the container
+// ship: its registry entry and availability, its labels and its fictional operator in both
+// languages, a hull no longer and no wider than the cruise ship's, that it feels long, slow and
+// steady next to the cruise ship (each comparison measured against the cruise ship, so setting
+// that one key back to the cruise ship's value fails it), and that its mesh reads as a container
+// ship with stacked colourful boxes, painted only in its livery and a fixed container palette.
+// Expected strings, sizes, the bridge eye, the neutrals and the container colours are literals.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { register } from 'node:module';
+
+import { EN, ZH_TW } from '../js/i18n/strings.js';
+import { REGISTRY, findModel, spawnVehicle } from '../js/vehicles/registry.js';
+import { SHIP } from '../js/vehicles/ship/index.js';
+import { waveAt } from '../js/vehicles/ship/dynamics.js';
+import { HARBOR_SPAWN, WATER_LEVEL, WORLD } from '../js/world/terrain.js';
+import { DT } from '../js/core/clock.js';
+import { NEUTRAL_INPUT } from '../js/core/input-map.js';
+
+register('./support/three-hook.js', import.meta.url);
+const THREE = await import('three');
+const { vehicleModel } = await import('../js/view/vehicle-models.js');
+const { buildStage } = await import('../js/view/stage.js');
+
+/** @typedef {import('../types/contracts.js').ShipState} ShipState */
+/** @typedef {import('../types/contracts.js').VehicleModule<ShipState>} ShipModule */
+
+const ID = 'container';
+const DEG = Math.PI / 180;
+const ships = REGISTRY.find((e) => e.id === 'ship')?.models ?? [];
+const entry = ships.find((m) => m.spec.id === ID);
+const cruise = /** @type {ShipModule} */ (SHIP);
+
+/** The cruise ship's hull half sizes and top speed, written out (js/vehicles/ship/dynamics.js TUNING on 9143a89). */
+const CRUISE = Object.freeze({ halfLength: 40, halfBeam: 10, vMax: 16 });
+/** The container ship's top speed in m/s: a literal, the design row's number. */
+const TOP = 14;
+/** The neutrals a ship mesh may use besides its livery (view-harbor.test.js's list): black, two greys. */
+const NEUTRALS = [0x222222, 0x8d99ae, 0xbfc5cc];
+/** The container boxes' palette (js/view/models/container-mesh.js), written out: plain crayon colours, no operator's. */
+const BOX_COLORS = [0xe63946, 0xf8961e, 0x52b788, 0x4895ef, 0xff8fab];
+
+/** @returns {ShipModule} */
+const containerModule = () => {
+  assert.ok(entry, 'the container ship is listed among the ship models');
+  return /** @type {ShipModule} */ (entry.module);
+};
+
+test('the container ship is a ship model with its own module and card, and the same co-pilot', () => {
+  assert.ok(entry, 'listed among the ship models');
+  assert.equal(entry.spec.vehicle, 'ship');
+  assert.equal(entry.spec.card, 'assets/models/container.svg');
+  assert.equal(entry.module.modelId, ID);
+  assert.notEqual(entry.module, SHIP, 'not the default module');
+  assert.equal(entry.module.guidance, SHIP.guidance, 'the same co-pilot script');
+});
+
+test('the container ship is not available yet: built and guarded, but no card and no ?model= start', () => {
+  assert.ok(entry);
+  assert.equal(entry.spec.available, false);
+  assert.equal(findModel(REGISTRY, ID), null);
+  assert.equal(spawnVehicle('ship', HARBOR_SPAWN, REGISTRY, ID)?.module, SHIP, 'asking for it spawns the default');
+});
+
+test('its card label is "Container ship 貨櫃船", and it sails for the fictional "Crayon Turtle Cargo 蠟筆龜貨運"', () => {
+  assert.ok(entry);
+  assert.equal(entry.spec.labelKey, 'model_container');
+  assert.equal(EN.model_container, 'Container ship');
+  assert.equal(ZH_TW.model_container, '貨櫃船');
+  assert.ok(entry.spec.livery, 'it has an operator');
+  const nameKey = entry.spec.livery.nameKey;
+  assert.equal(EN[nameKey], 'Crayon Turtle Cargo');
+  assert.equal(ZH_TW[nameKey], '蠟筆龜貨運');
+});
+
+test('its hull is 76 m × 18 m (half sizes 38 × 9): shorter and narrower than the cruise ship\'s 80 m × 20 m', () => {
+  assert.ok(entry);
+  assert.deepEqual({ ...entry.spec.hull }, { halfLength: 38, halfBeam: 9 });
+  const hull = /** @type {import('../types/contracts.js').Hull} */ (entry.spec.hull);
+  assert.ok(hull.halfLength < CRUISE.halfLength, `half length ${hull.halfLength} against the cruise ship's ${CRUISE.halfLength}`);
+  assert.ok(hull.halfBeam < CRUISE.halfBeam, `half beam ${hull.halfBeam} against the cruise ship's ${CRUISE.halfBeam}`);
+});
+
+test('its camera bounds come from its hull (±9 m across, ±38 m along) and its bridge eye is pinned by a literal', () => {
+  assert.ok(entry);
+  const o = entry.module.cameraOffsets;
+  assert.ok(o);
+  assert.deepEqual([o.bounds.min.x, o.bounds.max.x, o.bounds.min.z, o.bounds.max.z], [-9, 9, -38, 38]);
+  assert.deepEqual({ ...entry.spec.camera.cockpit }, { x: 0, y: 19.5, z: 20 });
+  assert.equal(vehicleModel(ID).eye, entry.spec.camera.cockpit, 'the view draws from the same eye');
+});
+
+// ---- the feel: long, slow and steady next to the cruise ship -----------------------------------
+
+/** All sea, so no shore and no dock gets in the way of a measurement. */
+const SEA = { ...WORLD, isWater: () => true };
+
+/**
+ * The ship after `seconds` at `throttle` and `rudder`, from a stop at the world centre heading north.
+ * @param {ShipModule} mod @param {number} throttle @param {number} rudder @param {number} seconds
+ * @param {ShipState} [from]
+ */
+function sail(mod, throttle, rudder, seconds, from) {
+  let s = from ?? /** @type {ShipState} */ (mod.spawn({ pos: { x: 0, y: WATER_LEVEL, z: 0 }, heading: 0, airborne: false }));
+  for (let i = 0; i < Math.round(seconds / DT); i++) s = mod.step(s, { ...NEUTRAL_INPUT, throttle, bank: rudder }, { world: SEA, dt: DT }).state;
+  return s;
+}
+
+/**
+ * Turn rate in °/s over one second of full rudder, after `settle` seconds at `throttle` with the rudder already full.
+ * @param {ShipModule} mod @param {number} throttle @param {number} settle
+ */
+function turnRate(mod, throttle, settle) {
+  const s0 = { ...sail(mod, throttle, 0, settle), rudder: 1 };
+  const s1 = sail(mod, throttle, 1, 1, s0);
+  return Math.abs(Math.atan2(Math.sin(s1.heading - s0.heading), Math.cos(s1.heading - s0.heading))) / DEG;
+}
+
+test('slow: its top speed is 14 m/s, lower than the cruise ship\'s 16', () => {
+  const top = sail(containerModule(), 1, 0, 300).speed;
+  const cruiseTop = sail(cruise, 1, 0, 300).speed;
+  assert.ok(Math.abs(top - TOP) < 0.01, `settles at ${top.toFixed(3)} m/s`);
+  assert.ok(Math.abs(cruiseTop - CRUISE.vMax) < 0.01, `the cruise ship settles at ${cruiseTop.toFixed(3)} m/s`);
+  assert.ok(top < cruiseTop - 1, `${top.toFixed(2)} against ${cruiseTop.toFixed(2)} m/s`);
+});
+
+test('slow: from a stop it takes longer than the cruise ship to reach half its own top speed (it gathers way slowly)', () => {
+  /** @param {ShipModule} mod @param {number} top */
+  const half = (mod, top) => {
+    let s = /** @type {ShipState} */ (mod.spawn({ pos: { x: 0, y: WATER_LEVEL, z: 0 }, heading: 0, airborne: false }));
+    let i = 0;
+    for (; s.speed < top / 2 && i < 120 / DT; i++) s = mod.step(s, { ...NEUTRAL_INPUT, throttle: 1 }, { world: SEA, dt: DT }).state;
+    return i * DT;
+  };
+  const mine = half(containerModule(), TOP);
+  const theirs = half(cruise, CRUISE.vMax);
+  assert.ok(mine > theirs + 0.5, `${mine.toFixed(2)} s against the cruise ship's ${theirs.toFixed(2)} s`);
+});
+
+test('steady: at full speed and full rudder it turns more slowly than the cruise ship (wider circles)', () => {
+  const mine = turnRate(containerModule(), 1, 180);
+  const theirs = turnRate(cruise, 1, 180);
+  assert.ok(mine < theirs - 0.3, `${mine.toFixed(2)} against ${theirs.toFixed(2)} °/s`);
+});
+
+test('steady: at full speed and full rudder it heels less than the cruise ship', () => {
+  /** @param {ShipModule} mod */
+  const heel = (mod) => {
+    const turned = sail(mod, 1, 1, 2, { ...sail(mod, 1, 0, 180), rudder: 1 });
+    return Math.abs(turned.bank - waveAt(turned.tick * DT, turned.pos.x, turned.pos.z).roll) / DEG;
+  };
+  const mine = heel(containerModule());
+  const theirs = heel(cruise);
+  assert.ok(mine < theirs - 0.5, `${mine.toFixed(2)}° against the cruise ship's ${theirs.toFixed(2)}°`);
+});
+
+test('easy to dock: stopped, its bow thruster turns it faster than the cruise ship\'s', () => {
+  const mine = turnRate(containerModule(), 0, 0);
+  const theirs = turnRate(cruise, 0, 0);
+  assert.ok(mine > theirs + 0.05, `${mine.toFixed(3)} against ${theirs.toFixed(3)} °/s`);
+});
+
+// ---- the mesh ------------------------------------------------------------------------------------
+
+/** @param {import('three').Object3D} o */
+const box = (o) => new THREE.Box3().setFromObject(o);
+
+test('the view draws it as "container", with the harbor and the ship pads', () => {
+  const model = vehicleModel(ID);
+  assert.equal(model.build().name, ID);
+  assert.equal(model.harbor, true);
+  assert.equal(buildStage(WORLD, ID).vehicle.name, ID);
+});
+
+test('it reads as a container ship: stacks of boxes along the deck, two or three high, and the bridge aft, standing above them', () => {
+  const mesh = vehicleModel(ID).build();
+  const part = (/** @type {string} */ n) => {
+    const o = mesh.getObjectByName(n);
+    assert.ok(o, `has "${n}"`);
+    return /** @type {import('three').Object3D} */ (o);
+  };
+  const hull = box(part('hull'));
+  const deck = hull.max.y;
+  const boxes = part('containers');
+  // Every box is one 12-triangle cuboid; the stacks are merged per colour, so count by triangles.
+  let tris = 0;
+  boxes.traverse((o) => {
+    if (o instanceof THREE.Mesh) tris += o.geometry.getAttribute('position').count / 3;
+  });
+  const count = tris / 12;
+  assert.ok(Number.isInteger(count) && count >= 30, `${count} container boxes`);
+  const stacks = box(boxes);
+  assert.ok(stacks.min.y >= deck - 0.01, `the boxes stand on the deck (${stacks.min.y.toFixed(2)} against ${deck.toFixed(2)} m)`);
+  assert.ok(stacks.max.y - deck >= 7, `stacked about three high: ${(stacks.max.y - deck).toFixed(1)} m over the deck`);
+  assert.ok(stacks.max.z - stacks.min.z >= 0.6 * (hull.max.z - hull.min.z), `the stacks run ${(stacks.max.z - stacks.min.z).toFixed(1)} m along the deck`);
+
+  // A ray straight down onto the middle of the foredeck meets a container, not the bare deck.
+  const hit = new THREE.Raycaster(new THREE.Vector3(0, 60, -10), new THREE.Vector3(0, -1, 0)).intersectObject(mesh, true)[0];
+  assert.ok(hit && hit.point.y > deck + 4, `the foredeck is stacked: hit at ${hit?.point.y.toFixed(1)} m`);
+  const mat = /** @type {import('three').MeshLambertMaterial} */ (/** @type {import('three').Mesh} */ (hit.object).material);
+  assert.ok(BOX_COLORS.includes(mat.color.getHex()), 'and that box is painted in a container colour');
+
+  const bridge = box(part('bridge'));
+  assert.ok(bridge.min.z > 0, `the bridge is aft (from z = ${bridge.min.z.toFixed(1)} m)`);
+  assert.ok(stacks.max.z <= bridge.min.z + 0.01, 'the stacks are forward of the bridge');
+  assert.ok(bridge.max.y > stacks.max.y + 2, `the bridge (top ${bridge.max.y.toFixed(1)} m) looks over the stacks (top ${stacks.max.y.toFixed(1)} m)`);
+  const eye = /** @type {NonNullable<typeof entry>} */ (entry).spec.camera.cockpit;
+  assert.ok(eye.y > stacks.max.y && eye.z >= bridge.min.z && eye.z <= bridge.max.z, 'the bridge eye is in the bridge, above the stacks');
+});
+
+test('the livery and the container palette paint the mesh: only livery colours, the neutrals and the box colours; each livery colour and at least four box colours used', () => {
+  assert.ok(entry?.spec.livery);
+  const c = entry.spec.livery.colors;
+  const allowed = new Set([c.body, c.trim, c.accent, c.window, ...NEUTRALS, ...BOX_COLORS]);
+  /** @type {Set<number>} */
+  const used = new Set();
+  vehicleModel(ID).build().traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+      const mat = /** @type {import('three').MeshLambertMaterial} */ (m);
+      assert.ok(mat instanceof THREE.MeshLambertMaterial, `${o.name}: a Lambert material`);
+      assert.equal(mat.flatShading, true, `${o.name}: flat shaded`);
+      assert.equal(mat.map, null, `${o.name}: no texture`);
+      const hex = mat.color.getHex();
+      assert.ok(allowed.has(hex), `${o.name}: colour #${hex.toString(16)} is outside the livery and the palette`);
+      used.add(hex);
+    }
+  });
+  for (const [k, v] of Object.entries(c)) assert.ok(used.has(v), `livery ${k} #${v.toString(16)} is used`);
+  assert.ok(BOX_COLORS.filter((b) => used.has(b)).length >= 4, 'colourful: at least four box colours');
+});
