@@ -42,10 +42,10 @@ function value(rand) {
 
 /**
  * Each ship model's top speed in m/s, the literal the speed invariant checks (the cruise ship's
- * is today's 16; the ferry's the design's 18; the container ship's 16, the cruise ship's, #151; the tugboat's 16, the cruise ship's, #153): never read back from the code under test.
+ * is today's 16; the ferry's the design's 18; the container ship's 16, the cruise ship's, #151; the tugboat's 16, the cruise ship's, #153; the tall ship's 16, the cruise ship's, #152): never read back from the code under test.
  * @type {Readonly<Record<string, number>>}
  */
-const TOP_SPEED = Object.freeze({ ship: 16, ferry: 18, container: 16, tug: 16 });
+const TOP_SPEED = Object.freeze({ ship: 16, ferry: 18, container: 16, tug: 16, tallship: 16 });
 
 /**
  * What one model's fuzz counted across its seeds: the totals the "not vacuous" floors read, and
