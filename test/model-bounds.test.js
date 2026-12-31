@@ -11,7 +11,7 @@ const declared = REGISTRY.flatMap((v) => (v.available ? (v.models ?? []).filter(
 
 test('the fixture lists exactly the available models', () => {
   assert.deepEqual(declared.map((d) => d.spec.id).sort(), Object.keys(MODEL_BOUNDS).sort());
-  assert.deepEqual(declared.map((d) => d.spec.id).sort(), ['a350-1000', 'a380', 'airplane', 'b747', 'ferry', 'prop', 'ship', 'tug']);
+  assert.deepEqual(declared.map((d) => d.spec.id).sort(), ['a350-1000', 'a380', 'airplane', 'b747', 'container', 'ferry', 'prop', 'ship', 'tug']);
 });
 
 for (const { vehicle, spec } of declared) {
