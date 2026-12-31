@@ -104,9 +104,9 @@ const TUG_CAMERA = (() => {
 })();
 
 /**
- * The tugboat (P1, #153): small, stout and nimble, not fast. It keeps the cruise ship's top
- * speed (16 m/s, no faster), turns faster at full speed (8 against 6 °/s, so a tighter circle)
- * and has a quicker rudder (centre to full in 0.5 s against 0.67 s). The same co-pilot, gauge
+ * The tugboat (P1, #153): small, stout and nimble. It is as fast as the cruise ship (16 m/s), no
+ * faster; slower than the ferry (18). It turns faster at full speed (8 against 6 °/s, so a
+ * tighter circle) and has a quicker rudder (centre to full in 0.5 s against 0.67 s). The same co-pilot, gauge
  * zones and docks. A lower top speed was tried (11 to 15 m/s): with this small hull, each left
  * one seed of the shared ship fuzz (test/ship-fuzz.test.js) without a single shore bump, so
  * its "not vacuous" floor failed; and turning faster at docking speed than this made the

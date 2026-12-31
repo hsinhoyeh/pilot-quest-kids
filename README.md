@@ -111,14 +111,14 @@ Each vehicle comes in more than one model. Pick one on the model cards (see "Sta
 | Airplane | 747 | A four-engine jumbo with a hump over the front of its body, painted for the made-up airline "Pudding Hippo Air" (布丁河馬航空): cream, with a lavender tail and a mint dot on it. In size it sits between the A350-1000 and the A380. It feels a little livelier than the A380: it gathers speed a little faster (the same top speed of 100 m/s), pitches and rolls into a turn faster and turns a little tighter. It still gathers speed more slowly than the little plane. |
 | Ship | Cruise ship (郵輪), the default | The 80 m cruise ship the game started with. |
 | Ship | Ferry (渡輪) | A shorter, 60 m ferry sailing for the made-up "Bubble Ferry" (泡泡渡輪). It speeds up quicker, has a higher top speed (18 m/s against 16) and a quicker rudder, and turns faster at speed. At docking speed it turns about as slowly as the cruise ship, so docking feels the same. |
-| Ship | Tugboat (拖船) | A small, stout 30 m tugboat working for the made-up "Pumpkin Tugs" (南瓜拖船): a pumpkin-orange hull with a black fender band, a cream wheelhouse at the front and one fat funnel. It is not fast: its top speed is the cruise ship's (16 m/s), no faster. It turns faster at full speed (8 °/s against 6), so in a tighter circle, and its rudder moves quicker. |
+| Ship | Tugboat (拖船) | A small, stout 30 m tugboat working for the made-up "Pumpkin Tugs" (南瓜拖船): a pumpkin-orange hull with a black fender band, a cream wheelhouse at the front and one fat funnel. It is as fast as the cruise ship (16 m/s), no faster; slower than the ferry (18). It turns faster at full speed (8 °/s against 6), so in a tighter circle, and its rudder moves quicker. |
 
-Every model's name here is a label; the airlines, ferry lines and boat companies are made up (see the note below).
+Every model's name here is a label; the airlines, ferry lines, shipping lines and boat companies are made up (see the note below).
 
 ## Not affiliated
 
 The start screen shows this note at its foot, in both languages:
 
-> Aircraft names are only labels. The airlines, ferry lines and boat companies here are made up. This game is not affiliated with an aircraft maker, an airline, a ferry operator or a boat company.
+> Aircraft names are only labels. The airlines, ferry lines, shipping lines and boat companies here are made up. This game is not affiliated with an aircraft maker, an airline, a ferry operator, a shipping line or a boat company.
 >
-> 飛機的名字只是標籤。這裡的航空公司、渡輪公司和船公司都是編出來的。這個遊戲和任何飛機廠、航空公司、渡輪公司或船公司都沒有關係。
+> 飛機的名字只是標籤。這裡的航空公司、渡輪公司、貨運公司和船公司都是編出來的。這個遊戲和任何飛機廠、航空公司、渡輪公司、貨運公司或船公司都沒有關係。

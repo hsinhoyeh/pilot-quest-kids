@@ -111,12 +111,16 @@ function turnRateDeg(mod, throttle, seconds) {
   return Math.abs(Math.atan2(Math.sin(after.heading - s.heading), Math.cos(after.heading - s.heading))) / DEG;
 }
 
-test('it is not fast: its top speed is the cruise ship\'s 16 m/s, no faster', () => {
+test('it is as fast as the cruise ship (16 m/s), no faster; slower than the ferry (18)', () => {
   const top = hold(tug(), stopped(tug()), 180, { throttle: 1 }).speed;
   const cruiseTop = hold(cruise, stopped(cruise), 180, { throttle: 1 }).speed;
   assert.ok(top > 15.9 && top <= 16, `the tug's top speed ${top.toFixed(3)} m/s`);
   assert.ok(cruiseTop > 15.9 && cruiseTop <= 16, `the cruise ship's ${cruiseTop.toFixed(3)} m/s`);
   assert.ok(top <= cruiseTop, 'no faster than the cruise ship');
+  const ferry = /** @type {ShipModule} */ (ships.find((m) => m.spec.id === 'ferry')?.module);
+  const ferryTop = hold(ferry, stopped(ferry), 180, { throttle: 1 }).speed;
+  assert.ok(ferryTop > 17.9 && ferryTop <= 18, `the ferry's ${ferryTop.toFixed(3)} m/s`);
+  assert.ok(top < ferryTop, 'slower than the ferry');
 });
 
 test('at full speed it turns faster than the cruise ship (8 °/s against 6), so in a tighter circle (about 115 m radius against 153 m)', () => {
