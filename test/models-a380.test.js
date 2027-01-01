@@ -92,9 +92,12 @@ test('it is slower to turn than the A350-1000: it rolls in more slowly and, at t
   // the turn law differs.
   const banked = (/** @type {PlaneModule} */ m) => ({ ...cruising(m), bank: 30 * DEG });
   const input = { ...NEUTRAL_INPUT, throttle: 0.6, bank: 1 };
-  const turnBig = big.step(banked(big), input, { world: WORLD, dt: DT }).state.heading;
-  const turnTwin = twin.step(banked(twin), input, { world: WORLD, dt: DT }).state.heading;
-  assert.ok(turnBig > 0 && turnBig < turnTwin, `heading after one step: ${turnBig} vs ${turnTwin} rad`);
+  const turnBig = /** @type {PlaneState} */ (big.step(banked(big), input, { world: WORLD, dt: DT }).state);
+  const turnTwin = /** @type {PlaneState} */ (twin.step(banked(twin), input, { world: WORLD, dt: DT }).state);
+  // Precondition: a changed top speed must fail here, not let the comparison stop pinning the turn law.
+  assert.equal(turnBig.speed, 60, 'the A380 steps at 60 m/s');
+  assert.equal(turnTwin.speed, 60, 'the A350-1000 steps at 60 m/s');
+  assert.ok(turnBig.heading > 0 && turnBig.heading < turnTwin.heading, `heading after one step: ${turnBig.heading} vs ${turnTwin.heading} rad`);
 });
 
 test('it pitches more gently than the A350-1000: from level flight, full nose-up input raises its nose less far in 0.4 s', () => {
