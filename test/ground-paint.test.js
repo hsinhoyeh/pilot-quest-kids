@@ -52,14 +52,12 @@ const CLASS = {
   river: (c) => within(60, 90)(c[0]) && within(120, 150)(c[1]) && within(150, 182)(c[2]),
   town: (c) => within(200, 228)(c[0]) && within(192, 215)(c[1]) && within(175, 200)(c[2]),
   road: (c) => c.slice(0, 3).every(within(140, 172)) && spread(c) <= 14,
-  rockOlive: near(128, 126, 104, 8),
+  rockOlive: near(138, 126, 96, 8),
   rock: near(149, 138, 124, 8),
   snow: (c) => c.slice(0, 3).every(within(230, 255)),
   // Dense forest only: a box tight enough that only texels at least about 3/4 forest fall in it.
   forest: (c) => within(40, 62)(c[0]) && within(72, 98)(c[1]) && within(30, 56)(c[2]),
 };
-/** The six field colours (greens, wheat, dry grass, ploughed brown), each ± 8. */
-const FIELDS = [near(111, 148, 71, 8), near(134, 168, 87, 8), near(90, 127, 60, 8), near(196, 178, 112, 8), near(169, 163, 95, 8), near(146, 116, 84, 8)];
 
 // ---- helpers ----------------------------------------------------------------------------------
 
@@ -157,8 +155,8 @@ const fixture = paintGround(grid, FIXTURE_LAYOUT, 2048);
 // Regression pin, recorded from this painter on the commit that landed G3 (map look slice G3):
 // it proves the bytes have not changed since, not that they are right. The property tests below
 // are what check the picture. Re-record only for an intended change of the look, and say so.
-const PINNED_2048 = 'TO_BE_RECORDED';
-const PINNED_1024 = 'TO_BE_RECORDED';
+const PINNED_2048 = 'b8498ffb6cca5faef896949a3a09e5fb3df266e0f3a8836b10d56d76f67e791b';
+const PINNED_1024 = 'e2b63b195bc93fb1c9bd375cb7434a3048e4bf273fb0089c95a1533451caa3cb';
 
 test('deterministic: the 2048 fixture paint and its 1024 downsample match their pinned SHA-256', () => {
   assert.equal(sha(fixture.data), PINNED_2048);
@@ -281,20 +279,36 @@ test('bands follow height: over 2,000 seeded land texels, rock-olive exactly whe
 
 // ---- the alpha channel ------------------------------------------------------------------------
 
-test('alpha on land is the forest weight: dense forest above 0.7, pure fields below 0.2', () => {
+test('alpha on land is the forest weight: dense forest above 0.7; under 0.2 looks like a field, above 0.7 like forest', () => {
   const img = paintGround(grid, BARE_LAYOUT, 1024);
+  const luma = (/** @type {Rgba} */ c) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
   let forests = 0;
   let fields = 0;
-  for (const [x, z, c] of texelsIn(img, [-9000, -9000, 9000, 9000], (x, z) => sampleGrid(grid, x, z) > 1)) {
+  let dense = 0;
+  // Land below the rock-olive band's blend, off the beach and clear of the protected zones.
+  const land = (/** @type {number} */ x, /** @type {number} */ z) => {
+    const h = sampleGrid(grid, x, z);
+    return h > 1 && h < 170 && !KEEP_OUTS.some((k) => (k.shape === 'circle' ? (x - k.x) ** 2 + (z - k.z) ** 2 < (k.r + 50) ** 2 : x > k.x0 - 50 && x < k.x1 + 50 && z > k.z0 - 50 && z < k.z1 + 50));
+  };
+  for (const [x, z, c] of texelsIn(img, [-9000, -9000, 9000, 9000], land)) {
+    const where = `(${x.toFixed(0)}, ${z.toFixed(0)}) rgb(${c.slice(0, 3).join(', ')}) alpha ${c[3]}`;
     if (/** @type {(c: Rgba) => boolean} */ (CLASS.forest)(c)) {
-      forests++;
-      assert.ok(c[3] > 0.7 * 255, `forest at (${x.toFixed(0)}, ${z.toFixed(0)}) has alpha ${c[3]}`);
-    } else if (FIELDS.some((f) => f(c))) {
+      dense++;
+      assert.ok(c[3] > 0.7 * 255, `dense forest ${where}`);
+    }
+    if (c[3] < 0.2 * 255) {
       fields++;
-      assert.ok(c[3] < 0.2 * 255, `field at (${x.toFixed(0)}, ${z.toFixed(0)}) has alpha ${c[3]}`);
+      // The darkest field colour (ploughed brown) is luma 121; a fifth of forest (luma 71), a
+      // darker parcel and a hedge line take it no lower than about 104.
+      assert.ok(luma(c) >= 90 && !CLASS.forest?.(c), `a field texel looks like forest: ${where}`);
+    } else if (c[3] > 0.7 * 255) {
+      forests++;
+      // Forest is luma 71 and dark green; three tenths of the brightest field (wheat, luma 176
+      // in its brightest parcels) take it to about 103.
+      assert.ok(luma(c) < 110 && c[1] > c[0] && c[1] > c[2], `a forest texel looks like a field: ${where}`);
     }
   }
-  assert.ok(forests > 1000 && fields > 1000, `${forests} forest and ${fields} field texels`);
+  assert.ok(forests > 1000 && fields > 1000 && dense > 1000, `${forests} forest, ${dense} dense forest and ${fields} field texels`);
 });
 
 test('alpha on sea is the shallowness: 1 at the waterline, falling linearly to 0 at 10 m below it', () => {
@@ -326,11 +340,11 @@ test('no feature narrower than two texels: a 4 m road and a 4 m river are painte
   assertClass(img, 'road', 1900, zRoad, 'road centre row');
   assertClass(img, 'river', 1900, zRiver, 'river centre row');
   for (const dz of [-M, M]) {
-    // Rock-olive's blue is 104; road grey's 148, river blue's about 168: half covered is between.
+    // Rock-olive's blue is 96; road grey's 148, river blue's 168: half covered is between.
     const road = at(img, 1900, zRoad + dz);
-    assert.ok(road[2] >= 118 && road[2] <= 136, `the road's neighbour row is half road: rgb(${road.slice(0, 3).join(', ')})`);
+    assert.ok(road[2] >= 112 && road[2] <= 132, `the road's neighbour row is half road: rgb(${road.slice(0, 3).join(', ')})`);
     const river = at(img, 1900, zRiver + dz);
-    assert.ok(river[2] >= 125 && river[2] <= 146, `the river's neighbour row is half river: rgb(${river.slice(0, 3).join(', ')})`);
+    assert.ok(river[2] >= 122 && river[2] <= 142, `the river's neighbour row is half river: rgb(${river.slice(0, 3).join(', ')})`);
   }
   for (const dz of [-2 * M, 2 * M]) {
     assertClass(img, 'rockOlive', 1900, zRoad + dz, 'two rows off the road');
