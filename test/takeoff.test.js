@@ -255,3 +255,20 @@ test('hud: draws each gauge with its zone class and fill, and redraws nothing wh
   renderHud(/** @type {any} */ (root), AIRPLANE.gauges(plane({ speed: TUNING.vRotate + 5 }), 'takeoff'), null);
   assert.equal(root.children[0].className, 'gauge gauge-speed gauge-green', 'zone follows the reading');
 });
+
+test('hud: aria-valuenow follows every reading, even when the fill and zone do not change', () => {
+  const root = fakeHud();
+  const draw = (/** @type {number} */ value, max = 1500) =>
+    renderHud(/** @type {any} */ (root), [{ kind: 'altitude', value, max, zone: 'green' }], null);
+  draw(300);
+  const meter = root.children[0];
+  const made = root.created;
+
+  draw(307); // 7 m of 1500 m: same rounded percent, same zone
+  assert.equal(meter.attrs['aria-valuenow'], '307');
+  assert.equal(root.children[0], meter, 'the gauge is updated in place');
+  assert.equal(root.created, made, 'no element is rebuilt');
+
+  draw(307, 1510); // same percent against a new maximum
+  assert.equal(root.children[0].attrs['aria-valuemax'], '1510');
+});

@@ -1,6 +1,7 @@
 // The airplane vehicle module, built from a model spec (vehicle models, component 2). AIRPLANE is
 // the default model: today's module, built from today's functions and TUNING itself.
 
+import { AIRPLANE_DASHBOARD } from './dashboard.js';
 import { TUNING, createPlaneDynamics, resetAfterBump, spawnPlane, stepPlane } from './dynamics.js';
 import { createPlaneGauges, planeGauges } from './gauges.js';
 import { AIRPLANE_GUIDANCE } from './guidance.js';
@@ -34,6 +35,7 @@ export function createAirplane(spec) {
     guidance: AIRPLANE_GUIDANCE,
     modelId: spec.id,
     cameraOffsets: spec.camera,
+    dashboard: AIRPLANE_DASHBOARD,
   };
 }
 
