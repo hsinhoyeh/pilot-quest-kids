@@ -1,7 +1,7 @@
 # Design: building crash (hitting a landmark or a harbor building)
 
 **Date:** 2027-01-01
-**Status:** proposed
+**Status:** accepted (owner, 2027-01-01)
 **Stack:** unchanged from [`kid-pilot-sim.md`](kid-pilot-sim.md), the project's accepted stack: static ES modules on GitHub Pages from `master`, no build step, JavaScript (ES2022) with JSDoc and `.d.ts` contracts checked by `tsc --noEmit` (strict, `checkJs`, two configs: `tsconfig.core.json` without DOM or three, `tsconfig.json` with both), Three.js r170 vendored, `node --test`, Playwright e2e, no runtime network after load.
 **PRD:** [`docs/product/building-crash.md`](../product/building-crash.md) (accepted by the owner 2027-01-01, merged as `eb9e5b6`). Its stories, Decided table and assumptions are binding.
 **Extends:** [`kid-pilot-sim.md`](kid-pilot-sim.md) (components 2, 3, 5 and 9: the fixed-step cores, `resetAfterBump`, the world query, the co-pilot, the mission and fly-by, the golden pilots) and [`vehicle-models.md`](vehicle-models.md) (every model's own size, the guard suites, the default-unchanged fingerprints). It keeps clear of [`map-look.md`](map-look.md) (sprint #231) and [`cockpit-dashboard.md`](cockpit-dashboard.md) (sprint #242) where it can, and marks every file it shares with them. This doc adds to those designs and replaces no part of them.
@@ -365,8 +365,7 @@ None beyond those recorded in [`kid-pilot-sim.md`](kid-pilot-sim.md) (D1 to D8),
 - **`docs/architecture/kid-pilot-sim.md`** (C6): component 2 gains one sentence after `resetAfterBump` ("a building crash is not a bump: see `building-crash.md`"); component 5's landmarks bullet gains "each has solids in `js/world/buildings.js`"; the data-flow "Bump" bullet gains the crash path; the Contracts excerpt gains the `crash` `SimEvent` and `WorldQuery.buildings?`; the Test strategy gains the new test files. **Overlap** with G6 #238 and D4 #247.
 - **#38** is closed by C4's PR. **#161** is not fixed; C6 adds a comment on #161 that the lighthouse is now a world solid its fix can read.
 
-## Open questions for the owner
+## Decided by the owner
 
-Each has a default that applies unless the owner says otherwise before C1 merges.
-
-1. **Should the plane's world show the harbor (and so crash into the terminal and lighthouse)?** The PRD lists the harbor buildings as solid "for every airplane model", but the plane's stage has never drawn the harbor, and an invisible solid would be a bug. **Default: solid exactly where drawn**, so the plane has no harbor to hit. Drawing the terminal and lighthouse in the plane's world is under 100 triangles and would then make them solid through the same rule, in a follow-up issue.
+1. **The plane's world and the harbor:** solid exactly where drawn (owner, 2027-01-01, chat). The plane's stage does not draw the harbor, so the plane has nothing there to hit; drawing the terminal and lighthouse in the plane's world (under 100 triangles, which would make them solid through the same rule) is a follow-up issue, not this work.
+2. **Order:** the crash sprint runs after the painted-ground sprint (#231) and the cockpit dashboard sprint (#242); C0, C5 and C6 land after the slices they share files with (owner, 2027-01-01, chat).
