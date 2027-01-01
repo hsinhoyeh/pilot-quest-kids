@@ -146,6 +146,9 @@ test('its rudder is quicker than the cruise ship\'s: centre to full in 0.5 s, ag
 
 // ---- never harder to dock: more seeds than the shared guard ----------------------------------
 
+// Seeds 1 to 40 at every dock, as the cruise ship manages (#226). Before, the tug bumped in seed 25
+// at liberty and bigben: it met the berth more than 20° off the dock heading and had to go round.
+
 /**
  * A mission to SHIP_PADS[k] (the pads before it stamped) with the scripted child, in the
  * composition root's order; the same loop as test/models-golden.test.js.
@@ -176,8 +179,8 @@ function sail(mod, k, seed) {
 }
 
 for (const [k, pad] of SHIP_PADS.entries()) {
-  test(`the scripted child also docks the tugboat softly at ${pad.landmarkId} for seeds 4 to 10, within 10 simulated minutes (the shared guard runs seeds 1 to 3)`, () => {
-    for (let seed = 4; seed <= 10; seed++) {
+  test(`the scripted child also docks the tugboat softly at ${pad.landmarkId} for seeds 4 to 40, no go-around, within 10 simulated minutes (the shared guard runs seeds 1 to 3)`, () => {
+    for (let seed = 4; seed <= 40; seed++) {
       const run = sail(tug(), k, seed);
       assert.equal(run.bumps, 0, `seed ${seed}: no bump`);
       assert.deepEqual(run.awards, [pad.landmarkId], `seed ${seed}: the stamp`);
