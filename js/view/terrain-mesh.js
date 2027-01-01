@@ -1,44 +1,17 @@
-// terrain-mesh.js — builds the low-poly terrain mesh from the shared height grid
-// (js/world/height-grid.js). View code; may import three.
+// terrain-mesh.js — builds the terrain mesh from the shared height grid
+// (js/world/height-grid.js), with UVs onto the painted ground map and smooth normals from the
+// grid (map look design, decision 2). View code; may import three.
 // Sim axes are x east, y up, z north; three.js draws north as -z (see scene.js).
 
 import * as THREE from 'three';
 import { heightGrid } from '../world/height-grid.js';
 import { WATER_LEVEL } from '../world/terrain.js';
-import { BANDS } from './ground-paint.js';
-import { SEA_COLOR } from './sky.js';
 
 /** @typedef {import('../../types/contracts.js').HeightGrid} HeightGrid */
 /** @typedef {import('../../types/contracts.js').WorldQuery} WorldQuery */
 
 /** Cells per side of the terrain grid: 128² cells, 32,768 triangles (the Slice 0 spike's budget), plus the coast's split cells. */
 const SEGMENTS = 128;
-const FIELD_COLORS = [0x7cc46a, 0x6ab35a, 0x8fd16f, 0x9bcf5e];
-
-/**
- * The colour of a cell from its height: sea below the shore, then the field patchwork,
- * then hills, rock and snow.
- * @param {number} h metres
- * @param {number} field the patchwork colour for this cell
- * @returns {number}
- */
-function cellColor(h, field) {
-  if (h < -1) return SEA_COLOR;
-  if (h < 0) return 0xe8d79a; // sand at the shoreline
-  for (const [top, color] of BANDS) if (h < top) return color ?? field;
-  return field;
-}
-
-/**
- * A deterministic per-cell pick, so the patchwork is the same on every load.
- * @param {number} i
- * @param {number} j
- * @returns {number} 0..3
- */
-function cellShade(i, j) {
-  const h = Math.imul(i * 73856093 ^ j * 19349663, 0x5bd1e995) >>> 0;
-  return h % FIELD_COLORS.length;
-}
 
 /**
  * Coastal cells, the cells the waterline crosses, are drawn as COAST_SPLIT² smaller cells so
@@ -53,8 +26,8 @@ const COAST_SPLIT = 4;
 const COAST_PROBE = 2;
 
 /**
- * Flat-shaded ground covering the whole world, heights from the height grid: a patchwork
- * of fields on the flat, hills, rock and snow higher up, and sea floor at the coast.
+ * The ground covering the whole world, heights from the height grid, drawn with `material`
+ * (the painted ground map, js/view/ground-material.js, in the stage).
  *
  * The grid is SEGMENTS² cells of two triangles each, laid out and wound as a three.js
  * PlaneGeometry, so away from the coast the mesh is the ground it was before #81. The ground
@@ -67,11 +40,17 @@ const COAST_PROBE = 2;
  * Every height comes from `grid` (map look design, component 2), the COAST_SPLIT grid; the mesh
  * makes no heightAt call itself. heightGrid(world) asks heightAt with the formula this function
  * used before the grid, so its mesh is bit for bit the one it built then.
+ *
+ * Each vertex has a uv onto the world-wide map, u = (x + H) / 2H and v = (H - z₃) / 2H in
+ * three.js axes (v = 0 on the south edge, the map's row 0), and a normal from the grid's slope
+ * at its grid point by central differences (one-sided on the grid's edge). Every vertex lies on
+ * a grid point, so vertices at one position share one normal and the hills shade smoothly.
  * @param {WorldQuery} world
  * @param {HeightGrid} [grid] `heightGrid(world)` when left out
+ * @param {THREE.Material} [material] a plain Lambert material when left out
  * @returns {THREE.Mesh}
  */
-export function buildTerrainMesh(world, grid = heightGrid(world)) {
+export function buildTerrainMesh(world, grid = heightGrid(world), material = new THREE.MeshLambertMaterial()) {
   const H = world.halfSize;
   const cell = (2 * H) / SEGMENTS;
   const s = COAST_SPLIT;
@@ -89,6 +68,22 @@ export function buildTerrainMesh(world, grid = heightGrid(world)) {
    * @returns {number}
    */
   const sample = (k, r) => /** @type {number} */ (heights[k + n * r]);
+  /**
+   * The unit normal at grid point (k, r) in three.js axes, from the grid's slope by central
+   * differences (one-sided on the edge): (-∂h/∂x, 1, -∂h/∂z₃), normalised. Row r grows south,
+   * which is +z₃.
+   * @param {number} k
+   * @param {number} r
+   * @returns {[number, number, number]}
+   */
+  const gridNormal = (k, r) => {
+    const [kw, ke] = [Math.max(0, k - 1), Math.min(n - 1, k + 1)];
+    const [rn, rs] = [Math.max(0, r - 1), Math.min(n - 1, r + 1)];
+    const dx = (sample(ke, r) - sample(kw, r)) / ((ke - kw) * grid.step);
+    const dz3 = (sample(k, rs) - sample(k, rn)) / ((rs - rn) * grid.step);
+    const len = Math.hypot(dx, 1, dz3);
+    return [-dx / len, 1 / len, -dz3 / len];
+  };
 
   const coastal = new Uint8Array(SEGMENTS * SEGMENTS);
   let coastCells = 0;
@@ -109,26 +104,27 @@ export function buildTerrainMesh(world, grid = heightGrid(world)) {
 
   const quads = SEGMENTS * SEGMENTS + coastCells * (s * s - 1);
   const positions = new Float32Array(quads * 18);
-  const colors = new Float32Array(quads * 18);
+  const normals = new Float32Array(quads * 18);
+  const uvs = new Float32Array(quads * 12);
   let o = 0;
-  const color = new THREE.Color();
   /**
    * Two triangles for the quad with corners a (north-west), b (south-west), c (south-east),
    * d (north-east), as PlaneGeometry winds them: (a, b, d) and (b, c, d). Each corner is
-   * [x, y, three.js z]; the quad is coloured by the ground at a.
+   * [x, y, three.js z, grid column k, grid row r].
    * @param {readonly number[]} a
    * @param {readonly number[]} b
    * @param {readonly number[]} c
    * @param {readonly number[]} d
-   * @param {number} field the patchwork colour of the cell
    */
-  const quad = (a, b, c, d, field) => {
-    color.setHex(cellColor(/** @type {number} */ (a[1]), field));
+  const quad = (a, b, c, d) => {
     for (const v of [a, b, d, b, c, d]) {
-      positions.set(v, o);
-      colors[o] = color.r;
-      colors[o + 1] = color.g;
-      colors[o + 2] = color.b;
+      const [x = 0, y = 0, z3 = 0, k = 0, r = 0] = v;
+      positions[o] = x;
+      positions[o + 1] = y;
+      positions[o + 2] = z3;
+      normals.set(gridNormal(k, r), o);
+      uvs[(o / 3) * 2] = (x + H) / (2 * H);
+      uvs[(o / 3) * 2 + 1] = (H - z3) / (2 * H);
       o += 3;
     }
   };
@@ -137,12 +133,11 @@ export function buildTerrainMesh(world, grid = heightGrid(world)) {
     for (let ix = 0; ix < SEGMENTS; ix++) {
       const x0 = ix * cell - H;
       const z0 = iy * cell - H; // three.js z of the cell's north edge
-      const field = FIELD_COLORS[cellShade(ix, SEGMENTS - iy)] ?? 0x7cc46a;
       const [k0, r0] = [ix * s, iy * s];
       if (!isCoastal(ix, iy)) {
         quad(
-          [x0, sample(k0, r0), z0], [x0, sample(k0, r0 + s), z0 + cell],
-          [x0 + cell, sample(k0 + s, r0 + s), z0 + cell], [x0 + cell, sample(k0 + s, r0), z0], field,
+          [x0, sample(k0, r0), z0, k0, r0], [x0, sample(k0, r0 + s), z0 + cell, k0, r0 + s],
+          [x0 + cell, sample(k0 + s, r0 + s), z0 + cell, k0 + s, r0 + s], [x0 + cell, sample(k0 + s, r0), z0, k0 + s, r0],
         );
         continue;
       }
@@ -159,18 +154,18 @@ export function buildTerrainMesh(world, grid = heightGrid(world)) {
         else if (w === s && !south) y = sample(k0, r0 + s) * (1 - t) + sample(k0 + s, r0 + s) * t;
         else if (u === 0 && !west) y = sample(k0, r0) * (1 - q) + sample(k0, r0 + s) * q;
         else if (u === s && !east) y = sample(k0 + s, r0) * (1 - q) + sample(k0 + s, r0 + s) * q;
-        return [x0 + t * cell, y, z0 + q * cell];
+        return [x0 + t * cell, y, z0 + q * cell, k0 + u, r0 + w];
       };
       for (let w = 0; w < s; w++) {
-        for (let u = 0; u < s; u++) quad(at(u, w), at(u, w + 1), at(u + 1, w + 1), at(u + 1, w), field);
+        for (let u = 0; u < s; u++) quad(at(u, w), at(u, w + 1), at(u + 1, w + 1), at(u + 1, w));
       }
     }
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  const mesh = new THREE.Mesh(geo, material);
   mesh.name = 'terrain';
   return mesh;
 }

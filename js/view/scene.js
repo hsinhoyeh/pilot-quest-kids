@@ -6,6 +6,8 @@
 // buildStage (stage.js): water at the water level, and the harbor for the ship.
 // #107: the camera is no longer a child of the vehicle: each frame it is set from the frame's
 // camera pose (the view on screen; the cockpit pose is exactly the old riding camera).
+// Map look G1 (#233): the ground map's anisotropy is capped by the device, and the test hook
+// reads the ground drawn (ground()) and canvas pixels (readPixels).
 //
 // Sim axes are x east, y up, z north; three.js draws them as (x, y, -z) so that
 // "north" is the camera's default forward (-z) and east is on the right.
@@ -101,7 +103,7 @@ export function createView() {
       renderer.setPixelRatio(pixelRatioFor('high'));
       scene.fog = fog;
       scene.background = bg;
-      stage = buildStage(world, modelId); // throws on a modelId with no mesh
+      stage = buildStage(world, modelId, renderer.capabilities.getMaxAnisotropy()); // throws on a modelId with no mesh
       stage.setTier('high'); // until measuring (or ?tier=) picks one
       scene.add(sky.object, hemi, sun, ...stage.objects);
       vehicle.add(stage.vehicle);
@@ -134,6 +136,7 @@ export function createView() {
       camera.updateMatrixWorld();
       sky.update(light, camera.getWorldPosition(eye));
       stage?.water.update(s.tick * DT, eye);
+      stage?.updateGround(eye);
       renderer.render(scene, camera);
     },
 
@@ -142,8 +145,24 @@ export function createView() {
       return { projection: [...camera.projectionMatrix.elements], worldInverse: [...camera.matrixWorldInverse.elements] };
     },
 
-    readPixels() {
-      return []; // STUB until #233 (map look G1)
+    readPixels(x, y, w, h) {
+      if (!renderer) return [];
+      // Draw the last frame again and read it in the same task, before the browser can clear
+      // the drawing buffer. GL counts rows from the bottom; the block comes back top row first.
+      renderer.render(scene, camera);
+      const gl = renderer.getContext();
+      const buf = new Uint8Array(w * h * 4);
+      gl.readPixels(x, gl.drawingBufferHeight - y - h, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+      /** @type {number[]} */
+      const out = [];
+      for (let row = h - 1; row >= 0; row--) {
+        for (let i = row * w * 4; i < (row + 1) * w * 4; i++) out.push(/** @type {number} */ (buf[i]));
+      }
+      return out;
+    },
+
+    ground() {
+      return stage?.ground() ?? null;
     },
 
     setTier(t) {
@@ -155,7 +174,10 @@ export function createView() {
       scene.traverse((o) => {
         if (o instanceof THREE.Mesh) {
           o.geometry.dispose();
-          for (const m of Array.isArray(o.material) ? o.material : [o.material]) m.dispose();
+          for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+            if (m instanceof THREE.MeshLambertMaterial) m.map?.dispose(); // the ground map
+            m.dispose();
+          }
         }
       });
       renderer?.dispose();
