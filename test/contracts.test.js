@@ -305,12 +305,26 @@ const HATCH_CASES = [
   { name: 'non-exported local any', src: '/** @type {any} */\nconst a = 1;', bad: false },
   { name: 'exported typed declaration', src: '/** @type {number} */\nexport const a = 1;', bad: false },
   { name: 'word "any" in prose', src: '/** Returns any landmark id. @returns {string} */\nexport function f() {}', bad: false },
+  // #184: only a doc comment's own text counts, never the values and strings after it.
+  { name: 'English "any" after an inline @type {const}', src: "export const EN = /** @type {const} */ ({\n  a: 'Fly any plane',\n});\n/** @type {number} */\nexport const b = 1;", bad: false },
+  { name: 'inline any cast in a value, before a later doc comment', src: 'const a = /** @type {any} */ (b);\n/** @type {number} */\nexport const c = 1;', bad: false },
+  { name: 'doc comment quoted inside a string', src: "const a = '/** @type {any} */ export';", bad: false },
+  { name: 'exported any after an inline @type {const}', src: "const a = /** @type {const} */ ({ b: 'c' });\n/** @type {any} */\nexport const d = 1;", bad: true },
+  { name: 'exported any after a string that opens a comment', src: "const a = 'image/*';\n/** @type {any} */\nexport const b = 1;", bad: true },
+  { name: 'exported any with a line comment before export', src: '/** @type {any} */\n// note\nexport const a = 1;', bad: true },
 ];
 for (const c of HATCH_CASES) {
   test(`escape-hatch scanner: ${c.name} → ${c.bad ? 'flagged' : 'clean'}`, () => {
     assert.equal(escapeHatches('js/x.js', c.src).length > 0, c.bad);
   });
 }
+
+test('escape-hatch scanner: the word "any" in a real EN string is not a type (#184)', () => {
+  const src = read('js/i18n/strings.js');
+  const withAny = src.replace("'Pilot Quest Kids'", "'Fly any plane'");
+  assert.notEqual(withAny, src, 'the fixture string was found');
+  assert.deepEqual(escapeHatches('js/i18n/strings.js', withAny), []);
+});
 
 test('escape-hatch scanner: any in a .d.ts is flagged, in a comment it is not', () => {
   assert.equal(dtsAny('t.d.ts', 'export type X = any;').length, 1);

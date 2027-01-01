@@ -66,6 +66,19 @@ export function stripCommentsAndStrings(src) {
 }
 
 /**
+ * Empties string literals and keeps comments. One pass, left to right, so a quote inside a
+ * comment and a comment marker inside a string are both left alone.
+ * @param {string} src
+ * @returns {string}
+ */
+function blankStrings(src) {
+  return src.replace(
+    /(\/\*[\s\S]*?\*\/|\/\/.*)|(['"`])(?:\\.|(?!\2)[^\\\n])*\2/g,
+    (_, comment) => comment ?? '""',
+  );
+}
+
+/**
  * Module specifiers a source file imports or re-exports (static and dynamic).
  * @param {string} src
  * @returns {string[]}
@@ -120,7 +133,9 @@ export function escapeHatches(file, src) {
     const reason = (m[1] ?? '').replace(/\*\/.*$/, '').replace(/^[\s:\-—]+/, '').trim();
     if (reason.length < 3) out.push(`${file}: @ts-expect-error without a reason`);
   }
-  for (const m of src.matchAll(/\/\*\*([\s\S]*?)\*\/\s*export\b/g)) {
+  // A doc comment ends at its first `*/` and must sit right before `export` (line comments
+  // may come between), so inline casts and the values after them are never read as its text.
+  for (const m of blankStrings(src).matchAll(/\/\*\*((?:(?!\*\/)[\s\S])*)\*\/(?:\s|\/\/.*)*export\b/g)) {
     if (/\{[^}]*\bany\b[^}]*\}/.test(m[1] ?? '')) out.push(`${file}: exported declaration typed with any`);
   }
   return out;
