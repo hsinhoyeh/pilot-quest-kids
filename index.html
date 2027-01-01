@@ -11,6 +11,9 @@
   <link rel="stylesheet" href="./css/zhuyin.css">
   <style>
     html, body { margin: 0; height: 100%; overflow: hidden; background: #bfe3ff; }
+    /* The inside view's panel takes the bottom of the screen, never more than a quarter of it
+       (cockpit dashboard design, decision 4); test/cockpit-band.test.js pins it. */
+    :root { --panel-band: min(25vh, 184px); }
     canvas#view { display: block; width: 100vw; height: 100vh; touch-action: none; }
     .sun-button { position: fixed; top: 12px; right: 12px; width: 64px; height: 64px; border: 0; border-radius: 50%;
                   font-size: 36px; line-height: 64px; padding: 0; background: rgba(255, 255, 255, .55); cursor: pointer; }
