@@ -1,7 +1,7 @@
 # PRD: Building crash (hitting a building or landmark)
 
 **Date:** 2027-01-01
-**Status:** draft
+**Status:** accepted (owner, 2027-01-01)
 **Owner:** hsinhoyeh
 
 ## Problem
