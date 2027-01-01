@@ -113,3 +113,93 @@ test('sampleGrid on the world grid equals heightAt at grid points', () => {
     assert.equal(sampleGrid(grid, x, z), WORLD.heightAt(x, z), `point (${k}, ${r})`);
   }
 });
+
+// ---- UVs and smooth grid normals (map look G1, #233) --------------------------------------
+// The mesh gains a uv per vertex, u = (x + H) / 2H and v = (H - z₃) / 2H in three.js axes
+// (z₃ = -north, so v = 0 is the south edge, the map's row 0), and a normal per vertex from the
+// height grid's slope, so a vertex shared by several triangles has one normal: smooth hills.
+
+const terrain = buildTerrainMesh(WORLD);
+const tPos = positions(terrain);
+const tNormal = /** @type {import('three').BufferAttribute | undefined} */ (terrain.geometry.getAttribute('normal'));
+const tUv = /** @type {import('three').BufferAttribute | undefined} */ (terrain.geometry.getAttribute('uv'));
+
+test('every vertex has a uv inside [0, 1] matching (x + H) / 2H and (H - z₃) / 2H', () => {
+  assert.ok(tUv, 'the mesh has a uv attribute');
+  assert.equal(tUv.count, tPos.length / 3);
+  for (let i = 0; i < tUv.count; i++) {
+    const x = /** @type {number} */ (tPos[3 * i]);
+    const z3 = /** @type {number} */ (tPos[3 * i + 2]);
+    const u = tUv.getX(i);
+    const v = tUv.getY(i);
+    assert.ok(u >= 0 && u <= 1 && v >= 0 && v <= 1, `vertex ${i}: uv (${u}, ${v}) outside [0, 1]`);
+    if (Math.abs(u - (x + H) / (2 * H)) > 1e-6 || Math.abs(v - (H - z3) / (2 * H)) > 1e-6) {
+      assert.fail(`vertex ${i} at (${x}, ${z3}): uv (${u}, ${v})`);
+    }
+  }
+});
+
+test('every vertex has a unit normal pointing up', () => {
+  assert.ok(tNormal, 'the mesh has a normal attribute');
+  assert.equal(tNormal.count, tPos.length / 3);
+  for (let i = 0; i < tNormal.count; i++) {
+    const [x, y, z] = [tNormal.getX(i), tNormal.getY(i), tNormal.getZ(i)];
+    if (Math.abs(Math.hypot(x, y, z) - 1) > 1e-6 || !(y > 0)) assert.fail(`vertex ${i}: normal (${x}, ${y}, ${z})`);
+  }
+});
+
+test('normals agree at shared vertices (the same position, the same normal), coastal T-edges included', () => {
+  assert.ok(tNormal);
+  /** @type {Map<string, [number, number, number]>} */
+  const seen = new Map();
+  let shared = 0;
+  for (let i = 0; i < tNormal.count; i++) {
+    const key = `${tPos[3 * i]},${tPos[3 * i + 1]},${tPos[3 * i + 2]}`;
+    const n = /** @type {[number, number, number]} */ ([tNormal.getX(i), tNormal.getY(i), tNormal.getZ(i)]);
+    const first = seen.get(key);
+    if (!first) { seen.set(key, n); continue; }
+    shared++;
+    if (Math.abs(first[0] - n[0]) > 1e-6 || Math.abs(first[1] - n[1]) > 1e-6 || Math.abs(first[2] - n[2]) > 1e-6) {
+      assert.fail(`vertex ${i} at ${key}: normal ${n} vs ${first}`);
+    }
+  }
+  assert.ok(shared > tNormal.count / 2, `${shared} shared vertices checked`);
+});
+
+test("each normal inside the grid is the ground's slope from heightAt one grid point either side", () => {
+  assert.ok(tNormal);
+  // Oracle: heightAt at the grid points round the vertex, (x ± step, z) and (x, z ± step),
+  // central differences. In three.js axes the surface y = h(x, -z₃) has the normal
+  // (-∂h/∂x, 1, ∂h/∂z_north), normalised.
+  const step = CELL / 4;
+  const next = rng(233);
+  let checked = 0;
+  for (let t = 0; t < 3000; t++) {
+    const i = Math.floor(next() * tNormal.count);
+    const k = Math.round((/** @type {number} */ (tPos[3 * i]) + H) / step);
+    const r = Math.round((/** @type {number} */ (tPos[3 * i + 2]) + H) / step); // row south from the north edge
+    if (k < 1 || r < 1 || k > 511 || r > 511) continue;
+    const x = (k / 4) * CELL - H;
+    const z = H - (r / 4) * CELL;
+    const dx = (WORLD.heightAt(x + step, z) - WORLD.heightAt(x - step, z)) / (2 * step);
+    const dz = (WORLD.heightAt(x, z + step) - WORLD.heightAt(x, z - step)) / (2 * step);
+    const len = Math.hypot(dx, 1, dz);
+    const want = [-dx / len, 1 / len, dz / len];
+    const got = [tNormal.getX(i), tNormal.getY(i), tNormal.getZ(i)];
+    for (let c = 0; c < 3; c++) {
+      if (Math.abs(/** @type {number} */ (got[c]) - /** @type {number} */ (want[c])) > 1e-6) assert.fail(`vertex ${i} (grid ${k}, ${r}): normal ${got} vs ${want}`);
+    }
+    checked++;
+  }
+  assert.ok(checked > 2500, `${checked} vertices checked`);
+});
+
+test('the terrain mesh has no color attribute', () => {
+  assert.equal(terrain.geometry.getAttribute('color'), undefined);
+});
+
+test('buildTerrainMesh draws with the material it is given', async () => {
+  const THREE = await import('three');
+  const material = new THREE.MeshLambertMaterial();
+  assert.equal(buildTerrainMesh(WORLD, heightGrid(WORLD), material).material, material);
+});
