@@ -1,7 +1,7 @@
 # Design: map look (a painted, soft-satellite ground)
 
 **Date:** 2027-01-01
-**Status:** proposed
+**Status:** accepted (owner, 2027-01-01)
 **Stack:** unchanged from [`kid-pilot-sim.md`](kid-pilot-sim.md): static ES modules on GitHub Pages, no build step, JavaScript (ES2022) with JSDoc and `.d.ts` contracts checked by `tsc --noEmit` (strict, `checkJs`, two configs), Three.js r170 vendored, `node --test`, Playwright e2e, no runtime network after load.
 **PRD:** [`docs/product/map-look.md`](../product/map-look.md) (accepted by the owner 2027-01-01, merged as `8073d41`). Its stories 1 to 5 and its Decided table are binding.
 **Extends:** [`kid-pilot-sim.md`](kid-pilot-sim.md) (components 5 and 9) and follows the guard-suite style of [`vehicle-models.md`](vehicle-models.md). This doc adds to those designs and does not replace any part of them. The sentences that change are listed under "Docs and README impact".
@@ -335,10 +335,10 @@ None beyond those recorded in [`kid-pilot-sim.md`](kid-pilot-sim.md) (D1 to D8).
 - **`docs/architecture/kid-pilot-sim.md`** (G6): component 9's "Low-poly flat-shaded terrain mesh built from `heightAt`" becomes "terrain mesh built from `heightAt` through the shared height grid, textured with the painted ground map (see `map-look.md`)"; the quality-tiers line adds the ground map size, the detail texture and the anisotropy; the harbor paragraph's water sentence adds that the water samples the ground map for its shallows; component 5's water bullet keeps "the height below which the terrain mesh already colours sea" reworded to "paints sea"; the Test strategy's view-budget bullet gains the ground budget tests.
 - **`docs/product/map-look.md`** is not edited by this design.
 
-## Open questions for the owner
+## Decided by the owner
 
-None blocks G0. Each has a default the sprint will use unless the owner says otherwise.
+All three questions this design raised were answered by the owner on 2027-01-01 (chat), each with the proposed default:
 
-1. **Smooth hills instead of the low-poly facets.** The painted ground goes with smooth shading, so the hills lose their faceted look (decision 2). Default: smooth, as "soft satellite" implies.
-2. **River route.** From the northern hills east and south to the east coast, crossing the Taipei 101–Sydney road once. Default: as proposed in decision 3.
-3. **A one-time wait when the start screen is skipped.** With a shared `?mode=` link the map is painted at flight start, estimated 1.5 to 3 s on the tablet; from the start screen it is hidden. Default: accept it and measure it in the tablet pass; a worker is the follow-up if it shows.
+1. **Smooth hills instead of the low-poly facets:** yes, smooth shading (decision 2). The ground's shape and heights are unchanged.
+2. **River route:** as proposed in decision 3: from the northern hills east and south to the east coast, crossing the Taipei 101 to Sydney road once. It is only a picture.
+3. **The one-time wait when the start screen is skipped** (a shared `?mode=` link paints the map at flight start, estimated 1.5 to 3 s on the tablet): accepted; it is measured in the tablet pass, and painting in a worker is the follow-up if it shows.
