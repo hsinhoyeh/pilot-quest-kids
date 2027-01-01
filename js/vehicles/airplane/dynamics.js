@@ -305,7 +305,9 @@ export function createPlaneDynamics(tuning) {
    * - 'none' (cruise steps, or a finished script): the co-pilot stays on its step. On or beside the
    *   runway (within its length and `runwaySideMargin` of its side edges: rolling off the side edge
    *   after a landing, or a hard landing on it) the plane is back on the runway start, stopped, as
-   *   for 'runway-start'; it is never lifted into the air from there (#46). Anywhere else the plane
+   *   for 'runway-start'; it is never lifted into the air from there (#46). (A hard or gear-up
+   *   landing there on headHome does not come here: the co-pilot has moved to the landing steps,
+   *   #64.) Anywhere else the plane
    *   stays where it was, facing the same way, airborne again `recoverHeight` above the ground, and
    *   never below `maxHeight + recoverMargin` so a ridge ahead cannot catch it again (#40)
    * Ticks keep counting.
@@ -331,7 +333,7 @@ export function createPlaneDynamics(tuning) {
     return { ...spawnPlane(at), tick: s.tick };
   }
 
-  return { step: stepPlane, edgeZone, classifyContact, resetAfterBump };
+  return { step: stepPlane, edgeZone, classifyContact, atRunway, resetAfterBump };
 }
 
-export const { step: stepPlane, edgeZone, classifyContact, resetAfterBump } = createPlaneDynamics(TUNING);
+export const { step: stepPlane, edgeZone, classifyContact, atRunway, resetAfterBump } = createPlaneDynamics(TUNING);

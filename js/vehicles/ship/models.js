@@ -105,8 +105,9 @@ const CONTAINER_CAMERA = (() => {
 /**
  * The container ship (P1, #151): slow and steady. Next to the cruise ship it has the same top
  * speed (16 m/s), gathers way and loses it more slowly (speedTau 10 against 8), turns more slowly
- * at full speed (5 against 6 °/s) and heels less (1° against 2°); stopped, its bow thruster turns
- * it a little faster (1.6 against 1.5 °/s). Its hull (76 m × 18 m) is shorter and narrower than the
+ * at full speed (5.6 against 6 °/s) and heels less (1° against 2°); stopped, its bow thruster turns
+ * it a little faster (1.62 against 1.5 °/s). At 5 to 5.5 °/s some scripted children turned back to
+ * the quay at liberty and bigben in too wide a circle and met the shore (#227). Its hull (76 m × 18 m) is shorter and narrower than the
  * cruise ship's. The same co-pilot, gauge zones and docks. A lower top speed (14 or 15 m/s) was
  * tried first: the ship fuzz then met the shore too rarely to pass its "not vacuous" floors
  * (test/ship-fuzz.test.js), so the top speed stays the cruise ship's. It sails for the made-up "Crayon Turtle Cargo 蠟筆龜貨運" (a purple hull, a cream
@@ -118,7 +119,7 @@ export const CONTAINER_SHIP = Object.freeze(/** @satisfies {ShipSpec} */ ({
   available: true,
   labelKey: 'model_container',
   card: 'assets/models/container.svg',
-  feel: Object.freeze({ speedTau: 10, maxTurnDeg: 5, steerFloor: 0.32, heelMaxDeg: 1 }),
+  feel: Object.freeze({ speedTau: 10, maxTurnDeg: 5.6, steerFloor: 0.29, heelMaxDeg: 1 }),
   hull: CONTAINER_HULL,
   camera: CONTAINER_CAMERA,
   livery: Object.freeze({
@@ -162,8 +163,10 @@ const TUG_CAMERA = (() => {
  * tighter circle) and has a quicker rudder (centre to full in 0.5 s against 0.67 s). The same co-pilot, gauge
  * zones and docks. A lower top speed was tried (11 to 15 m/s): with this small hull, each left
  * one seed of the shared ship fuzz (test/ship-fuzz.test.js) without a single shore bump, so
- * its "not vacuous" floor failed; and turning faster at docking speed than this made the
- * scripted child come into some berths too steeply.
+ * its "not vacuous" floor failed. At a crawl it turns more gently: 1.2 °/s stopped against the
+ * cruise ship's 1.5, and faster than it only above about 2.1 m/s. That is steerFloor 0.15, the
+ * least the feel range allows: at 0.18 and 0.2 the scripted child met two berths too steeply in
+ * seed 25 (#226).
  * It sails for the made-up "Pumpkin Tugs 南瓜拖船" (pumpkin-orange hull, leaf-green trim, a cream
  * wheelhouse, navy windows).
  */
@@ -173,7 +176,7 @@ export const TUG = Object.freeze(/** @satisfies {ShipSpec} */ ({
   available: true,
   labelKey: 'model_tug',
   card: 'assets/models/tug.svg',
-  feel: Object.freeze({ maxTurnDeg: 8, steerFloor: 0.2, rudderRate: 2 }),
+  feel: Object.freeze({ maxTurnDeg: 8, steerFloor: 0.15, rudderRate: 2 }),
   hull: TUG_HULL,
   camera: TUG_CAMERA,
   livery: Object.freeze({

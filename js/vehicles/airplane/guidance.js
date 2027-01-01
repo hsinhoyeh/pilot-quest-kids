@@ -5,8 +5,8 @@
 
 import { approachFrame, inApproachCorridor } from '../../world/approach.js';
 import { arrow, landmarkById, targetPos } from '../../core/mission.js';
-import { heightAt } from '../../world/terrain.js';
-import { TUNING } from './dynamics.js';
+import { WORLD, heightAt } from '../../world/terrain.js';
+import { TUNING, atRunway } from './dynamics.js';
 
 /** @typedef {import('../../../types/contracts.js').PlaneState} PlaneState */
 /** @typedef {import('../../../types/contracts.js').MissionState} MissionState */
@@ -79,6 +79,16 @@ function toLandmark(s, m) {
   return lm === null ? Infinity : Math.hypot(s.pos.x - lm.pos.x, s.pos.z - lm.pos.z);
 }
 
+/**
+ * A bad landing on or beside the runway while heading home (hard, or gear up; a wrong-way landing,
+ * say) starts the approach again, like any other bad landing (#64). A roll off the side edge and a
+ * bump anywhere else keep the step.
+ * @type {NonNullable<PlaneStep['onBump']>}
+ */
+const restartApproach = (s, events) =>
+  events.some((e) => e.type === 'bump' && (e.reason === 'hard-landing' || e.reason === 'gear-up'))
+    && atRunway(s, WORLD) ? 'slowDown' : null;
+
 // A null mission never advances a cruise step. Once the fly-by has fired, every earlier
 // cruise step is done, so a child who got there early is never held on a stale prompt: the
 // machine catches up one step per tick, with praise for each.
@@ -90,7 +100,10 @@ const CRUISE = [
   cruise('flyby', 'cp_flyby', 'cp_flyby_hint', (_s, m) => m !== null && m.flownBy),
   // Done on the approach, so the landing steps (and their approach-start checkpoint) begin on
   // the tick the glide path marker shows: the marker and the landing phase agree.
-  cruise('headHome', 'cp_headHome', 'cp_headHome_hint', (s, m) => m !== null && m.flownBy && inApproachCorridor(s)),
+  {
+    ...cruise('headHome', 'cp_headHome', 'cp_headHome_hint', (s, m) => m !== null && m.flownBy && inApproachCorridor(s)),
+    onBump: restartApproach,
+  },
 ];
 
 /** Landing thresholds, provisional like TUNING and tuned in playtest. */

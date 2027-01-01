@@ -5,7 +5,8 @@
 //  - waiting past `hintAfterS` repeats the prompt with its hint; `hintLevel` caps at 2
 //  - a `wrong` detector, watched every tick, gives a corrective hint the tick it turns on (then
 //    once a second while it holds), and never moves the step
-//  - a bump rewinds to the first step of the run that shares the step's checkpoint
+//  - a bump rewinds to the first step of the run that shares the step's checkpoint; a step's
+//    `onBump` hook can name another step instead, and that step's run is rewound to (#64)
 //  - a step's `back` hook (go-around) can send the machine back to a named earlier step;
 //    it is checked after a bump and before `done`, and anything but an earlier step is ignored
 //  - there is no failure transition: nothing here ends, scores or locks the machine
@@ -55,7 +56,9 @@ export function copilotStep(cs, script, vehicleState, input, events, mission) {
   const tick = vehicleState.tick;
 
   if (events.some((e) => e.type === 'bump')) {
-    const index = checkpointStart(steps, cs.stepIndex);
+    const named = current.onBump?.(vehicleState, events) ?? null;
+    const from = named === null ? -1 : steps.findIndex((s) => s.id === named);
+    const index = checkpointStart(steps, from < 0 ? cs.stepIndex : from);
     const target = steps[index] ?? current;
     return {
       copilot: { ...cs, stepIndex: index, enteredTick: tick, hintLevel: 0, wrongKey: null },

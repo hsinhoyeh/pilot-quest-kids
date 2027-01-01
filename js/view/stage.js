@@ -33,6 +33,7 @@ import { buildWater } from './water.js';
  * @property {import('three').Object3D} glidePath
  * @property {import('./water.js').Water} water
  * @property {(tier: Tier) => void} setTier the tier's cloud count, water and ground map
+ * @property {(eye: import('three').Vector3) => void} updateGround moves the ground detail's origin to the camera
  * @property {() => import('./ground-material.js').GroundInfo} ground the ground map's size, detail texture and anisotropy shown
  */
 
@@ -61,6 +62,7 @@ export function buildStage(world, modelId, maxAnisotropy = Infinity) {
       water.setWaves(TIERS[tier].waves);
       ground.setTier(groundImage(tier, world), tier);
     },
+    updateGround: ground.update,
     ground: ground.info,
   };
 }
