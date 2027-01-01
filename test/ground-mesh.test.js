@@ -107,7 +107,7 @@ test('sampleGrid is the bilinear lookup: exact on grid points, linear between th
 
 test('sampleGrid on the world grid equals heightAt at grid points', () => {
   const grid = heightGrid(WORLD);
-  for (const [k, r] of [[0, 0], [256, 256], [100, 400], [512, 3], [37, 512]]) {
+  for (const [k, r] of /** @type {const} */ ([[0, 0], [256, 256], [100, 400], [512, 3], [37, 512]])) {
     const x = (k / 4) * CELL - H;
     const z = H - (r / 4) * CELL;
     assert.equal(sampleGrid(grid, x, z), WORLD.heightAt(x, z), `point (${k}, ${r})`);

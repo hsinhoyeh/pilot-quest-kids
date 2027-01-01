@@ -13,12 +13,15 @@
  * @property {number} fogNear metres
  * @property {number} fogFar metres
  * @property {boolean} waves moving wave crests on the water (#69); low draws a flat tinted plane
+ * @property {number} groundMap texels per side of the painted ground map (map look design, decision 2)
+ * @property {boolean} groundDetail whether the close-up detail texture is blended into the ground
+ * @property {number} anisotropy the ground textures' anisotropic filtering, capped by the device's maximum
  */
 
 /** @type {Readonly<Record<Tier, Readonly<TierConfig>>>} */
 export const TIERS = {
-  high: { maxPixelRatio: 1.5, clouds: 30, fogNear: 2500, fogFar: 16000, waves: true },
-  low: { maxPixelRatio: 1, clouds: 15, fogNear: 1500, fogFar: 9000, waves: false },
+  high: { maxPixelRatio: 1.5, clouds: 30, fogNear: 2500, fogFar: 16000, waves: true, groundMap: 2048, groundDetail: true, anisotropy: 8 },
+  low: { maxPixelRatio: 1, clouds: 15, fogNear: 1500, fogFar: 9000, waves: false, groundMap: 1024, groundDetail: false, anisotropy: 4 },
 };
 
 /** How long the view measures frame times before it picks a tier. */
