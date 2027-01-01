@@ -155,7 +155,7 @@ const fixture = paintGround(grid, FIXTURE_LAYOUT, 2048);
 // Regression pin, recorded from this painter on the commit that landed G3 (map look slice G3):
 // it proves the bytes have not changed since, not that they are right. The property tests below
 // are what check the picture. Re-record only for an intended change of the look, and say so.
-const PINNED_2048 = 'b8498ffb6cca5faef896949a3a09e5fb3df266e0f3a8836b10d56d76f67e791b';
+const PINNED_2048 = '13c539f91d034b347368d33f2fed73fa0193036ac3c959a4af8b0692bfe56407';
 const PINNED_1024 = 'e2b63b195bc93fb1c9bd375cb7434a3048e4bf273fb0089c95a1533451caa3cb';
 
 test('deterministic: the 2048 fixture paint and its 1024 downsample match their pinned SHA-256', () => {

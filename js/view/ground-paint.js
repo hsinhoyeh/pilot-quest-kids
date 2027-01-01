@@ -173,6 +173,7 @@ function parcels() {
  * @param {number} weight
  * @param {number} z
  * @param {number} size
+ * @returns {number} the value-noise evaluations made (one per texel written)
  */
 function addNoiseRow(out, lat, cells, cell, weight, z, size) {
   const m = (2 * HALF_SIZE) / size;
@@ -187,7 +188,9 @@ function addNoiseRow(out, lat, cells, cell, weight, z, size) {
     const a = /** @type {number} */ (lat[i + n * j]);
     row[i] = a + (/** @type {number} */ (lat[i + n * (j + 1)]) - a) * v;
   }
+  let evaluations = 0;
   for (let k = 0; k < size; k++) {
+    evaluations++;
     const fx = (k + 0.5) * m / cell;
     const i = Math.min(cells, Math.floor(fx));
     const tx = Math.min(1, fx - i);
@@ -195,6 +198,7 @@ function addNoiseRow(out, lat, cells, cell, weight, z, size) {
     const a = /** @type {number} */ (row[i]);
     out[k] = /** @type {number} */ (out[k]) + weight * (a + (/** @type {number} */ (row[i + 1]) - a) * u);
   }
+  return evaluations;
 }
 
 /**
@@ -446,16 +450,17 @@ function paintBase(data, size, grid, P, coarse, fine, r0, r1) {
   const hRow = new Float64Array(size);
   const nRow = new Float64Array(size);
   const pRow = new Float64Array(3 * size);
+  let noise = 0;
   for (let r = r0; r < r1; r++) {
     const z = -HALF_SIZE + (r + 0.5) * m;
     sampleRow(hRow, grid, z, size);
     nRow.fill(0);
-    addNoiseRow(nRow, coarse, COARSE_CELLS, FOREST_COARSE, 0.65, z, size);
-    addNoiseRow(nRow, fine, FINE_CELLS, FOREST_FINE, 0.35, z, size);
+    noise += addNoiseRow(nRow, coarse, COARSE_CELLS, FOREST_COARSE, 0.65, z, size);
+    noise += addNoiseRow(nRow, fine, FINE_CELLS, FOREST_FINE, 0.35, z, size);
     parcelRow(pRow, P, z, size, hRow, WATER_LEVEL - 0.15);
     colourRow(data, size, r, hRow, nRow, pRow);
   }
-  return 2 * size * (r1 - r0);
+  return noise;
 }
 
 /**
@@ -693,15 +698,16 @@ export function* paintChunks(grid, layout, size, options = {}) {
     }
   };
 
-  // The home field as mown grass: the runway's keep-out rectangle, and the HOME_FLAT circle round
-  // the runway centre. One access road may enter the circle, so the roads are painted again on
-  // top of the grass there (and nothing else: no town, river or forest shows through).
-  for (const z of KEEP_OUTS) if (z.kind === 'runway' && z.shape === 'rect') stampRect(z.x0, z.z0, z.x1, z.z1);
-  flush(PALETTE.homeGrass, null);
+  // The home field as mown grass: the HOME_FLAT circle round the runway centre, where one access
+  // road may enter, so the roads are painted again on top of the grass there (and nothing else:
+  // no town, river or forest shows through); then the runway's keep-out rectangle as grass again,
+  // which no road may enter.
   stampDisc(0, 0, HOME_FLAT, false);
   flush(PALETTE.homeGrass, null);
   stampDisc(0, 0, HOME_FLAT, true);
   flush(PALETTE.road, null);
+  for (const z of KEEP_OUTS) if (z.kind === 'runway' && z.shape === 'rect') stampRect(z.x0, z.z0, z.x1, z.z1);
+  flush(PALETTE.homeGrass, null);
   // The runway itself, asphalt under the runway mesh.
   stampRect(-RUNWAY.width / 2, -RUNWAY.length / 2, RUNWAY.width / 2, RUNWAY.length / 2);
   flush(PALETTE.asphalt, null);
