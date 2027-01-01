@@ -116,10 +116,13 @@ test('it turns in wider circles than the default: at the same 30° bank and 60 m
   // The throttle holds each plane at 60 m/s: 0.6 of the A350-1000's 100 m/s top speed, 2/3 of the
   // default's 90 m/s, so only the turn law differs.
   const turn = (/** @type {import('../types/contracts.js').VehicleModule} */ m, /** @type {number} */ throttle) =>
-    m.step({ ...cruising(m), bank: 30 * DEG }, { ...NEUTRAL_INPUT, throttle, bank: 1 }, { world: WORLD, dt: DT }).state.heading;
+    /** @type {PlaneState} */ (m.step({ ...cruising(m), bank: 30 * DEG }, { ...NEUTRAL_INPUT, throttle, bank: 1 }, { world: WORLD, dt: DT }).state);
   const a350 = turn(entry.module, 0.6);
   const little = turn(AIRPLANE, 2 / 3);
-  assert.ok(a350 > 0 && a350 < little, `heading after one step: ${a350} vs the default's ${little} rad`);
+  // Precondition: a changed top speed must fail here, not let the comparison stop pinning the turn law.
+  assert.equal(a350.speed, 60, 'the A350-1000 steps at 60 m/s');
+  assert.equal(little.speed, 60, 'the default steps at 60 m/s');
+  assert.ok(a350.heading > 0 && a350.heading < little.heading, `heading after one step: ${a350.heading} vs the default's ${little.heading} rad`);
 });
 
 // ---- the mesh ---------------------------------------------------------------------------------
