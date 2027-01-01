@@ -400,6 +400,12 @@ function assertProtected(img, layout, name) {
   if (harbor?.shape !== 'rect') return;
   const quay = /** @type {[number, number, number, number]} */ ([harbor.x0 + 40 + m, harbor.z0 + 40 + m, harbor.x1 - 40 - m, harbor.z1 - 40 - m]);
   for (const [x, z, c] of texelsIn(img, quay, () => true)) assert.ok(CLASS.concrete?.(c), `${name}: quay (${x.toFixed(0)}, ${z.toFixed(0)}) rgb(${c.slice(0, 3).join(', ')})`);
+  // The runway's keep-out margin (the runway rectangle + 60 m): grass, whatever road crosses it.
+  const kx = 82.5 - m;
+  const kz = 660 - m;
+  const margin = texelsIn(img, [-kx, -kz, kx, kz], (x, z) => Math.abs(x) <= kx && Math.abs(z) <= kz && (Math.abs(x) > RUNWAY.width / 2 + m || Math.abs(z) > RUNWAY.length / 2 + m));
+  assert.ok(margin.length > 100);
+  for (const [x, z, c] of margin) assert.ok(CLASS.grass?.(c), `${name}: runway keep-out margin (${x.toFixed(0)}, ${z.toFixed(0)}) rgb(${c.slice(0, 3).join(', ')})`);
   // The home field: grass everywhere round the runway's keep-out, except under a road (one
   // access road may enter it).
   const clearOfRoads = (/** @type {number} */ x, /** @type {number} */ z) => layout.roads.every((road) => {
@@ -429,9 +435,10 @@ test('protected zones: the real layout and the fixture layout leave the runway, 
   assertProtected(paintGround(grid, real, 2048), real, 'groundLayout(WORLD)');
 });
 
-test('the home field keeps a road that enters it (the access road), and the runway never does', () => {
+test('the home field keeps a road that enters it (the access road); the runway and its keep-out never do', () => {
   const img = paintGround(grid, CROSSING_LAYOUT, 2048);
   // CROSSING_LAYOUT's first road runs along z = 0 from x = -500 to 500, through the home field.
   assertClass(img, 'road', 250, 0, 'the road in the home field');
+  for (const x of [50, -50]) assertClass(img, 'grass', x, 0, "the road stops at the runway's keep-out");
   assertClass(img, 'asphalt', 0, 0, 'the runway under the road');
 });
