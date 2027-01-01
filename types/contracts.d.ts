@@ -244,7 +244,11 @@ export type KeepOut =
   | { readonly kind: KeepOutKind; readonly shape: 'rect'; readonly x0: number; readonly z0: number; readonly x1: number; readonly z1: number };
 export interface Road { readonly from: string; readonly to: string; readonly points: readonly (readonly [number, number])[]; readonly width: number }
 export interface River { readonly points: readonly (readonly [number, number])[]; readonly widthStart: number; readonly widthEnd: number }
-export interface Town { readonly landmarkId: LandmarkId; readonly x: number; readonly z: number; readonly r: number; readonly angle: number }
+export interface Town {
+  readonly landmarkId: LandmarkId; readonly x: number; readonly z: number; readonly r: number;
+  /** The street grid's direction: radians from +x (east) towards +z (north), Math.atan2(dz, dx) along the road. */
+  readonly angle: number;
+}
 export interface PatchSlot { readonly landmarkId: LandmarkId; readonly x: number; readonly z: number; readonly halfSize: number }
 export interface GroundLayout {
   readonly roads: readonly Road[]; readonly river: River; readonly towns: readonly Town[];
