@@ -81,7 +81,7 @@ test('full throttle on the runway reaches rotate speed within 20 s, still on the
 test('ground roll runs along the heading', () => {
   const CASES = [
     { name: 'heading 0 rolls toward +z', heading: 0, dx: 0, dz: 1 },
-    { name: 'heading 90° rolls toward +x', heading: 90 * DEG, dx: 1, dz: 0 },
+    { name: 'heading 180° rolls toward -z', heading: 180 * DEG, dx: 0, dz: -1 },
   ];
   for (const c of CASES) {
     const start = AIRPLANE.spawn({ ...HOME_RUNWAY_START, heading: c.heading });
@@ -91,6 +91,17 @@ test('ground roll runs along the heading', () => {
     const len = Math.hypot(dx, dz);
     assert.ok(len > 10, `${c.name}: moved ${len.toFixed(1)} m`);
     assert.ok(Math.abs(dx / len - c.dx) < 1e-9 && Math.abs(dz / len - c.dz) < 1e-9, `${c.name}: (${dx}, ${dz})`);
+  }
+  // Across the runway the heading eases back to the runway direction (#271), so check each step:
+  // the plane moves exactly along the heading it has on that step, toward +x from 90°.
+  let s = AIRPLANE.spawn({ ...HOME_RUNWAY_START, heading: 90 * DEG });
+  for (let i = 0; i < 300; i++) {
+    const before = s.pos;
+    s = AIRPLANE.step(s, FULL_THROTTLE, CTX).state;
+    const dx = s.pos.x - before.x;
+    const dz = s.pos.z - before.z;
+    assert.ok(dx > 0, `tick ${s.tick}: toward +x`);
+    assert.ok(Math.abs(Math.atan2(dx, dz) - s.heading) < 1e-6, `tick ${s.tick}: along its heading`);
   }
 });
 
