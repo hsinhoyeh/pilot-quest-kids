@@ -109,7 +109,8 @@ test('resetAfterBump none: a world with no runway keeps the cruise reset, even a
  * @param {MissionState | null} mission
  */
 function rolloutUntilBump(seed, copilot, mission) {
-  const r = rng(seed);
+  // Spread the seeds: the first draws of seeds 1..12 are all near 0, which would pick one side.
+  const r = rng(seed * 7919);
   const side = r() < 0.5 ? -1 : 1;
   const heading = side * (4 + 4 * r()) * DEG;
   /** @type {PlaneState} */
@@ -176,6 +177,12 @@ for (let seed = 1; seed <= 12; seed++) {
     assert.equal(again.s.onGround, false);
   });
 }
+
+test('the seeded side-edge rollouts leave by both the east and the west edge', () => {
+  const edges = new Set();
+  for (let seed = 1; seed <= 12; seed++) edges.add(Math.sign(rolloutUntilBump(seed, FREE_DONE, null).before.pos.x));
+  assert.deepEqual([...edges].sort(), [-1, 1], 'east is +x, west is -x');
+});
 
 // The exception to "a mission in progress goes on": the stamp can be won while the co-pilot is
 // still on headHome (a soft landing after the fly-by from outside the approach corridor, here
