@@ -1,7 +1,7 @@
 # PRD: Map look (make the ground look like a satellite view)
 
 **Date:** 2027-01-01
-**Status:** draft
+**Status:** accepted (owner, 2027-01-01)
 **Owner:** hsinhoyeh
 
 ## Problem
