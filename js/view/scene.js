@@ -136,6 +136,7 @@ export function createView() {
       camera.updateMatrixWorld();
       sky.update(light, camera.getWorldPosition(eye));
       stage?.water.update(s.tick * DT, eye);
+      stage?.updateGround(eye);
       renderer.render(scene, camera);
     },
 
