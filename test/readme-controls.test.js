@@ -1,7 +1,8 @@
-// Docs vs code: the keys the README's Controls section names must do what it says in input-map.
+// Docs vs code: the keys the README's Controls section names must do what it says in input-map,
+// and its URL-flag table must name exactly the query keys the code reads (#173).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 
 import { KEYS, NEUTRAL_MAP, VIEW_KEYS, mapInput, viewKeyDown } from '../js/core/input-map.js';
 
@@ -140,4 +141,66 @@ test('README controls: the section ends at the next ## heading', () => {
   assert.ok(!got.includes('`Z`'), 'a later section is not part of Controls');
   assert.ok(!got.includes('## Later'));
   assert.ok(section.includes('### Keyboard'), 'the real README Controls section has the Keyboard table');
+});
+
+/**
+ * The names in the first column of the `| Flag | Effect |` table of "Skipping the start screen".
+ * @param {string} text
+ * @returns {string[]}
+ */
+function flagTable(text) {
+  const lines = text.slice(text.indexOf('\n### Skipping the start screen')).split('\n');
+  const head = lines.findIndex((l) => /^\|\s*Flag\s*\|\s*Effect\s*\|/.test(l));
+  assert.ok(head >= 0, 'Flag table found');
+  /** @type {string[]} */
+  const out = [];
+  for (let i = head + 2; i < lines.length && (lines[i] ?? '').startsWith('|'); i++) {
+    const name = /^\|\s*`([^`]+)`\s*\|/.exec(lines[i] ?? '')?.[1];
+    assert.ok(name, `flag row names its flag in backticks: ${lines[i]}`);
+    out.push(name);
+  }
+  return out;
+}
+
+/**
+ * The query keys a source file reads. The scan is textual, so it also insists the file reads the
+ * query only in the shapes it understands: a new shape fails here instead of going unnoticed.
+ * @param {string} source
+ * @param {string} file
+ * @returns {string[]}
+ */
+function queryKeys(source, file) {
+  const built = /new URLSearchParams\([\w.]*location\.search\)/g;
+  const rest = source.replace(built, 'QUERY');
+  assert.doesNotMatch(rest, /location\.(search|hash|href)|new URLSearchParams/, `${file}: the address is read another way`);
+  assert.doesNotMatch(rest, /(?<!const params = )QUERY(?!\.get\()/, `${file}: the query goes by a name other than params`);
+  const uses = [...rest.matchAll(/(?:\bparams|QUERY)\.(\w+\b)(\(\s*'([\w-]+)'\s*\))?/g)];
+  return uses.map(([use, method, , key]) => {
+    assert.ok(method === 'get' && key, `${file}: ${use} is not a get of a literal key`);
+    return /** @type {string} */ (key);
+  });
+}
+
+const root = new URL('../', import.meta.url);
+const sources = ['index.html', ...readdirSync(new URL('js/', root), { recursive: true, encoding: 'utf8' })
+  .filter((f) => f.endsWith('.js'))
+  .map((f) => `js/${f}`)];
+
+test('README flags: the flag table names exactly the query keys the code reads', () => {
+  const read = sources.flatMap((f) => queryKeys(readFileSync(new URL(f, root), 'utf8'), f));
+  assert.deepEqual(flagTable(readme).sort(), [...new Set(read)].sort());
+});
+
+test('README flags: the scan rejects a query read it cannot follow', () => {
+  assert.deepEqual(queryKeys("const params = new URLSearchParams(win.location.search);\nparams.get('a');", 'x'), ['a']);
+  assert.deepEqual(queryKeys("new URLSearchParams(win.location.search).get('b');", 'x'), ['b']);
+  for (const source of [
+    'const q = new URLSearchParams(win.location.search);',
+    'params.get(name);',
+    "params.has('c');",
+    'win.location.hash.slice(1);',
+    "new URLSearchParams(text).get('d');",
+  ]) {
+    assert.throws(() => queryKeys(source, 'x'), assert.AssertionError, source);
+  }
 });
