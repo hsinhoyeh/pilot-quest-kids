@@ -10,6 +10,7 @@ export function createView() {
     },
     renderedCamera: () => null,
     readPixels: () => [],
+    ground: () => null,
     setTier() {},
     dispose() {},
   };

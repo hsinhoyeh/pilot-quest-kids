@@ -131,13 +131,13 @@ All layout is pure data in `js/world/ground-layout.js` (core tsconfig: no DOM, n
 
 | Height (metres) | Painted |
 |------|------|
-| ≥ 0.5 | land layers above |
-| −1 to 0.5 | sand (the beach: today's sand strip was −1 to 0) |
+| ≥ 0 | land layers above |
+| −1 to 0 | sand (the beach: today's sand strip, full sand below −0.25, blending to land by 0; blending to the water over ±0.15 m round −1). Not up to 0.5 m: about 15 % of the inland ground is exactly 0 m (the meadows where the hills clamp, the home field and the pads), which a band reaching 0.5 m would paint as beach |
 | −1 to −4 | turquoise shallows, fading with depth |
 | −4 to −10 | blend to sea blue |
 | < −10 | deep sea (today's `SEA_COLOR` family) |
 
-**Protected zones are painted last.** The painter's last pass paints the runway rectangle asphalt (the runway mesh's grey), the home field as mown grass, each pad disc as a plain light plaza-grass so the landmark stands out, and the harbor quay box as concrete. So no road, river or town can ever cover them, whatever the layout does; the layout tests prove the clearances independently.
+**Protected zones are painted last**, from the world's own `KEEP_OUTS` (not from the layout passed to the painter). The painter's last pass paints the home field's 400 m circle as mown grass and then the roads again inside that circle only (so the access road shows, and no town, river or forest does), then the runway's keep-out rectangle (the runway + 60 m) as mown grass again, then the runway rectangle asphalt (the runway mesh's grey), each pad's 320 m keep-out disc as a plain light plaza-grass so the landmark stands out, and the harbor quay box as concrete. So no river, town or forest can ever cover them, and no road can cover the runway, its keep-out, a pad or the quay, whatever the layout does; the layout tests prove the clearances independently.
 
 ### Decision 4: depth precision and the steady ground
 
@@ -248,7 +248,7 @@ Every new test is written red first: the PR shows it failing (against the code b
 ### 3. Painter (`test/ground-paint.test.js`, pure)
 - `deterministic`: SHA-256 of `paintGround(grid, layout, 2048).data` equals a literal fixture (recorded when G3 lands, then pinned); two runs equal; `paintChunks` drained equals the one-shot bytes.
 - `texelCentre` table (corners, centre, a landmark) and `downsample2x` equals a 2 × 2 box average on a hand-made 4 × 4 image.
-- **Colour classes at known world spots**, with classes defined by literal RGB boxes in the test (not the palette): runway centre → asphalt; each pad centre → plaza; home field 300 m east of the runway → grass; the world corner (−11900, −11900) → deep sea; a point 20 m inland of the west-coast waterline → sand; 300 m out to sea there → turquoise; a point on the river halfway along → river blue; each town centre → town; a road midpoint → road grey; the Fuji slopes above 340 m → snow.
+- **Colour classes at known world spots**, with classes defined by literal RGB boxes in the test (not the palette): runway centre → asphalt; each pad centre → plaza; home field 300 m east of the runway → grass; the world corner (−11900, −11900) → deep sea; a point 20 m inland of the west-coast waterline → sand; 300 m out to sea there → turquoise; a point on the river halfway along → river blue; each town centre → town; a road midpoint → road grey. Rock and snow have no world spot: the highest ground is 231 m (`heightAt` on a 25 m grid), below the rock (280 m) and snow (340 m) thresholds, so the rock-olive, rock and snow bands (and the coast bands) are also checked on a synthetic height grid that rises linearly from −30 m to 420 m.
 - `protected zones win`: paint with a fixture layout whose road runs straight across the runway and a pad; those texels are still asphalt and plaza.
 - `bands follow height`: over 2,000 seeded land texels, the painted band class agrees with `sampleGrid` height against `BANDS` (outside the 15 m blends).
 - `no feature narrower than two texels` (road and river widths ≥ 2 × metres per texel in the high tier).
