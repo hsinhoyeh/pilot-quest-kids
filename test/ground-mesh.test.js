@@ -143,7 +143,8 @@ test('every vertex has a unit normal pointing up', () => {
   assert.ok(tNormal, 'the mesh has a normal attribute');
   assert.equal(tNormal.count, tPos.length / 3);
   for (let i = 0; i < tNormal.count; i++) {
-    const [x, y, z] = [tNormal.getX(i), tNormal.getY(i), tNormal.getZ(i)];
+    /** @type {number[]} */
+    const [x = 0, y = 0, z = 0] = [tNormal.getX(i), tNormal.getY(i), tNormal.getZ(i)];
     if (Math.abs(Math.hypot(x, y, z) - 1) > 1e-6 || !(y > 0)) assert.fail(`vertex ${i}: normal (${x}, ${y}, ${z})`);
   }
 });
@@ -185,6 +186,7 @@ test("each normal inside the grid is the ground's slope from heightAt one grid p
     const dz = (WORLD.heightAt(x, z + step) - WORLD.heightAt(x, z - step)) / (2 * step);
     const len = Math.hypot(dx, 1, dz);
     const want = [-dx / len, 1 / len, dz / len];
+    /** @type {number[]} */
     const got = [tNormal.getX(i), tNormal.getY(i), tNormal.getZ(i)];
     for (let c = 0; c < 3; c++) {
       if (Math.abs(/** @type {number} */ (got[c]) - /** @type {number} */ (want[c])) > 1e-6) assert.fail(`vertex ${i} (grid ${k}, ${r}): normal ${got} vs ${want}`);

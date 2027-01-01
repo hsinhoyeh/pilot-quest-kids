@@ -13,7 +13,7 @@ const THREE = await import('three');
 const { buildStage } = await import('../js/view/stage.js');
 const { buildGroundMaterial } = await import('../js/view/ground-material.js');
 const { groundGrid, groundImage, warmGround } = await import('../js/view/ground-cache.js');
-const { downsample2x, paintGround } = await import('../js/view/ground-paint.js');
+const { downsample2x, paintChunks, paintGround } = await import('../js/view/ground-paint.js');
 const { paintDetail } = await import('../js/view/ground-detail.js');
 const { groundLayout } = await import('../js/world/ground-layout.js');
 const { heightGrid } = await import('../js/world/height-grid.js');
@@ -207,9 +207,14 @@ test('warmGround spreads the work over scheduled tasks: the grid, then at most o
   const s = fakeScheduler();
   warmGround(s.schedule, world);
   // The first task builds the grid; each later one runs one step of paintChunks, which yields
-  // after every band of at most 64 rows: 2048 rows make at least 32 steps.
+  // after every band of at most 64 rows: one task per step, and 2048 rows make at least 32 steps.
   const tasks = s.drain();
-  assert.ok(tasks >= 1 + 2048 / 64, `${tasks} tasks`);
+  let steps = 0;
+  const gen = paintChunks(heightGrid(WORLD), groundLayout(WORLD), 2048);
+  while (!gen.next().done) steps++;
+  steps++; // the step that returns the image
+  assert.ok(steps >= 2048 / 64 + 1, `${steps} paint steps`);
+  assert.equal(tasks, 1 + steps);
   sameBytes(groundImage('high', world).data, HIGH.data);
 });
 
