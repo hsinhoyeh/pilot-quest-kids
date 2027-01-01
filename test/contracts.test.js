@@ -312,6 +312,12 @@ const HATCH_CASES = [
   { name: 'exported any after an inline @type {const}', src: "const a = /** @type {const} */ ({ b: 'c' });\n/** @type {any} */\nexport const d = 1;", bad: true },
   { name: 'exported any after a string that opens a comment', src: "const a = 'image/*';\n/** @type {any} */\nexport const b = 1;", bad: true },
   { name: 'exported any with a line comment before export', src: '/** @type {any} */\n// note\nexport const a = 1;', bad: true },
+  { name: 'exported any with a block comment before export', src: '/** @type {any} */\n/* note */\nexport const a = 1;', bad: true },
+  { name: 'comment opener inside a line comment does not reach a later export', src: '/** @type {any} */\n// see /*\nconst a = 1; /* end */\nexport const b = 2;', bad: false },
+  // A typedef or callback is exported wherever its comment sits.
+  { name: '@typedef with any', src: '/** @typedef {{ a: any }} Foo */\nconst b = 1;', bad: true },
+  { name: '@callback with an any param', src: '/**\n * @callback Cb\n * @param {any} x\n */\nconst b = 1;', bad: true },
+  { name: 'typed @typedef', src: '/** @typedef {{ a: number }} Foo */\nconst b = 1;', bad: false },
 ];
 for (const c of HATCH_CASES) {
   test(`escape-hatch scanner: ${c.name} → ${c.bad ? 'flagged' : 'clean'}`, () => {
