@@ -80,7 +80,12 @@
     .target-picture { width: 48px; height: 48px; }
     .target-arrow { display: inline-block; font-size: 40px; font-weight: bold; }
     [data-screen][hidden] { display: none !important; }
-    #start { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; padding: 16px; box-sizing: border-box; font: 24px sans-serif; background: linear-gradient(#bfe3ff, #eaf6ff); }
+    #start { position: fixed; inset: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; align-items: center; gap: 24px; padding: 16px; box-sizing: border-box; font: 24px sans-serif; background: linear-gradient(#bfe3ff, #eaf6ff); }
+    /* On a phone the start screen is taller than the screen, so it scrolls and nothing shrinks (#183). Auto margins
+       on the two ends centre it when it fits and give way when it does not; justify-content: center would put the top out of reach. */
+    #start > * { flex-shrink: 0; }
+    #start > :first-child { margin-top: auto; }
+    #start > :last-child { margin-bottom: auto; }
     .start-title { margin: 0; font-size: 40px; }
     .vehicle-cards, .model-cards, .mode-buttons, .start-extras { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; }
     .start-about { margin: 0; max-width: 640px; font-size: 16px; line-height: 1.6; text-align: center; color: #333; }

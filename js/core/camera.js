@@ -16,9 +16,14 @@
 // sphere in ELEVATION_STEP_DEG steps up to MAX_ORBIT_ELEVATION_DEG, keeping its distance; if it
 // is still too low there, it is lifted straight up to the floor.
 //
+// The harbor lighthouse is as tall as the ship's chase and side cameras are high. When it would
+// come between the ship and one of them, that camera pulls in towards the ship until the tower is
+// behind it, and slides back once the tower is out of the way (owner, #161): `clearOfLighthouse`.
+//
 // Axes: x east, y up, z north (metres); heading radians clockwise from north. Offsets are in
 // the mesh's local frame: x right, y up, the nose along -z (three's forward).
 
+import { LIGHTHOUSE } from '../world/lighthouse.js';
 import { WATER_LEVEL } from '../world/terrain.js';
 
 /** @typedef {import('../../types/contracts.js').BaseVehicleState} BaseVehicleState */
@@ -30,6 +35,11 @@ import { WATER_LEVEL } from '../world/terrain.js';
 /** @typedef {import('../../types/contracts.js').VehicleId} VehicleId */
 /** @typedef {import('../../types/contracts.js').VehicleModule} VehicleModule */
 /** @typedef {import('../../types/contracts.js').WorldQuery} WorldQuery */
+
+/**
+ * What the camera reads of a vehicle module: its offsets and, for the harbor lighthouse, its id.
+ * @typedef {Pick<VehicleModule, 'cameraOffsets'> & Partial<Pick<VehicleModule, 'id'>>} ViewedVehicle
+ */
 
 /** The views, in the order the view button cycles them. */
 export const VIEWS = /** @type {readonly CameraView[]} */ (Object.freeze(['cockpit', 'chase', 'side', 'top-down']));
@@ -45,6 +55,14 @@ export const FRAME_HALF_ANGLE_DEG = 28;
 export const ELEVATION_STEP_DEG = 5;
 /** The highest it climbs before lifting straight up; below vertical so world up stays usable. */
 export const MAX_ORBIT_ELEVATION_DEG = 80;
+/** Nearest a camera comes to the lighthouse's middle (m): round its corners, plus the clearance. */
+const LIGHTHOUSE_KEEP_OFF = Math.SQRT2 * (LIGHTHOUSE.half + CAMERA_CLEARANCE);
+/**
+ * How much farther out (m) a camera may sit per radian the lighthouse stands clear of its line to
+ * the ship: it starts pulling in a few degrees before the tower reaches the line, so the move takes
+ * several frames instead of one cut. Lower starts sooner and pulls in where nothing is in the way.
+ */
+const LIGHTHOUSE_EASE = 900;
 /** Nearer than this to looking straight down, "up" on the screen is the nose, not the sky. */
 const NOSE_UP_WITHIN_DEG = 10;
 
@@ -156,6 +174,34 @@ function floorAt(world, x, z) {
 }
 
 /**
+ * An outside camera kept clear of the harbor lighthouse: where it is, or pulled in along its line
+ * to the target until the tower is behind it. The tower counts as a circle on the map with no top,
+ * since every ship's chase and side line of sight passes below its lamp. Only the ship's chase
+ * and side views: the harbor is not drawn in the airplane's world, and top-down looks from above.
+ * Pulling in twice changes nothing more.
+ * @param {CameraView} view
+ * @param {ViewedVehicle} vehicleModule
+ * @param {Vec3} pos the camera
+ * @param {Vec3} target what it looks at, over the ship's middle
+ * @returns {Vec3}
+ */
+export function clearOfLighthouse(view, vehicleModule, pos, target) {
+  if (vehicleModule.id !== 'ship' || (view !== 'chase' && view !== 'side')) return pos;
+  const cx = pos.x - target.x;
+  const cz = pos.z - target.z;
+  const lx = LIGHTHOUSE.x - target.x;
+  const lz = LIGHTHOUSE.z - target.z;
+  const away = Math.hypot(cx, cz);
+  const toTower = Math.hypot(lx, lz);
+  const between = Math.abs(Math.atan2(cx * lz - cz * lx, cx * lx + cz * lz));
+  const tower = Math.asin(Math.min(1, LIGHTHOUSE_KEEP_OFF / toTower)); // half the angle it fills
+  const farthest = toTower - LIGHTHOUSE_KEEP_OFF + LIGHTHOUSE_EASE * Math.max(0, between - tower);
+  if (away <= farthest) return pos;
+  const k = farthest / away;
+  return { x: target.x + k * cx, y: target.y + k * (pos.y - target.y), z: target.z + k * cz };
+}
+
+/**
  * Today's camera: the eye riding in the vehicle, looking along its nose, up through its roof.
  * @param {BaseVehicleState} s
  * @param {Vec3} eye
@@ -173,13 +219,16 @@ function cockpitPose(s, eye) {
 }
 
 /**
- * An outside view on its sphere round the vehicle, climbing over the ground if it must.
+ * An outside view on its sphere round the vehicle, climbing over the ground if it must, and
+ * pulled in from the lighthouse.
+ * @param {CameraView} view
+ * @param {ViewedVehicle} vehicleModule
  * @param {BaseVehicleState} s
  * @param {OrbitOffset} o
  * @param {WorldQuery} world
  * @returns {CameraPose}
  */
-function orbitPose(s, o, world) {
+function orbitPose(view, vehicleModule, s, o, world) {
   const az = s.heading + o.azimuthDeg * DEG;
   /** @param {number} elevDeg */
   const at = (elevDeg) => {
@@ -200,6 +249,7 @@ function orbitPose(s, o, world) {
   if (pos.y < floor) pos = { x: pos.x, y: floor, z: pos.z };
 
   const target = { x: s.pos.x, y: s.pos.y + o.lookUp, z: s.pos.z };
+  pos = clearOfLighthouse(view, vehicleModule, pos, target);
   const fx = target.x - pos.x;
   const fy = target.y - pos.y;
   const fz = target.z - pos.z;
@@ -215,7 +265,7 @@ function orbitPose(s, o, world) {
  * view, state, offsets and world give the same pose.
  * @param {CameraView} view
  * @param {BaseVehicleState} vehicleState
- * @param {Pick<VehicleModule, 'cameraOffsets'>} vehicleModule any vehicle module; one without
+ * @param {ViewedVehicle} vehicleModule any vehicle module; one without
  *   `cameraOffsets` gets DEFAULT_CAMERA_OFFSETS
  * @param {WorldQuery} world
  * @returns {CameraPose}
@@ -224,9 +274,9 @@ export function cameraPose(view, vehicleState, vehicleModule, world) {
   const o = cameraOffsetsOf(vehicleModule);
   switch (view) {
     case 'cockpit': return cockpitPose(vehicleState, o.cockpit);
-    case 'chase': return orbitPose(vehicleState, o.chase, world);
-    case 'side': return orbitPose(vehicleState, o.side, world);
-    case 'top-down': return orbitPose(vehicleState, o.topDown, world);
+    case 'chase': return orbitPose(view, vehicleModule, vehicleState, o.chase, world);
+    case 'side': return orbitPose(view, vehicleModule, vehicleState, o.side, world);
+    case 'top-down': return orbitPose(view, vehicleModule, vehicleState, o.topDown, world);
     default: throw new Error(`unknown camera view: ${String(view)}`);
   }
 }

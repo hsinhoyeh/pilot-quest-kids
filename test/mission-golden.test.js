@@ -101,6 +101,21 @@ for (const seed of [1, 2, 3]) {
   });
 }
 
+// #193: seed 11 to the fourth target (liberty) touched down and then rolled off the runway's side.
+for (let k = 0; k < 4; k++) {
+  test(`golden pilot flies to ${ORDER[k]} and rolls out with no bump, seeds 1 to 12 (#193)`, () => {
+    const bumped = [];
+    for (let seed = 1; seed <= 12; seed++) {
+      const backing = memoryBacking();
+      for (const landmark of ORDER.slice(0, k)) saveStamp(createStorage(backing), landmark);
+      const run = flyMission(seed, backing);
+      assert.deepEqual(run.awards, [ORDER[k]], `seed ${seed}: the target stamped`);
+      if (run.events.some((e) => e.type === 'bump')) bumped.push(seed);
+    }
+    assert.deepEqual(bumped, [], 'seeds that bumped');
+  });
+}
+
 test('full mission: the same seed flies the same mission, bit for bit; seeds differ', () => {
   const a = flyMission(2, memoryBacking());
   const b = flyMission(2, memoryBacking());

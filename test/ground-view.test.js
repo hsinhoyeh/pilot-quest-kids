@@ -302,3 +302,64 @@ test('buildStage on a world whose grid is already kept builds no grid: the mesh 
   buildStage(world, 'ship');
   assert.ok(calls() - before < 263169, `${calls() - before} calls`);
 });
+
+// Map look G5 (#237): the detail blend in the ground shader. No WebGL here: the injected shader
+// text and the uniforms are checked; the real compile is the e2e's (a bad shader logs a console error).
+/**
+ * Runs the material's onBeforeCompile on a fake shader holding the chunk markers it patches.
+ * @param {{ material: import('three').Material }} ground
+ */
+function compile(ground) {
+  const shader = {
+    uniforms: /** @type {Record<string, { value: unknown }>} */ ({}),
+    vertexShader: '#include <common>\n#include <begin_vertex>\nvoid main(){}',
+    fragmentShader: '#include <common>\n#include <map_fragment>\nvoid main(){}',
+  };
+  /** @type {(s: unknown, r: unknown) => void} */ (/** @type {unknown} */ (ground.material.onBeforeCompile))(shader, null);
+  return shader;
+}
+
+test('the ground shader blends the detail at two scales with the 120 m to 450 m fade, relative to a snapped origin', () => {
+  const sh = compile(buildGroundMaterial(HIGH, paintDetail(256), 'high'));
+  assert.match(sh.fragmentShader, /uniform sampler2D uDetail/);
+  assert.match(sh.fragmentShader, /smoothstep\(\s*120\.0\s*,\s*450\.0\s*,\s*length\(vViewPosition\)\s*\)/);
+  assert.match(sh.fragmentShader, /0\.35/);
+  assert.match(sh.fragmentShader, /48\.0/, 'the fine scale: one tile per 48 m');
+  assert.match(sh.fragmentShader, /336\.0/, 'the coarse scale: one tile per 7 x 48 m');
+  assert.match(sh.fragmentShader, /sampledDiffuseColor\.a/, 'the map alpha (forest weight) picks the pattern');
+  assert.match(sh.vertexShader, /uDetailOrigin/);
+  for (const k of ['uDetail', 'uDetailOn', 'uDetailOrigin']) assert.ok(k in sh.uniforms, k);
+});
+
+test('the detail is on in the high tier and off in the low tier, through one uniform on the one material', () => {
+  const ground = buildGroundMaterial(HIGH, paintDetail(256), 'high');
+  const sh = compile(ground);
+  assert.equal(sh.uniforms['uDetailOn']?.value, 1);
+  assert.equal(sh.uniforms['uDetail']?.value, ground.detail());
+  ground.setTier(LOW, 'low');
+  assert.equal(sh.uniforms['uDetailOn']?.value, 0);
+  ground.setTier(HIGH, 'high');
+  assert.equal(sh.uniforms['uDetailOn']?.value, 1);
+  assert.equal(sh.uniforms['uDetail']?.value, ground.detail());
+  assert.equal(buildGroundMaterial(LOW, paintDetail(256), 'low').info().detail, false);
+});
+
+test('update snaps the detail origin to 1680 m (a whole number of both tiles) around the eye', () => {
+  const ground = buildGroundMaterial(HIGH, paintDetail(256), 'high');
+  const sh = compile(ground);
+  const origin = /** @type {{ x: number; y: number }} */ (sh.uniforms['uDetailOrigin']?.value);
+  ground.update(new THREE.Vector3(5000, 300, -3000));
+  assert.deepEqual([origin.x, origin.y], [5040, -3360]); // 3 x 1680, -2 x 1680
+  ground.update(new THREE.Vector3(5000 + 100, 5, -3000 + 100));
+  assert.deepEqual([origin.x, origin.y], [5040, -3360], 'it holds until the eye is half a cell away');
+  ground.update(new THREE.Vector3(5000 + 900, 5, -3000));
+  assert.deepEqual([origin.x, origin.y], [5040 + 1680, -3360]);
+});
+
+test('the stage passes the eye to the terrain material: updateGround moves the detail origin', () => {
+  const stage = buildStage(WORLD, 'airplane');
+  const sh = compile({ material: terrainMaterial(stage) });
+  stage.updateGround(new THREE.Vector3(5000, 300, -3000));
+  const origin = /** @type {{ x: number; y: number } | undefined} */ (sh.uniforms['uDetailOrigin']?.value);
+  assert.deepEqual([origin?.x, origin?.y], [5040, -3360]); // 3 x 1680 and -2 x 1680
+});
