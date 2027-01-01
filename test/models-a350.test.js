@@ -61,12 +61,13 @@ function hold(module, seconds, input) {
   return s;
 }
 
-test('it feels different from the default: its own speed build-up on the runway', () => {
+test('it gathers speed more slowly than the default: after 8 s of full throttle from rest it is still the slower one', () => {
   assert.ok(entry);
-  assert.ok(Object.keys(entry.spec.feel).length > 0, 'it overrides some feel');
+  // 8 s is early enough that the A350-1000's higher top speed (100 against 90 m/s) has not yet made
+  // up for its slower build-up: with the default's speedTau it would be ahead here.
   const a350 = hold(entry.module, 8, { throttle: 1 });
   const little = hold(AIRPLANE, 8, { throttle: 1 });
-  assert.ok(Math.abs(a350.speed - little.speed) > 0.5, `after 8 s: ${a350.speed.toFixed(2)} vs ${little.speed.toFixed(2)} m/s`);
+  assert.ok(a350.speed > 0 && a350.speed < little.speed, `after 8 s: ${a350.speed.toFixed(2)} vs the default's ${little.speed.toFixed(2)} m/s`);
 });
 
 /**
@@ -85,6 +86,15 @@ function holdFrom(module, start, seconds, input) {
   for (let i = 0; i < Math.round(seconds / DT); i++) s = /** @type {PlaneState} */ (module.step(s, { ...NEUTRAL_INPUT, ...input }, { world: WORLD, dt: DT }).state);
   return s;
 }
+
+test('it slows down more slowly than the default: 5 s after closing the throttle in level flight it is still the faster one', () => {
+  assert.ok(entry);
+  // Both start at 60 m/s; with the throttle closed the top speed drops out, so only speedTau differs.
+  // 5 s leaves both well above the no-stall floor (32 m/s).
+  const a350 = holdFrom(entry.module, cruising(entry.module), 5, { throttle: 0 }).speed;
+  const little = holdFrom(AIRPLANE, cruising(AIRPLANE), 5, { throttle: 0 }).speed;
+  assert.ok(a350 < 60 && little > 32 && a350 > little, `after 5 s: ${a350.toFixed(2)} vs the default's ${little.toFixed(2)} m/s`);
+});
 
 test('it pitches more gently than the default: from level flight, full nose-up input raises its nose less far in 0.4 s', () => {
   assert.ok(entry);
