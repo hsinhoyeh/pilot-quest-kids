@@ -5,10 +5,13 @@
 
 /** @typedef {import('../../types/contracts.js').GaugeReading} GaugeReading */
 
-/** Last readings drawn into each root, so an unchanged HUD costs no DOM work. */
+/**
+ * What is drawn into each root, so an unchanged HUD costs no DOM work.
+ * @type {WeakMap<HTMLElement, { signature: string, meters: HTMLElement[], values: string[] }>}
+ */
 const drawn = new WeakMap();
 
-/** Fill and value are redrawn only when the rounded fill (percent) or the zone changes. */
+/** The gauges are rebuilt only when the rounded fill (percent), zone or maximum changes. */
 const fillPercent = (/** @type {GaugeReading} */ g) => Math.round(Math.min(Math.max(g.value / g.max, 0), 1) * 100);
 
 /**
@@ -19,18 +22,27 @@ const fillPercent = (/** @type {GaugeReading} */ g) => Math.round(Math.min(Math.
  */
 export function renderHud(root, gauges, arrow) {
   void arrow;
-  const signature = gauges.map((g) => `${g.kind}:${g.zone}:${fillPercent(g)}`).join('|');
-  if (drawn.get(root) === signature) return;
-  drawn.set(root, signature);
+  const values = gauges.map((g) => String(Math.round(g.value)));
+  const signature = gauges.map((g) => `${g.kind}:${g.zone}:${fillPercent(g)}:${g.max}`).join('|');
+  const last = drawn.get(root);
+  if (last?.signature === signature) {
+    // The spoken value is finer than the bar: keep it current in place.
+    values.forEach((value, i) => {
+      if (last.values[i] === value) return;
+      last.values[i] = value;
+      last.meters[i]?.setAttribute('aria-valuenow', value);
+    });
+    return;
+  }
 
   const doc = root.ownerDocument;
-  const meters = gauges.map((g) => {
+  const meters = gauges.map((g, i) => {
     const meter = doc.createElement('div');
     meter.className = `gauge gauge-${g.kind} gauge-${g.zone}`;
     meter.setAttribute('role', 'meter');
     meter.setAttribute('aria-valuemin', '0');
     meter.setAttribute('aria-valuemax', String(g.max));
-    meter.setAttribute('aria-valuenow', String(Math.round(g.value)));
+    meter.setAttribute('aria-valuenow', values[i] ?? '');
     const fill = doc.createElement('div');
     fill.className = 'gauge-fill';
     fill.style.width = `${fillPercent(g)}%`;
@@ -38,4 +50,5 @@ export function renderHud(root, gauges, arrow) {
     return meter;
   });
   root.replaceChildren(...meters);
+  drawn.set(root, { signature, meters, values });
 }
