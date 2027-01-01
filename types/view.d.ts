@@ -10,8 +10,11 @@ export interface View {
   /** The three camera as last rendered (?test=1 reads it): column-major projection and world-inverse matrices, in three's axes (z south). */
   renderedCamera(): { readonly projection: readonly number[]; readonly worldInverse: readonly number[] } | null;
   /**
-   * Dev only (?test=1 reads it; map look design, component 1). Returns [] until #233 (map look G1)
-   * implements it as the RGBA bytes of the w × h canvas block at (x, y), read after re-rendering the last frame.
+   * Dev only (?test=1 reads it; map look design, component 1): the RGBA bytes of the w × h block of
+   * drawing-buffer pixels whose top-left corner is (x, y) from the canvas's top-left, top row first,
+   * read after drawing the last frame again. [] before init.
    */
   readPixels(x: number, y: number, w: number, h: number): number[];
+  /** Dev only (?test=1 reads it): the ground map's size, whether the detail texture is attached (high tier), and the anisotropy; null before init. */
+  ground(): { readonly mapSize: number; readonly detail: boolean; readonly anisotropy: number } | null;
 }
