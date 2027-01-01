@@ -4,8 +4,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { SHIP } from '../js/vehicles/ship/index.js';
+import { SHIP, SHIP_GUIDANCE, createShip } from '../js/vehicles/ship/index.js';
+import { CRUISE_SHIP, TUG } from '../js/vehicles/ship/models.js';
 import { REGISTRY } from '../js/vehicles/registry.js';
+import { SHIP_PADS } from '../js/world/ship-pads.js';
 import { HARBOR_SPAWN, WATER_LEVEL, WORLD } from '../js/world/terrain.js';
 import { DT } from '../js/core/clock.js';
 import { NEUTRAL_INPUT } from '../js/core/input-map.js';
@@ -46,6 +48,24 @@ function value(rand) {
  * @type {Readonly<Record<string, number>>}
  */
 const TOP_SPEED = Object.freeze({ ship: 16, ferry: 18, container: 16, tug: 16, tallship: 16 });
+
+/**
+ * Steps of one fuzz run for a ship with this top speed (#223; owner: a time budget scaled to the
+ * top speed, never a lower bump floor): 15,000 steps (250 s) at 16 m/s and above, and for a
+ * slower ship the time in which it covers the same 4 km at full speed. It was a fixed 12,000 steps: seed 8 then
+ * met the shore only near the end at 16 m/s, and scaling 12,000 alone left it short at 8 to 12.
+ * @param {number} top m/s
+ * @returns {number}
+ */
+const runSteps = (top) => Math.ceil(15000 * Math.max(1, 16 / top));
+
+/**
+ * Seconds the escape from the end of a fuzz run may take: 180 s, and for a ship slower than
+ * 16 m/s the time in which it covers the same distance.
+ * @param {number} top m/s
+ * @returns {number}
+ */
+const escapeSeconds = (top) => 180 * Math.max(1, 16 / top);
 
 /**
  * What one model's fuzz counted across its seeds: the totals the "not vacuous" floors read, and
@@ -143,16 +163,17 @@ function start(seed, rand, ship = SHIP_DEFAULT) {
   }
 }
 
+/** @typedef {{ readonly hull: Readonly<import('./support/model-hulls.js').ModelHull>, readonly top: number | undefined }} Limits */
+
 /**
  * Asserts the invariants on one state of one model: inside the world, every point of the model's
  * own literal hull (support/model-hulls.js) on water, speed within the model's literal top speed.
  * @param {ShipState} s
  * @param {string} where
  * @param {string} [id] the ship model's id
+ * @param {Limits} [limits] the hull and top speed to hold it to; defaults to the model's literals
  */
-function check(s, where, id = 'ship') {
-  const hull = hullOf(id);
-  const top = TOP_SPEED[id];
+function check(s, where, id = 'ship', { hull, top } = { hull: hullOf(id), top: TOP_SPEED[id] }) {
   assert.ok(top !== undefined, `${id}: a literal top speed in TOP_SPEED`);
   for (const [k, v] of Object.entries(s.pos)) assert.ok(Number.isFinite(v), `${where}: pos.${k} finite`);
   for (const k of /** @type {const} */ (['heading', 'pitch', 'bank', 'speed', 'throttle', 'rudder'])) {
@@ -181,46 +202,84 @@ test('every ship model has its own literal hull and top speed; the cruise ship\'
   assert.throws(() => hullOf('rocket'), /rocket/);
 });
 
-for (const { id, mod: ship } of SHIP_MODELS) for (let seed = 1; seed <= 12; seed++) {
-  test(`${id === 'ship' ? '' : `${id}: `}fuzz seed ${seed}: random helm never leaves the world, never grounds, never gets stuck`, () => {
-    const counts = countsOf(id);
-    const rand = rng(seed * 7919);
-    let s = start(seed, rand, ship);
-    check(s, 'start', id);
-    const helmAt = randomHelm(rand, counts);
-    let bumps = 0;
-    counts.perSeed.set(seed, { bumps: 0 });
-    for (let i = 0; i < 12000; i++) {
-      const out = ship.step(s, helmAt(i, s), { world: WORLD, dt: DT });
-      check(out.state, `step ${i}`, id);
-      s = out.state;
-      if (out.events.some((e) => e.type === 'bump')) {
-        bumps++;
-        counts.totalBumps++;
-        // The first bump of every seed is forced to reset in place, so every seed that bumps takes
-        // that path (the per-seed bump floor is what guarantees it bumps); the rest are random.
-        const pick = CHECKPOINTS[Math.floor(rand() * CHECKPOINTS.length)];
-        const cp = /** @type {Checkpoint} */ (bumps === 1 ? 'none' : pick);
-        const before = s;
-        s = ship.resetAfterBump(s, cp, WORLD);
-        check(s, `reset ${cp} after step ${i}`, id);
-        if (cp === 'none') {
-          counts.resetsInPlace++;
-          if (Math.hypot(s.pos.x - before.pos.x, s.pos.z - before.pos.z) <= 400) counts.nearResets++;
-        }
+/**
+ * One seed's fuzz run of one model, every invariant checked at every step: random helm from a
+ * start pose for the model's time budget, a reset after every bump.
+ * @param {ShipModule} ship
+ * @param {string} id
+ * @param {number} seed
+ * @param {FuzzCounts} counts
+ * @param {Limits} limits
+ * @returns {{ readonly s: ShipState; readonly bumps: number }} where the run ends, and its bumps
+ */
+function fuzzRun(ship, id, seed, counts, limits) {
+  const rand = rng(seed * 7919);
+  let s = start(seed, rand, ship);
+  check(s, 'start', id, limits);
+  const helmAt = randomHelm(rand, counts);
+  let bumps = 0;
+  counts.perSeed.set(seed, { bumps: 0 });
+  const steps = runSteps(limits.top ?? NaN);
+  for (let i = 0; i < steps; i++) {
+    const out = ship.step(s, helmAt(i, s), { world: WORLD, dt: DT });
+    check(out.state, `step ${i}`, id, limits);
+    s = out.state;
+    if (out.events.some((e) => e.type === 'bump')) {
+      bumps++;
+      counts.totalBumps++;
+      // The first bump of every seed is forced to reset in place, so every seed that bumps takes
+      // that path (the per-seed bump floor is what guarantees it bumps); the rest are random.
+      const pick = CHECKPOINTS[Math.floor(rand() * CHECKPOINTS.length)];
+      const cp = /** @type {Checkpoint} */ (bumps === 1 ? 'none' : pick);
+      const before = s;
+      s = ship.resetAfterBump(s, cp, WORLD);
+      check(s, `reset ${cp} after step ${i}`, id, limits);
+      if (cp === 'none') {
+        counts.resetsInPlace++;
+        if (Math.hypot(s.pos.x - before.pos.x, s.pos.z - before.pos.z) <= 400) counts.nearResets++;
       }
     }
-    counts.perSeed.set(seed, { bumps });
+  }
+  counts.perSeed.set(seed, { bumps });
+  return { s, bumps };
+}
+
+/**
+ * Full ahead from `s`, a reset in place on any bump, until the ship is in open water (200 m
+ * clear all round) more than 100 m from where it began, or the model's escape time is up.
+ * @param {ShipModule} ship
+ * @param {string} id
+ * @param {ShipState} s
+ * @param {Limits} limits
+ * @param {(s: ShipState) => number} rudder
+ * @returns {boolean} it reached open water
+ */
+function escapes(ship, id, s, limits, rudder) {
+  const from = s.pos;
+  for (let i = 0; i < escapeSeconds(limits.top ?? NaN) / DT; i++) {
+    const out = ship.step(s, { ...NEUTRAL_INPUT, throttle: 1, bank: rudder(s) }, { world: WORLD, dt: DT });
+    s = out.events.some((e) => e.type === 'bump') ? ship.resetAfterBump(out.state, 'none', WORLD) : out.state;
+    check(s, `escape step ${i}`, id, limits);
+    if (openWater(s.pos.x, s.pos.z, 200) && Math.hypot(s.pos.x - from.x, s.pos.z - from.z) > 100) return true;
+  }
+  return false;
+}
+
+test('the time budget scales with the top speed, and no ship, however fast, runs for less than the base time', () => {
+  assert.equal(runSteps(16), 15000);
+  assert.equal(runSteps(18), 15000);
+  assert.equal(runSteps(8), 30000);
+  assert.equal(escapeSeconds(16), 180);
+  assert.equal(escapeSeconds(18), 180);
+  assert.equal(escapeSeconds(8), 360);
+});
+
+for (const { id, mod: ship } of SHIP_MODELS) for (let seed = 1; seed <= 12; seed++) {
+  test(`${id === 'ship' ? '' : `${id}: `}fuzz seed ${seed}: random helm never leaves the world, never grounds, never gets stuck`, () => {
+    const limits = { hull: hullOf(id), top: TOP_SPEED[id] };
+    const { s, bumps } = fuzzRun(ship, id, seed, countsOf(id), limits);
     // Not stuck: full ahead, rudder centred, reset in place on any bump, reaches open water.
-    const from = s.pos;
-    let reached = false;
-    for (let i = 0; i < 180 / DT && !reached; i++) {
-      const out = ship.step(s, { ...NEUTRAL_INPUT, throttle: 1 }, { world: WORLD, dt: DT });
-      s = out.events.some((e) => e.type === 'bump') ? ship.resetAfterBump(out.state, 'none', WORLD) : out.state;
-      check(s, `escape step ${i}`, id);
-      reached = openWater(s.pos.x, s.pos.z, 200) && Math.hypot(s.pos.x - from.x, s.pos.z - from.z) > 100;
-    }
-    assert.ok(reached, `reached open water from (${from.x.toFixed(0)}, ${from.z.toFixed(0)}) after ${bumps} bumps`);
+    assert.ok(escapes(ship, id, s, limits, () => 0), `reached open water from (${s.pos.x.toFixed(0)}, ${s.pos.z.toFixed(0)}) after ${bumps} bumps`);
   });
 }
 
@@ -238,6 +297,45 @@ for (const { id } of SHIP_MODELS) {
       assert.ok(c.bumps >= MIN_BUMPS, `seed ${seed}: ${c.bumps} bumps, floor ${MIN_BUMPS}`);
     }
     assert.equal(nearResets, resetsInPlace, 'every reset in place found open water within 400 m (never the harbor fallback)');
+  });
+}
+
+/**
+ * Ships nobody ships (#223): slower top speeds than any model's, and small hulls. Each is the
+ * spec with a few numbers changed, and its literal hull, [half length, half beam].
+ * @type {ReadonlyArray<{ readonly id: string; readonly spec: import('../js/vehicles/ship/models.js').ShipSpec; readonly feel: Partial<import('../types/contracts.js').ShipFeel>; readonly size: readonly [number, number]; readonly top: number }>}
+ */
+const PROBES = [
+  { id: 'tug at 8 m/s', spec: TUG, feel: { vMax: 8 }, size: [15, 6], top: 8 },
+  { id: 'tug at 11 m/s', spec: TUG, feel: { vMax: 11 }, size: [15, 6], top: 11 },
+  { id: 'tug at 14 m/s', spec: TUG, feel: { vMax: 14 }, size: [15, 6], top: 14 },
+  { id: 'cruise ship on a 15 x 7 hull', spec: CRUISE_SHIP, feel: {}, size: [15, 7], top: 16 },
+  { id: 'cruise ship on a 25 x 6 hull', spec: CRUISE_SHIP, feel: {}, size: [25, 6], top: 16 },
+  { id: 'tug with steerFloor 0.35 on a 17 x 6 hull', spec: TUG, feel: { steerFloor: 0.35 }, size: [17, 6], top: 16 },
+];
+
+/** @param {ShipState} s @returns {number} rudder toward the nearest world edge: out to sea */
+function seaward(s) {
+  const { x, z } = s.pos;
+  const out = Math.abs(x) > Math.abs(z) ? Math.atan2(Math.sign(x), 0) : Math.atan2(0, Math.sign(z));
+  let err = out - s.heading;
+  err -= 2 * Math.PI * Math.round(err / (2 * Math.PI));
+  return Math.max(-1, Math.min(1, err * 2));
+}
+
+// A slower model still meets the shore in every seed, by the same floor. And no reset traps a
+// small hull beside the docks: with the rudder centred it may bump to and fro along the coast
+// there, but steering out to sea always gets it clear.
+for (const { id, spec, feel, size: [L, B], top } of PROBES) {
+  test(`probe, ${id}: every seed meets the shore, and steering out to sea always reaches open water`, () => {
+    const ship = createShip(SHIP_PADS, { ...spec, feel: { ...spec.feel, ...feel }, hull: { halfLength: L, halfBeam: B } }, SHIP_GUIDANCE);
+    const limits = { hull: { halfLength: L, halfBeam: B, points: /** @type {ReadonlyArray<readonly [number, number]>} */ ([[L, 0], [-L, 0], [0, B], [0, -B], [0.6 * L, B], [0.6 * L, -B], [-0.6 * L, B], [-0.6 * L, -B]]) }, top };
+    const counts = countsOf(`probe ${id}`);
+    for (let seed = 1; seed <= 12; seed++) {
+      const { s, bumps } = fuzzRun(ship, id, seed, counts, limits);
+      assert.ok(bumps >= MIN_BUMPS, `seed ${seed}: ${bumps} bumps, floor ${MIN_BUMPS}`);
+      assert.ok(escapes(ship, id, s, limits, seaward), `seed ${seed}: reached open water from (${s.pos.x.toFixed(0)}, ${s.pos.z.toFixed(0)})`);
+    }
   });
 }
 

@@ -12,6 +12,7 @@
 // target dock, the dock the co-pilot's docking steps read.
 
 import { SHIP_PADS } from '../../world/ship-pads.js';
+import { SHIP_DASHBOARD } from './dashboard.js';
 import { TUNING, createShipDynamics, resetShipAfterBump, spawnShip, stepShip } from './dynamics.js';
 import { berthContact, resetAtDockApproach } from './docking.js';
 import { createShipGauges, shipGauges } from './gauges.js';
@@ -74,6 +75,7 @@ export function createShip(pads, spec = CRUISE_SHIP, guidance = createShipGuidan
     guidance,
     modelId: spec.id,
     cameraOffsets: spec.camera,
+    dashboard: SHIP_DASHBOARD,
   };
 }
 

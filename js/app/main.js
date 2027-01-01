@@ -263,7 +263,7 @@ function startFlight(doc, mode, vehicle, modelId, registry, i18n, port, onLanded
       },
       snapshot() {
         const phase = module.guidance[copilot.mode][copilot.stepIndex]?.phase ?? 'done';
-        return { vehicle: state, modelId: module.modelId, stepId: stepId(), phase, mission, seconds: ticks * DT, view, camera: shownPose, rendered: scene.renderedCamera(), ground: scene.ground() };
+        return { vehicle: state, modelId: module.modelId, stepId: stepId(), phase, mission, seconds: ticks * DT, view, camera: shownPose, rendered: scene.renderedCamera(), ground: scene.ground(), dashboard: null }; // STUB until #245 (cockpit D2): dashboard
       },
       setPilot(fn) { pilot = fn; },
       readPixels(x, y, w, h) { return scene.readPixels(x, y, w, h); },
