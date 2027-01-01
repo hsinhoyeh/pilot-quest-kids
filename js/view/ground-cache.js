@@ -1,7 +1,8 @@
 // ground-cache.js — the painted ground map, painted once per page and kept (map look design,
 // decision 1 and component 5). No three, no DOM: the scheduler is injected.
-// warmGround paints while the start screen shows, in small scheduled tasks; groundImage finishes
-// whatever is left synchronously when the flight starts. A `?mode=` link that skips the start
+// warmGround paints while the start screen shows, in scheduled tasks: the first task builds the
+// whole height grid in one go, and each later task paints one band of at most 64 rows (or runs one
+// feature pass). groundImage finishes whatever is left synchronously when the flight starts. A `?mode=` link that skips the start
 // screen pays the whole paint in groundImage at view init. The height grid is kept here too, so
 // the terrain mesh and the painter read one grid, built once.
 
