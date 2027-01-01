@@ -14,11 +14,16 @@ import { register } from 'node:module';
 
 import { EN, ZH_TW } from '../js/i18n/strings.js';
 import { REGISTRY, findModel, spawnVehicle } from '../js/vehicles/registry.js';
-import { SHIP } from '../js/vehicles/ship/index.js';
+import { SHIP, shipArrowTarget } from '../js/vehicles/ship/index.js';
 import { waveAt } from '../js/vehicles/ship/dynamics.js';
 import { HARBOR_SPAWN, WATER_LEVEL, WORLD } from '../js/world/terrain.js';
+import { SHIP_PADS } from '../js/world/ship-pads.js';
+import { flightOver, stepFlight, stepMission } from '../js/app/flight.js';
 import { DT } from '../js/core/clock.js';
+import { createCopilot } from '../js/core/copilot.js';
 import { NEUTRAL_INPUT } from '../js/core/input-map.js';
+import { createMission, missionArrow } from '../js/core/mission.js';
+import { scriptedChild } from './support/ship-child.js';
 
 register('./support/three-hook.js', import.meta.url);
 const THREE = await import('three');
@@ -190,6 +195,54 @@ test('the world edge turns it back: from 3 km inside, full ahead straight out, i
   }
   assert.equal(WORLD.halfSize, 12000);
 });
+
+// ---- never harder to dock: more seeds than the shared guard ----------------------------------
+
+// Seeds 1 to 40 at every dock, as the cruise ship manages (#227). At 5 °/s the turn back to the
+// quay at liberty and bigben was too wide for the sea there: 17 of the 40 seeds met the shore.
+
+/**
+ * A mission to SHIP_PADS[k] with the scripted child, in the composition root's order; the same
+ * loop as test/models-golden.test.js.
+ * @param {number} k
+ * @param {number} seed
+ */
+function dockingMission(k, seed) {
+  const mod = containerModule();
+  const child = scriptedChild(seed);
+  const pad = /** @type {(typeof SHIP_PADS)[number]} */ (SHIP_PADS[k]);
+  const ctx = { world: WORLD, dt: DT };
+  let s = /** @type {import('../types/contracts.js').BaseVehicleState} */ (mod.spawn(HARBOR_SPAWN));
+  /** @type {import('../types/contracts.js').MissionState | null} */
+  let mission = createMission(pad.landmarkId);
+  let copilot = createCopilot('mission', s.tick);
+  /** @type {import('../types/contracts.js').SimEvent[]} */
+  const events = [];
+  /** @type {string[]} */
+  const awards = [];
+  for (let i = 0; i < 600 / DT; i++) {
+    const stepId = mod.guidance.mission[copilot.stepIndex]?.id ?? 'end';
+    const flight = stepFlight(mod, s, copilot, child(stepId, missionArrow(mission, s, shipArrowTarget)), ctx, mission);
+    s = flight.state;
+    copilot = flight.copilot;
+    events.push(...flight.events);
+    const m = stepMission(mission, s, flight.events);
+    mission = m.mission;
+    if (m.award !== null) awards.push(m.award);
+    if (awards.length > 0 && flightOver(mod, s)) break;
+  }
+  return { events, awards };
+}
+
+for (const [k, pad] of SHIP_PADS.entries()) {
+  test(`the scripted child also docks the container ship softly at ${pad.landmarkId} for seeds 4 to 40, no bump, within 10 simulated minutes (the shared guard runs seeds 1 to 3)`, () => {
+    for (let seed = 4; seed <= 40; seed++) {
+      const run = dockingMission(k, seed);
+      assert.deepEqual(run.events, [{ type: 'docked', at: pad.landmarkId }], `seed ${seed}: one soft dock, no bump`);
+      assert.deepEqual(run.awards, [pad.landmarkId], `seed ${seed}: the stamp`);
+    }
+  });
+}
 
 // ---- the mesh ------------------------------------------------------------------------------------
 
