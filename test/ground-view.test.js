@@ -307,7 +307,7 @@ test('buildStage on a world whose grid is already kept builds no grid: the mesh 
 // text and the uniforms are checked; the real compile is the e2e's (a bad shader logs a console error).
 /**
  * Runs the material's onBeforeCompile on a fake shader holding the chunk markers it patches.
- * @param {import('../js/view/ground-material.js').GroundMaterial} ground
+ * @param {{ material: import('three').Material }} ground
  */
 function compile(ground) {
   const shader = {
@@ -356,7 +356,10 @@ test('update snaps the detail origin to 1680 m (a whole number of both tiles) ar
   assert.deepEqual([origin.x, origin.y], [5040 + 1680, -3360]);
 });
 
-test('the stage passes the eye to the ground material', () => {
+test('the stage passes the eye to the terrain material: updateGround moves the detail origin', () => {
   const stage = buildStage(WORLD, 'airplane');
-  assert.equal(typeof stage.updateGround, 'function');
+  const sh = compile({ material: terrainMaterial(stage) });
+  stage.updateGround(new THREE.Vector3(5000, 300, -3000));
+  const origin = /** @type {{ x: number; y: number } | undefined} */ (sh.uniforms['uDetailOrigin']?.value);
+  assert.deepEqual([origin?.x, origin?.y], [5040, -3360]); // 3 x 1680 and -2 x 1680
 });
