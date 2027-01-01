@@ -357,6 +357,6 @@ test('update snaps the detail origin to 1680 m (a whole number of both tiles) ar
 });
 
 test('the stage passes the eye to the ground material', () => {
-  const stage = buildStage(WORLD, 'plane-1');
+  const stage = buildStage(WORLD, 'airplane');
   assert.equal(typeof stage.updateGround, 'function');
 });
