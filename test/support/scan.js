@@ -8,7 +8,12 @@ export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 
 /** Directories (and single files) that make up the pure core, relative to ROOT. */
 export const CORE_DIRS = ['js/core', 'js/vehicles', 'js/world'];
-export const CORE_FILES = ['js/i18n/strings.js', 'js/i18n/zhuyin.js'];
+export const CORE_FILES = [
+  'js/i18n/strings.js', 'js/i18n/zhuyin.js',
+  // The map look's pure painters (docs/architecture/map-look.md, component 4): view files
+  // held to the core's rules, like tsconfig.core.json's include.
+  'js/view/ground-detail.js', 'js/view/ground-paint.js',
+];
 
 /** Browser globals the pure core must never touch. */
 const DOM_GLOBALS = [

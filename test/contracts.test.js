@@ -126,7 +126,7 @@ test('every registry vehicle with a module satisfies the VehicleModule contract'
   }
 });
 
-test('core purity: no file under js/core, js/vehicles, js/world imports three, DOM or a path outside the core', () => {
+test('core purity: no file under js/core, js/vehicles, js/world, nor the pure painters in js/view, imports three, DOM or a path outside the core', () => {
   const files = coreFiles();
   assert.ok(files.length >= 10, `found the core files (${files.length})`);
   const violations = files.flatMap((f) => purityViolations(f, read(f), files));
