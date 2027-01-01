@@ -3,10 +3,15 @@
 // The world (terrain, water, runway, landmarks, clouds) is shared by every vehicle; the
 // vehicle's modelId picks its mesh and camera (vehicle-models.js), and the ship's stage adds
 // the harbor and the ship pads' landmark models.
+// Map look G1 (#233): the terrain draws the painted ground map (ground-cache.js), built from the
+// one kept height grid, and setTier swaps the map to the tier's size.
 
 import { LANDMARKS } from '../world/landmarks.js';
 import { SHIP_PADS } from '../world/ship-pads.js';
 import { HARBOR, RUNWAY } from '../world/terrain.js';
+import { groundGrid, groundImage } from './ground-cache.js';
+import { paintDetail } from './ground-detail.js';
+import { DETAIL_SIZE, buildGroundMaterial } from './ground-material.js';
 import { buildHarbor } from './harbor.js';
 import { buildGlidePathMarker, buildRunwayOutline } from './landing-aids.js';
 import { buildLandmarks, buildShipPadLandmarks } from './landmark-models.js';
@@ -27,21 +32,26 @@ import { buildWater } from './water.js';
  * @property {import('three').InstancedMesh} clouds
  * @property {import('three').Object3D} glidePath
  * @property {import('./water.js').Water} water
- * @property {(tier: Tier) => void} setTier the tier's cloud count and water
+ * @property {(tier: Tier) => void} setTier the tier's cloud count, water and ground map
+ * @property {(eye: import('three').Vector3) => void} updateGround moves the ground detail's origin to the camera
+ * @property {() => import('./ground-material.js').GroundInfo} ground the ground map's size, detail texture and anisotropy shown
  */
 
 /**
+ * The stage starts in the high tier's look.
  * @param {WorldQuery} world
  * @param {string} modelId the vehicle module's modelId
+ * @param {number} [maxAnisotropy] the device's maximum anisotropy; no cap when left out
  * @returns {Stage}
  */
-export function buildStage(world, modelId) {
+export function buildStage(world, modelId, maxAnisotropy = Infinity) {
   const model = vehicleModel(modelId);
+  const ground = buildGroundMaterial(groundImage('high', world), paintDetail(DETAIL_SIZE), 'high', maxAnisotropy);
   const clouds = buildClouds(world);
   const glidePath = buildGlidePathMarker(world);
   const water = buildWater(world);
   const objects = [
-    buildTerrainMesh(world), water.object, buildRunwayMesh(RUNWAY), buildRunwayOutline(RUNWAY),
+    buildTerrainMesh(world, groundGrid(world), ground.material), water.object, buildRunwayMesh(RUNWAY), buildRunwayOutline(RUNWAY),
     glidePath, buildLandmarks(LANDMARKS, world), clouds,
   ];
   if (model.harbor) objects.push(buildHarbor(HARBOR, SHIP_PADS), buildShipPadLandmarks(SHIP_PADS, world));
@@ -50,6 +60,9 @@ export function buildStage(world, modelId) {
     setTier(tier) {
       clouds.count = TIERS[tier].clouds;
       water.setWaves(TIERS[tier].waves);
+      ground.setTier(groundImage(tier, world), tier);
     },
+    updateGround: ground.update,
+    ground: ground.info,
   };
 }

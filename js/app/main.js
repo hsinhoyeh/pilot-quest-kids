@@ -6,6 +6,7 @@
 // target stamps too, and the flight ends once the ship has stopped in the berth (flightOver).
 // #107: the view button and the V key cycle the camera views; each frame draws from the shown
 // camera (followCamera). The view is a camera setting only: the fixed steps never read it.
+// Map look G1 (#233): the start screen prewarms the painted ground map (ground-cache.js).
 
 import { defaultView } from '../core/camera.js';
 import { followCamera, nextView } from '../core/camera-follow.js';
@@ -15,6 +16,7 @@ import { attachKeyboard } from '../input/keyboard.js';
 import { attachTouch } from '../input/touch.js';
 import { attachSunButton } from '../ui/sun-button.js';
 import { attachViewButton } from '../ui/view-button.js';
+import { warmGround } from '../view/ground-cache.js';
 import { tierFlag } from '../view/quality.js';
 import { createCopilot } from '../core/copilot.js';
 import { createMission, landmarkById, missionArrow, pickTarget } from '../core/mission.js';
@@ -118,6 +120,9 @@ export function main(doc) {
     showScreen(body, 'start');
   };
   showStart();
+  // Paint the ground map while the child chooses (map look design, decision 1): the flight
+  // start then finds it ready, or finishes the rows left.
+  warmGround((fn) => { win.setTimeout(fn, 0); });
 }
 
 /**
@@ -258,7 +263,7 @@ function startFlight(doc, mode, vehicle, modelId, registry, i18n, port, onLanded
       },
       snapshot() {
         const phase = module.guidance[copilot.mode][copilot.stepIndex]?.phase ?? 'done';
-        return { vehicle: state, modelId: module.modelId, stepId: stepId(), phase, mission, seconds: ticks * DT, view, camera: shownPose, rendered: scene.renderedCamera(), ground: null, dashboard: null }; // STUB until #245 (cockpit D2): dashboard
+        return { vehicle: state, modelId: module.modelId, stepId: stepId(), phase, mission, seconds: ticks * DT, view, camera: shownPose, rendered: scene.renderedCamera(), ground: scene.ground(), dashboard: null }; // STUB until #245 (cockpit D2): dashboard
       },
       setPilot(fn) { pilot = fn; },
       readPixels(x, y, w, h) { return scene.readPixels(x, y, w, h); },
