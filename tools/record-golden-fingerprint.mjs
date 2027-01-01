@@ -6,6 +6,8 @@
 //   mkdir /tmp/pqk-9143a89 && git archive 9143a89 | tar -x -C /tmp/pqk-9143a89
 //   node tools/record-golden-fingerprint.mjs /tmp/pqk-9143a89
 //
+// The airplane runs were recorded again on later changes; the fixture's header says which.
+//
 // Numbers are printed by JSON.stringify, the shortest text that reads back as the same double.
 
 import path from 'node:path';

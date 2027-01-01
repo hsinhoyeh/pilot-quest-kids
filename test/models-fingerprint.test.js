@@ -1,8 +1,9 @@
 // Default unchanged: the pinned fingerprint (docs/architecture/vehicle-models.md, Test strategy
 // §2, M0). The golden runs (mission-golden seeds 1 to 3, ship-golden seed 1 at each ship pad)
-// flown through the registry's default models must end exactly as they did on commit 9143a89,
-// before the models refactor: the expected values are the literals in
-// test/support/golden-fingerprint.js, recorded on that commit by tools/record-golden-fingerprint.mjs,
+// flown through the registry's default models must end exactly as recorded: the ship runs as on
+// commit 9143a89, before the models refactor, the airplane runs as on the change that made the
+// roll-out ease back to the runway direction (#271). The expected values are the literals in
+// test/support/golden-fingerprint.js, recorded by tools/record-golden-fingerprint.mjs,
 // never recomputed from today's code. Exact doubles, no tolerance.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -46,10 +47,10 @@ test('the fixture covers the seven golden runs: airplane seeds 1-3, the ship at 
   for (const r of GOLDEN_FINGERPRINT) assert.ok(r.awardTick > 0 && r.final.tick > r.awardTick, `${r.run}: won a stamp, then stopped`);
 });
 
-test('the default airplane and ship fly the golden runs exactly as on 9143a89 (award tick and final state, bit for bit)', () => {
+test('the default airplane and ship fly the golden runs exactly as recorded (award tick and final state, bit for bit)', () => {
   const runs = fingerprintRuns(DEPS, defaultModule('airplane'), defaultModule('ship'));
   for (const [k, want] of GOLDEN_FINGERPRINT.entries()) {
-    assert.deepStrictEqual(runs[k], want, `${want.run} differs from the run recorded on 9143a89`);
+    assert.deepStrictEqual(runs[k], want, `${want.run} differs from the recorded run`);
   }
   assert.equal(runs.length, GOLDEN_FINGERPRINT.length);
 });
