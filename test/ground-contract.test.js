@@ -116,20 +116,43 @@ test('paintGround returns an RGBA8 GroundImage covering the 24 km square', () =>
   assert.equal(img.data.length, 256 * 256 * 4);
 });
 
-test('paintGround is deterministic and paintChunks drained gives the same bytes, yielding at least once per 64 rows', () => {
+test('paintGround is deterministic and paintChunks drained gives the same bytes', () => {
   const once = paintGround(grid, layout, 256);
   assert.deepEqual(paintGround(grid, layout, 256).data, once.data);
   const gen = paintChunks(grid, layout, 256);
-  let yields = 0;
   let step = gen.next();
-  while (!step.done) {
-    yields++;
-    step = gen.next();
-  }
-  assert.ok(yields >= 256 / 64, `${yields} yields`);
+  while (!step.done) step = gen.next();
   assert.equal(step.value.size, 256);
   assert.equal(step.value.metresPerTexel, once.metresPerTexel);
   assert.deepEqual(step.value.data, once.data);
+});
+
+test("paintChunks yields at least once per 64 rows: no slice reads more than 64 rows' share of the grid", () => {
+  // Counts reads of the height grid between yields. Every row of the map reads the grid alike, so
+  // a slice of at most 64 of the 256 rows reads at most 64 / 256 of the whole paint's reads.
+  let reads = 0;
+  const heights = new Proxy(grid.heights, {
+    get(target, key) {
+      if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
+      return Reflect.get(target, key);
+    },
+  });
+  const counted = { n: grid.n, step: grid.step, heights };
+  /** @type {number[]} */
+  const slices = [];
+  const gen = paintChunks(counted, layout, 256);
+  let last = 0;
+  let step = gen.next();
+  while (!step.done) {
+    slices.push(reads - last);
+    last = reads;
+    step = gen.next();
+  }
+  slices.push(reads - last);
+  assert.ok(reads > 0, 'the paint reads the grid');
+  assert.ok(slices.length - 1 >= 256 / 64, `${slices.length - 1} yields`);
+  const most = Math.max(...slices);
+  assert.ok(most <= (reads * 64) / 256, `a slice read ${most} of ${reads} grid values`);
 });
 
 test('paintDetail returns size² RGBA texels with a mean of 0.5 ± 0.01 per channel', () => {
