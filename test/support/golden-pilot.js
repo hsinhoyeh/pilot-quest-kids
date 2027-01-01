@@ -136,7 +136,7 @@ function wrap(a) {
  * @param {number} heading radians
  * @returns {number}
  */
-function steer(s, heading) {
+export function steer(s, heading) {
   const max = CRUISE.bankMaxDeg * DEG;
   const bankWanted = clamp(CRUISE.turnGain * wrap(heading - s.heading), -max, max);
   return clamp((bankWanted - s.bank) / (TUNING.bankRateDeg * DEG * CRUISE.bankLag), -1, 1);
@@ -148,7 +148,7 @@ function steer(s, heading) {
  * @param {number} alt metres
  * @returns {number}
  */
-function holdAltitude(s, alt) {
+export function holdAltitude(s, alt) {
   const vsWanted = clamp(CRUISE.vsGain * (alt - s.pos.y), -CRUISE.maxVs, CRUISE.maxVs);
   const pitchWanted = Math.asin(clamp(vsWanted / Math.max(s.speed, 1), -1, 1));
   return clamp((pitchWanted - s.pitch) / (TUNING.pitchRateDeg * DEG * PILOT.pitchLag), -1, 1);
