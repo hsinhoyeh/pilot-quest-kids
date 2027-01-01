@@ -184,6 +184,8 @@ function check(s, where, id = 'ship', { hull, top } = { hull: hullOf(id), top: T
   assert.ok(s.speed >= 0 && s.speed <= top, `${where}: speed in range (${s.speed}, top ${top})`);
   // The stored throttle is the clamped command: literal bounds, not read back from the code under test.
   assert.ok(s.throttle >= 0 && s.throttle <= 1, `${where}: throttle in [0, 1] (${s.throttle})`);
+  // So is the stored rudder, slewed toward the clamped helm.
+  assert.ok(s.rudder >= -1 && s.rudder <= 1, `${where}: rudder in [-1, 1] (${s.rudder})`);
 }
 
 /** Per-seed floor: every seed must meet the shore at least once, not just the total. */
@@ -200,6 +202,15 @@ test('every ship model has its own literal hull and top speed; the cruise ship\'
   }
   assert.deepEqual(hullOf('ship').points, Object.values(HULL));
   assert.throws(() => hullOf('rocket'), /rocket/);
+});
+
+test('check() rejects a stored rudder outside [-1, 1] and accepts the bounds themselves', () => {
+  // Seed 1 starts at the harbor: a pose every invariant holds on.
+  const s = start(1, rng(1));
+  for (const rudder of [-1, 0, 1]) check({ ...s, rudder }, 'at the bounds');
+  for (const rudder of [-1.001, 1.001, -3, 3]) {
+    assert.throws(() => check({ ...s, rudder }, 'outside'), /rudder in \[-1, 1\]/, `rudder ${rudder}`);
+  }
 });
 
 /**

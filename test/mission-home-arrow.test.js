@@ -1,8 +1,10 @@
 // Home arrow (#60): on the home leg the target card's arrow leads onto the one-way approach.
-// Until the plane is in the approach corridor it points at the corridor's far end (on the
-// extended centreline, APPROACH.corridorLength before the aim point); once inside, at the
-// runway. A scripted child that steers by nothing but that arrow must reach the corridor
-// from every landmark, so the co-pilot's landing prompts show in every mission.
+// Until the plane is on the approach it points at the corridor's far end (on the extended
+// centreline, APPROACH.corridorLength before the aim point); once on it (in the corridor, or
+// above or on the runway strip from the aim point to the north end), at the runway. So a
+// child coming in from a fly-by is led to the corridor first. A scripted child that steers
+// by nothing but that arrow must reach the corridor from every landmark, so the co-pilot's
+// landing prompts show in every mission.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
