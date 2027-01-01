@@ -45,6 +45,8 @@ export class FakeElement {
   prepend(...els) { this.children.unshift(...els); }
   /** @param {FakeElement[]} els */
   replaceChildren(...els) { this.children = els; }
+  /** The start screen places its model row with this; no test reads the row, so it is not kept. @param {FakeElement} _ */
+  after(_) {}
   /** @param {string} _ */
   querySelectorAll(_) { return []; }
   getBoundingClientRect() { return { top: 0, height: 100, left: 0, width: 100 }; }
