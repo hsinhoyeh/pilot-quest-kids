@@ -84,3 +84,51 @@ test('the ground has a map when the flight starts from the start screen (the pre
   expect(seen.errors, seen.errors.join('\n')).toEqual([]);
   expect(seen.foreign, seen.foreign.join('\n')).toEqual([]);
 });
+
+// Map look G5 (#237): close-up detail. The plane stands on the runway at flight start; the ground
+// beside it is within the detail's 450 m fade, so the high tier shows finer variation there than
+// the low tier (which has the same ground without the detail texture).
+/**
+ * Mean absolute luma step between horizontal neighbours over a strip of grass beside the runway
+ * (the strip the flight-start view shows left of the runway edge).
+ * @param {import('@playwright/test').Page} page
+ * @param {string} tier
+ * @returns {Promise<number>}
+ */
+async function nearGroundGrain(page, tier) {
+  await page.goto(`/?test=1&mode=free&tier=${tier}`);
+  await expect(page.locator('canvas#view')).toBeVisible();
+  return page.evaluate(() => {
+    const hook = /** @type {{ pqk: TestApi }} */ (/** @type {unknown} */ (window)).pqk;
+    hook.advance(0.5);
+    const canvas = /** @type {HTMLCanvasElement} */ (document.querySelector('canvas#view'));
+    // The grass left of the runway edge: the strip between 51 % and 55 % of the height, the left tenth.
+    const w = Math.floor(canvas.width / 10);
+    const y0 = Math.floor(canvas.height * 0.51);
+    const h = Math.floor(canvas.height * 0.04);
+    const px = hook.readPixels(0, y0, w, h);
+    let sum = 0;
+    let n = 0;
+    for (let r = 0; r < h; r++) {
+      for (let c = 0; c < w - 1; c++) {
+        const i = (r * w + c) * 4;
+        const luma = (/** @type {number} */ k) => 0.2126 * (px[k] ?? 0) + 0.7152 * (px[k + 1] ?? 0) + 0.0722 * (px[k + 2] ?? 0);
+        sum += Math.abs(luma(i) - luma(i + 4));
+        n++;
+      }
+    }
+    return sum / n;
+  });
+}
+
+test('close-up detail: the ground beside the runway has more fine variation in the high tier than in the low tier', async ({ page, baseURL }, info) => {
+  const seen = watch(page, baseURL);
+  const high = await nearGroundGrain(page, 'high');
+  await page.screenshot({ path: info.outputPath('ground-detail-1-high.png') });
+  const low = await nearGroundGrain(page, 'low');
+  await page.screenshot({ path: info.outputPath('ground-detail-2-low.png') });
+  info.annotations.push({ type: 'grain', description: `high ${high.toFixed(3)}, low ${low.toFixed(3)} (mean luma step, 0..255)` });
+  expect(high).toBeGreaterThan(low * 1.5);
+  expect(seen.errors, seen.errors.join('\n')).toEqual([]);
+  expect(seen.foreign, seen.foreign.join('\n')).toEqual([]);
+});

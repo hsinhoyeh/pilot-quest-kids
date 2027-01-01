@@ -66,6 +66,19 @@ export function stripCommentsAndStrings(src) {
 }
 
 /**
+ * Empties string literals and keeps comments. One pass, left to right, so a quote inside a
+ * comment and a comment marker inside a string are both left alone.
+ * @param {string} src
+ * @returns {string}
+ */
+function blankStrings(src) {
+  return src.replace(
+    /(\/\*[\s\S]*?\*\/|\/\/.*)|(['"`])(?:\\.|(?!\2)[^\\\n])*\2/g,
+    (_, comment) => comment ?? '""',
+  );
+}
+
+/**
  * Module specifiers a source file imports or re-exports (static and dynamic).
  * @param {string} src
  * @returns {string[]}
@@ -106,7 +119,7 @@ export function purityViolations(file, src, allowed) {
 
 /**
  * Type escape hatches in a JS source: @ts-nocheck, @ts-ignore, a bare @ts-expect-error
- * (no reason given), and `any` in the JSDoc of an exported declaration.
+ * (no reason given), and `any` in the JSDoc of an exported declaration, typedef or callback.
  * @param {string} file
  * @param {string} src
  * @returns {string[]}
@@ -120,8 +133,17 @@ export function escapeHatches(file, src) {
     const reason = (m[1] ?? '').replace(/\*\/.*$/, '').replace(/^[\s:\-—]+/, '').trim();
     if (reason.length < 3) out.push(`${file}: @ts-expect-error without a reason`);
   }
-  for (const m of src.matchAll(/\/\*\*([\s\S]*?)\*\/\s*export\b/g)) {
-    if (/\{[^}]*\bany\b[^}]*\}/.test(m[1] ?? '')) out.push(`${file}: exported declaration typed with any`);
+  // A doc comment ends at its first `*/`, so inline casts and the values after them are never
+  // read as its text. It types an export when it sits right before `export` (comments may come
+  // between), or wherever it sits when it declares a @typedef or @callback.
+  const code = blankStrings(src);
+  // A line comment is taken to its end, so a `/*` inside one cannot open a block comment.
+  const beforeExport = /(?:\s|\/\*(?:(?!\*\/)[\s\S])*\*\/|\/\/.*(?:\n|$))*export\b/y;
+  for (const m of code.matchAll(/\/\*\*((?:(?!\*\/)[\s\S])*)\*\//g)) {
+    const doc = m[1] ?? '';
+    beforeExport.lastIndex = m.index + m[0].length;
+    const exported = /@(?:typedef|callback)\b/.test(doc) || beforeExport.test(code);
+    if (exported && /\{[^}]*\bany\b[^}]*\}/.test(doc)) out.push(`${file}: exported declaration typed with any`);
   }
   return out;
 }
