@@ -249,6 +249,16 @@ export function warmShore() {
   shoreline();
 }
 
+/**
+ * The shoreline distanceToShore measures to, as flat [ax, az, bx, bz, ...] segments: the same
+ * array, not a copy, so treat it as read-only. Sampled on first use, like distanceToShore; the
+ * ship has already sampled it at spawn. The radar draws its coast from it (js/core/instruments.js).
+ * @returns {Float64Array}
+ */
+export function shoreSegments() {
+  return shoreline();
+}
+
 /** @returns {number} how many times the shoreline has been sampled (0 before warm-up, then 1) */
 export function shoreSampleCount() {
   return samples;

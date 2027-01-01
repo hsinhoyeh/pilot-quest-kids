@@ -166,3 +166,70 @@ test('paintDetail returns size² RGBA texels with a mean of 0.5 ± 0.01 per chan
     assert.ok(Math.abs(mean - 0.5) <= 0.01, `channel ${c}: mean ${mean}`);
   }
 });
+
+// Map look G5 (#237): paintDetail is real. Oracles: the seam is judged against the texture's own
+// interior neighbours, the contrast and the field/canopy difference are literal thresholds.
+
+/**
+ * One channel of the detail texture as 0..1 floats, row after row.
+ * @param {Uint8Array} d
+ * @param {number} c
+ * @returns {Float64Array}
+ */
+function channel(d, c) {
+  const out = new Float64Array(256 * 256);
+  for (let i = 0; i < out.length; i++) out[i] = /** @type {number} */ (d[i * 4 + c]) / 255;
+  return out;
+}
+
+test('paintDetail tiles seamlessly: the step across the wrap is no bigger than an interior step', () => {
+  const d = paintDetail(256);
+  for (const c of [0, 1]) {
+    const ch = channel(d, c);
+    let seam = 0;
+    let inner = 0;
+    for (let i = 0; i < 256; i++) {
+      for (let j = 0; j < 255; j++) {
+        inner += Math.abs(/** @type {number} */ (ch[j * 256 + i]) - /** @type {number} */ (ch[(j + 1) * 256 + i]));
+        inner += Math.abs(/** @type {number} */ (ch[i * 256 + j]) - /** @type {number} */ (ch[i * 256 + j + 1]));
+      }
+      seam += Math.abs(/** @type {number} */ (ch[255 * 256 + i]) - /** @type {number} */ (ch[i]));
+      seam += Math.abs(/** @type {number} */ (ch[i * 256 + 255]) - /** @type {number} */ (ch[i * 256]));
+    }
+    const seamMean = seam / 512;
+    const innerMean = inner / (2 * 256 * 255);
+    assert.ok(innerMean > 0.005, `channel ${c}: interior step ${innerMean} (a flat texture has none)`);
+    assert.ok(seamMean <= innerMean * 1.25, `channel ${c}: seam step ${seamMean} vs interior ${innerMean}`);
+  }
+});
+
+test('paintDetail: the field (R) and canopy (G) patterns have contrast and differ from each other', () => {
+  const d = paintDetail(256);
+  const r = channel(d, 0);
+  const g = channel(d, 1);
+  const std = (/** @type {Float64Array} */ a) => {
+    const m = a.reduce((s, v) => s + v, 0) / a.length;
+    return Math.sqrt(a.reduce((s, v) => s + (v - m) ** 2, 0) / a.length);
+  };
+  assert.ok(std(r) >= 0.08, `R contrast ${std(r)}`);
+  assert.ok(std(g) >= 0.08, `G contrast ${std(g)}`);
+  assert.ok(std(r) <= 0.3 && std(g) <= 0.3, 'the texture is a detail, not a picture');
+  let cov = 0;
+  const mr = r.reduce((s, v) => s + v, 0) / r.length;
+  const mg = g.reduce((s, v) => s + v, 0) / g.length;
+  for (let i = 0; i < r.length; i++) cov += (/** @type {number} */ (r[i]) - mr) * (/** @type {number} */ (g[i]) - mg);
+  const corr = cov / r.length / (std(r) * std(g));
+  assert.ok(Math.abs(corr) < 0.5, `R and G correlate ${corr}`);
+});
+
+test('paintDetail is deterministic and each pattern is free of repetition inside the tile', () => {
+  const a = paintDetail(256);
+  const b = paintDetail(256);
+  assert.deepEqual(a, b);
+  for (const c of [0, 1]) {
+    const ch = channel(a, c);
+    let diff = 0;
+    for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) diff += Math.abs(/** @type {number} */ (ch[y * 256 + x]) - /** @type {number} */ (ch[y * 256 + ((x + 128) % 256)]));
+    assert.ok(diff / (256 * 256) > 0.03, `channel ${c} repeats with a half-tile period (${diff / 65536})`);
+  }
+});

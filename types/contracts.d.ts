@@ -124,6 +124,11 @@ export interface VehicleModule<S extends BaseVehicleState = BaseVehicleState> {
    * later) gets DEFAULT_CAMERA_OFFSETS in js/core/camera.js. Every registry module declares it.
    */
   readonly cameraOffsets?: CameraOffsets;
+  /**
+   * The panel in the cockpit view (cockpit dashboard design). Optional: a module without it (the
+   * rocket, later) keeps the HUD in every view. Every model of a vehicle has the same one.
+   */
+  readonly dashboard?: DashboardSpec;
 }
 
 /** The camera views, in the order the view button cycles them (#78). */
@@ -239,10 +244,69 @@ export type KeepOut =
   | { readonly kind: KeepOutKind; readonly shape: 'rect'; readonly x0: number; readonly z0: number; readonly x1: number; readonly z1: number };
 export interface Road { readonly from: string; readonly to: string; readonly points: readonly (readonly [number, number])[]; readonly width: number }
 export interface River { readonly points: readonly (readonly [number, number])[]; readonly widthStart: number; readonly widthEnd: number }
-export interface Town { readonly landmarkId: LandmarkId; readonly x: number; readonly z: number; readonly r: number; readonly angle: number }
+export interface Town {
+  readonly landmarkId: LandmarkId; readonly x: number; readonly z: number; readonly r: number;
+  /** The street grid's direction: radians from +x (east) towards +z (north), Math.atan2(dz, dx) along the road. */
+  readonly angle: number;
+}
 export interface PatchSlot { readonly landmarkId: LandmarkId; readonly x: number; readonly z: number; readonly halfSize: number }
 export interface GroundLayout {
   readonly roads: readonly Road[]; readonly river: River; readonly towns: readonly Town[];
   readonly keepOuts: readonly KeepOut[]; readonly patchSlots: readonly PatchSlot[];
 }
 export interface GroundImage { readonly size: number; readonly metresPerTexel: number; readonly data: Uint8Array } // RGBA8, row 0 south
+
+// ---- cockpit dashboard (docs/architecture/cockpit-dashboard.md) ----
+export type GaugeKind = GaugeReading['kind'];           // 'speed' | 'altitude'
+export type DialKind = GaugeKind;                        // later: | 'vs' | 'attitude' | 'throttle'
+export type InstrumentKind = 'radar' | 'compass' | DialKind;
+export type RadarMarkKind = 'landmark' | 'runway' | 'dock' | 'harbor';
+
+export interface RadarMark {
+  readonly id: string;                  // unique in the spec: a LandmarkId, 'home', 'dock:<LandmarkId>', 'harbor'
+  readonly kind: RadarMarkKind;
+  readonly pos: Vec3;                   // world position (sim axes)
+  readonly nameKey: StringKey;          // spoken in the radar's accessible summary
+  readonly headingRad?: number;         // runway and dock: drawn as a bar along this heading
+  readonly lengthM?: number;            // its length in metres (drawn at least 6 px)
+}
+export interface DialSpec {
+  readonly kind: DialKind;
+  readonly unit: 'km/h' | 'm';
+  readonly numberStep: number;          // the big number is rounded to this (shown units)
+  readonly tickStep: number;            // labelled ticks; the dial's max is the gauge max rounded up to it
+}
+export interface DashboardSpec {
+  readonly rangeM: number;              // the radar's rim, metres (later: a list for zoom)
+  readonly ringM: number;               // one inner range ring
+  readonly marks: readonly RadarMark[];
+  readonly always: readonly string[];   // mark ids pinned to the rim when out of range even if not highlighted (home, harbor)
+  readonly coast: boolean;              // draw the shoreline
+  readonly dials: readonly DialSpec[];  // left to right after the radar and the compass
+  highlight(mission: MissionState | null): string | null;  // the mark id to highlight; null in free fly
+}
+
+export interface RadarContact {
+  readonly id: string; readonly kind: RadarMarkKind;
+  readonly x: number; readonly y: number;  // radar units: rim = 1; x right of the nose, y ahead
+  readonly distanceM: number; readonly bearingDeg: number; // bearing relative to the nose, -180..180
+  readonly pinned: boolean; readonly highlighted: boolean;
+  readonly barDeg?: number; readonly barLen?: number;      // a bar's angle on the radar (heading-up) and length in radar units
+}
+export interface ZoneBand { readonly from: number; readonly to: number; readonly zone: Zone } // shown units
+export interface DialReading {
+  readonly kind: DialKind; readonly unit: 'km/h' | 'm';
+  readonly value: number;      // shown units, rounded to numberStep
+  readonly max: number;        // shown units
+  readonly angleDeg: number;   // needle: -135 at 0, +135 at max, quantised to 1°
+  readonly zone: Zone;         // the live GaugeReading.zone, unchanged
+  readonly bands: readonly ZoneBand[];
+}
+export interface DashboardReadings {
+  readonly headingDeg: number;               // 0..359, integer
+  readonly point: 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'nw';
+  readonly contacts: readonly RadarContact[];
+  readonly coast: readonly number[];         // flat [ax, ay, bx, by, ...] in radar units, quantised
+  readonly dials: readonly DialReading[];
+  readonly keys: Readonly<Partial<Record<InstrumentKind, string>>>; // redraw keys, one per instrument present (the ship has no altimeter)
+}
