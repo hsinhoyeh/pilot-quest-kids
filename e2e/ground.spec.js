@@ -2,8 +2,8 @@
 // (software WebGL) the terrain draws the painted ground map at the tier's size, with the detail
 // texture only in the high tier, in both quality tiers, with no console error (a shader that
 // fails to compile logs one) and no request to another origin. readPixels reads real canvas
-// bytes, top row first. Slice G4 (#236) adds the steady far ground below; the known-spot colours
-// come in G6.
+// bytes, top row first. Slice G4 (#236) adds the steady far ground and G5 (#237) the close-up
+// detail check below; the known-spot colours come in G6.
 import { expect, test } from '@playwright/test';
 import { RUNWAY, WORLD } from '../js/world/terrain.js';
 
@@ -91,17 +91,20 @@ test('the ground has a map when the flight starts from the start screen (the pre
 // ---- steady far ground (map look design, Test strategy §6; slice G4 #236) -------------------
 // Two frames one fixed step apart (1/60 s: under 1 m of travel at 58 m/s, a fraction of a pixel
 // 1.5 km away), read straight off the canvas. A pixel "flips" when its luma (0.299 R + 0.587 G
-// + 0.114 B) changes by more than 48 of 255. Steady ground barely moves in one step, so flips
-// come from texture sparkle (minified texels taking turns) and depth fights (two surfaces taking
-// turns to win a pixel). The plane flies itself (golden-pilot.js's steer and holdAltitude),
-// then the frames are read level and straight with the wings level, so the view does not turn
-// between them. The oracles are the design's literals: 1.5 km, 48/255, at most 1 %.
+// + 0.114 B) changes by more than 48 of 255. The plane flies itself (golden-pilot.js's steer and
+// holdAltitude), then the frames are read level and straight with the wings level, so the view
+// does not turn between them. The oracles are the design's literals: 1.5 km, 48/255, at most 1 %.
 // Two regions: at cruise, every pixel in the rows between the ground 1.5 km ahead and the
-// horizon; on the final approach, the runway's screen box (the strip, its marks and the outline,
-// plus 2 px), because 3 km out the runway is a few hundred pixels, under 1 % of the far rows, so
-// over those rows not even a runway flickering all over could reach the 1 % limit.
-// Known limit (design, §6): SwiftShader's depth buffer and rasteriser are not the tablet's; the
-// tablet row on the release verification ticket checks the tablet.
+// horizon (the coast is in them); on the final approach, the runway's screen box (the strip, its
+// marks and the outline, plus 2 px).
+// What it guards, on CI's software GPU (SwiftShader): at cruise, the colour agreement between
+// the water and the seabed at the coast (with the water tinted over the map again, the desktop
+// cruise case goes over 1 %); on the approach, a smoke check that the runway stays steady. It
+// cannot see decal depth fights or texture sparkle there: SwiftShader's depth buffer and
+// rasteriser are not the tablet's and barely fight, and the soft painted map changes too little
+// between neighbouring texels. The polygon offsets and the water wiring are proved by the view
+// tests (test/ground-view.test.js); the flicker itself is checked on the tablet (the release
+// verification ticket's row).
 
 const FLIP_LUMA = 48;
 const MAX_FLIP_SHARE = 0.01;
@@ -268,3 +271,51 @@ for (const tier of /** @type {const} */ (['high', 'low'])) {
     });
   }
 }
+
+// Map look G5 (#237): close-up detail. The plane stands on the runway at flight start; the ground
+// beside it is within the detail's 450 m fade, so the high tier shows finer variation there than
+// the low tier (which has the same ground without the detail texture).
+/**
+ * Mean absolute luma step between horizontal neighbours over a strip of grass beside the runway
+ * (the strip the flight-start view shows left of the runway edge).
+ * @param {import('@playwright/test').Page} page
+ * @param {string} tier
+ * @returns {Promise<number>}
+ */
+async function nearGroundGrain(page, tier) {
+  await page.goto(`/?test=1&mode=free&tier=${tier}`);
+  await expect(page.locator('canvas#view')).toBeVisible();
+  return page.evaluate(() => {
+    const hook = /** @type {{ pqk: TestApi }} */ (/** @type {unknown} */ (window)).pqk;
+    hook.advance(0.5);
+    const canvas = /** @type {HTMLCanvasElement} */ (document.querySelector('canvas#view'));
+    // The grass left of the runway edge: the strip between 51 % and 55 % of the height, the left tenth.
+    const w = Math.floor(canvas.width / 10);
+    const y0 = Math.floor(canvas.height * 0.51);
+    const h = Math.floor(canvas.height * 0.04);
+    const px = hook.readPixels(0, y0, w, h);
+    let sum = 0;
+    let n = 0;
+    for (let r = 0; r < h; r++) {
+      for (let c = 0; c < w - 1; c++) {
+        const i = (r * w + c) * 4;
+        const luma = (/** @type {number} */ k) => 0.2126 * (px[k] ?? 0) + 0.7152 * (px[k + 1] ?? 0) + 0.0722 * (px[k + 2] ?? 0);
+        sum += Math.abs(luma(i) - luma(i + 4));
+        n++;
+      }
+    }
+    return sum / n;
+  });
+}
+
+test('close-up detail: the ground beside the runway has more fine variation in the high tier than in the low tier', async ({ page, baseURL }, info) => {
+  const seen = watch(page, baseURL);
+  const high = await nearGroundGrain(page, 'high');
+  await page.screenshot({ path: info.outputPath('ground-detail-1-high.png') });
+  const low = await nearGroundGrain(page, 'low');
+  await page.screenshot({ path: info.outputPath('ground-detail-2-low.png') });
+  info.annotations.push({ type: 'grain', description: `high ${high.toFixed(3)}, low ${low.toFixed(3)} (mean luma step, 0..255)` });
+  expect(high).toBeGreaterThan(low * 1.5);
+  expect(seen.errors, seen.errors.join('\n')).toEqual([]);
+  expect(seen.foreign, seen.foreign.join('\n')).toEqual([]);
+});
