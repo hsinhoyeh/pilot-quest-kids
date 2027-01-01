@@ -39,8 +39,6 @@ const PILOT = Object.freeze({
   throttleGain: 0.08,  // throttle per m/s of speed error
   throttleMax: 0.75,   // below the 0.8 go-around threshold
   throttleSlow: 0.1,   // while slowing down
-  bankGain: 0.01,      // bank input per metre off the centreline
-  headingGain: 2,      // bank input per radian of heading error
 });
 
 /**
@@ -88,8 +86,10 @@ export function landingPilot(s, stepId) {
     ? PILOT.throttleSlow
     : clamp(PILOT.throttleBase + PILOT.throttleGain * (target - s.speed), 0, PILOT.throttleMax);
 
-  // Lateral: steer onto the centreline (bank turns the plane since slice 7).
-  const bank = clamp(-PILOT.bankGain * f.across - PILOT.headingGain * f.headingErr, -1, 1);
+  // Lateral: intercept the centreline through a bank angle (steer). The bank input is a roll
+  // rate, so feeding the position error straight into it weaves down the approach, and a
+  // touchdown on a slant runs off the side: there is no steering on the ground (#193).
+  const bank = steer(s, interceptHeading(f));
 
   return { throttle, pitch, bank, flaps, gear };
 }
@@ -197,6 +197,15 @@ function homeHeading(s, f) {
     const z = out.pos.z - (CRUISE.outAim - APPROACH.startDistance);
     return Math.atan2(side * CRUISE.outSide - s.pos.x, z - s.pos.z);
   }
+  return interceptHeading(f);
+}
+
+/**
+ * The heading that closes on the extended centreline, flattening out as the plane nears it.
+ * @param {ReturnType<typeof approachFrame>} f the plane's approach frame
+ * @returns {number} radians
+ */
+function interceptHeading(f) {
   const max = CRUISE.interceptDeg * DEG;
   return APPROACH.heading - clamp(CRUISE.interceptGain * f.across, -max, max);
 }
