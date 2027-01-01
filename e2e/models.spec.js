@@ -181,7 +181,7 @@ test('pick the A350-1000, fly the mission to a stamp: takeoff, fly-by, landing; 
   await page.mouse.up();
   expect(snap.stepId).toBe('gearUp');
   await expectPrompt(page, 'cp_gearUp');
-  expect(Number(await altitudeGauge.getAttribute('aria-valuenow')), 'the altitude reading follows the climb').toBeGreaterThanOrEqual(30); // the gauge redraws only when its rounded fill percent or zone changes (1% of 1500 m is up to 15 m of lag), so not the 40 m of pos.y
+  expect(Number(await altitudeGauge.getAttribute('aria-valuenow')), 'the altitude reading follows the climb').toBeGreaterThanOrEqual(40);
   await screenshot('takeoff-climbing');
 
   // ...and tap the gear toggle: the takeoff steps are done.
