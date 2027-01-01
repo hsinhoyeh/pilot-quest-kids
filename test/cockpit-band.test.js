@@ -18,7 +18,6 @@ const { stepFlight } = await import('../js/app/flight.js');
 const { AIRPLANE_MODELS } = await import('../js/vehicles/airplane/index.js');
 const { SHIP_MODELS, shipArrowTarget } = await import('../js/vehicles/ship/index.js');
 const { DOCK_TUNING, approachHeadings, dockFrame } = await import('../js/vehicles/ship/docking.js');
-const { DOCKING_TUNING } = await import('../js/vehicles/ship/guidance.js');
 const { APPROACH, approachFrame, approachStart, glidePathAltitude } = await import('../js/world/approach.js');
 const { SHIP_PADS } = await import('../js/world/ship-pads.js');
 const { HARBOR_SPAWN, RUNWAY, WATER_LEVEL, WORLD } = await import('../js/world/terrain.js');
@@ -38,6 +37,8 @@ const { scriptedChild } = await import('./support/ship-child.js');
 const BAND_TOP_NDC = -0.5;
 const ASPECTS = [4 / 3, 16 / 9, 844 / 390];
 const DEG = Math.PI / 180;
+/** The ship has turned towards the dock within this heading of the approach (design §4). */
+const TURNED_MAX_DEG = 45;
 const CTX = { world: WORLD, dt: DT };
 const SEEDS = [1, 2, 3];
 
@@ -173,11 +174,11 @@ const onStretch = (s, pad) => {
 
 /**
  * The scripted ship child's docking run: every state on the stretch, and of those the ones where
- * the ship is lined up: within the co-pilot's own line-up heading of the approach.
+ * the ship has turned towards the dock: within TURNED_MAX_DEG of the approach heading.
  * @param {ShipModule} module
  * @param {(typeof SHIP_PADS)[number]} pad
  * @param {number} seed
- * @returns {{ readonly all: ShipState[]; readonly linedUp: ShipState[] }}
+ * @returns {{ readonly all: ShipState[]; readonly turned: ShipState[] }}
  */
 function dockingStates(module, pad, seed) {
   const child = scriptedChild(seed);
@@ -188,7 +189,7 @@ function dockingStates(module, pad, seed) {
   /** @type {ShipState[]} */
   const all = [];
   /** @type {ShipState[]} */
-  const linedUp = [];
+  const turned = [];
   let docked = false;
   for (let i = 0; i < 900 / DT && !docked; i++) {
     const input = child(script.mission[cs.stepIndex]?.id ?? 'end', missionArrow(mission, s, shipArrowTarget));
@@ -198,10 +199,10 @@ function dockingStates(module, pad, seed) {
     docked = flight.events.some((e) => e.type === 'docked');
     if (!onStretch(s, pad)) continue;
     all.push(s);
-    if (Math.abs(dockFrame(s.pos, s.heading, pad).headingErr) <= DOCKING_TUNING.lineUpHeadingMaxDeg * DEG) linedUp.push(s);
+    if (Math.abs(dockFrame(s.pos, s.heading, pad).headingErr) <= TURNED_MAX_DEG * DEG) turned.push(s);
   }
   assert.ok(docked, `${pad.landmarkId}, seed ${seed}: docked`);
-  return { all, linedUp };
+  return { all, turned };
 }
 
 /**
@@ -239,21 +240,19 @@ for (const { spec, module } of SHIP_MODELS) {
   });
 
   // A child still turning onto the approach has the dock off to one side of the window, whatever
-  // the panel's height: the panel is checked on every state, the sides once the ship is lined up.
+  // the panel's height: the panel is checked on every state, the sides once the ship has turned towards the dock.
   test(`the dock stays above the panel on its approach: ${spec.id}, the scripted child's docking runs`, () => {
-    let lined = 0;
     for (const pad of SHIP_PADS) {
       for (const seed of SEEDS) {
-        const { all, linedUp } = dockingStates(ship, pad, seed);
+        const { all, turned } = dockingStates(ship, pad, seed);
         assert.ok(all.length > 0, `${pad.landmarkId}, seed ${seed}: sailed the stretch`);
-        lined += linedUp.length;
+        assert.ok(turned.length > 0, `${pad.landmarkId}, seed ${seed}: some of the stretch is sailed turned towards the dock`);
         const behindPanel = outOfFrame(vehicle, all, () => dockPlaces(pad), false);
         assert.equal(behindPanel.length, 0, `seed ${seed}: ${report(behindPanel)}`);
-        const offScreen = outOfFrame(vehicle, linedUp, () => dockPlaces(pad));
+        const offScreen = outOfFrame(vehicle, turned, () => dockPlaces(pad));
         assert.equal(offScreen.length, 0, `seed ${seed}: ${report(offScreen)}`);
       }
     }
-    assert.ok(lined > 0, 'some of the stretch is sailed lined up');
   });
 }
 
