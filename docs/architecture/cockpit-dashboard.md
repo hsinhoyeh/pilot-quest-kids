@@ -1,7 +1,7 @@
 # Design: cockpit dashboard (radar and dials in the inside view)
 
 **Date:** 2027-01-01
-**Status:** proposed
+**Status:** accepted (owner, 2027-01-01)
 **Stack:** unchanged from [`kid-pilot-sim.md`](kid-pilot-sim.md), the project's accepted stack: static ES modules on GitHub Pages from `master`, no build step, JavaScript (ES2022) with JSDoc and `.d.ts` contracts checked by `tsc --noEmit` (strict, `checkJs`, two configs: `tsconfig.core.json` without DOM or three, `tsconfig.json` with both), Three.js r170 vendored, `node --test`, Playwright e2e, no runtime network after load.
 **PRD:** [`docs/product/cockpit-dashboard.md`](../product/cockpit-dashboard.md) (accepted by the owner 2027-01-01, merged as `9895644`). Its stories 1 to 6 and its Decided table are binding.
 **Extends:** [`kid-pilot-sim.md`](kid-pilot-sim.md) (components 1, 9 and the HUD), [`vehicle-models.md`](vehicle-models.md) (every model of a vehicle gets the same panel) and keeps clear of [`map-look.md`](map-look.md) (sprint #231). This doc adds to those designs and replaces no part of them. The sentences that change elsewhere are listed under "Docs and README impact".
@@ -343,8 +343,7 @@ None beyond those recorded in [`kid-pilot-sim.md`](kid-pilot-sim.md) (D1 to D8),
 - **`docs/architecture/kid-pilot-sim.md`** (D4): component 9's UI bullet adds "in the cockpit view, the instrument panel (radar, compass, dials) replaces the HUD bars; see `cockpit-dashboard.md`"; component 1's contract excerpt notes `VehicleModule.dashboard`; the Test strategy's view and shell bullet adds `e2e/dashboard.spec.js` and `test/cockpit-band.test.js`.
 - **`docs/product/cockpit-dashboard.md`** is not edited by this design.
 
-## Open question for the owner
+## Decided by the owner
 
-1. **The co-pilot bubble moves up, in every view, to sit just above the panel's band** (about 100 to 180 px higher than today). The PRD asks that nothing else moves when switching views and that the bubble stays reachable; today the bubble sits exactly where the panel goes. **Default: yes, the bubble sits above the band in every view.** The alternative, moving it only in the cockpit view, would make it jump on every view switch.
-
-Everything else the PRD left to the design (DOM vs canvas, the radar ranges of 8 km and 1.5 km, the panel size, portrait phones laid out above the control pad without an in-frame promise) is decided above and is checked in the tablet pass.
+1. **The co-pilot bubble moves up, in every view, to sit just above the panel's band** (about 100 to 180 px higher than today), so nothing jumps when switching views: answered yes by the owner on 2027-01-01 (chat).
+2. **Order:** the dashboard sprint runs after the painted-ground sprint (#231): D0 lands after #232, D2 after #233 and D4 after #238, the slices that touch the same files (owner, 2027-01-01, chat).
