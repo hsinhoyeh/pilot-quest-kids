@@ -9,7 +9,7 @@
 // the cruise steps are real, so the bubble is also asserted through the cruise prompts the
 // golden pilot flies past (turn to the target, fly to it, fly-by, head home: PRD S5) and the
 // first landing prompt (slow down: PRD S6) once the plane enters the approach corridor.
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
 /** @typedef {import('../js/app/test-hook.js').TestApi} TestApi */

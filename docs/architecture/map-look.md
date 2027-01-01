@@ -209,7 +209,7 @@ Unchanged. The new files live under `js/`, which `deploy.yml` already copies to 
 | Height grid, layout, painter, detail painter | JavaScript ES2022 + JSDoc | Pure core under the binding no-build rule; runs untransformed in the browser and in `node --test`; typed arrays are fast enough (measured above) | `tsc -p tsconfig.core.json --noEmit` (no DOM, no three) |
 | Ground cache, material, meshes, app wiring | JavaScript ES2022 + JSDoc | Adapters; three.js types from pinned `@types/three` | `tsc -p tsconfig.json --noEmit` |
 
-No new language, runtime library, asset type or build step. GLSL appears only as the few lines added through `onBeforeCompile`, as `water.js` already does; it is exercised by the e2e in both tiers (a shader compile error is a console error there).
+No new language, runtime library, asset type or build step. GLSL appears only as the few lines added through `onBeforeCompile`, as `water.js` already does; it is exercised by the one high-tier e2e test (§6; a shader compile error is a console error there).
 
 ## Contracts
 
@@ -271,10 +271,19 @@ Every new test is written red first: the PR shows it failing (against the code b
 - `trademarks.test.js`'s "no mesh uses a texture" stays scoped to vehicle models (it is not widened to the stage).
 
 ### 6. E2E (`e2e/ground.spec.js`, Playwright, screenshots per step, both tiers, both projects)
+
+**Which tier the browser tests fly (#267, owner decision: smaller map in CI only).** CI renders in software (SwiftShader), where the 2048² map and the high tier about doubled the e2e job. The app is unchanged. Every spec takes `test` from `e2e/support/test.js`, which adds the app's own `?tier=low` to any link that names no tier, so the browser tests draw the 1024² map. One test alone asks for `?tier=high`. `test/e2e-tier.test.js` holds both rules.
+
+| Browser tests | What they prove | What they do not |
+|---|---|---|
+| `the full 2048 map (high tier), from the start screen` (`ground.spec.js`, both projects) | The 2048² map, detail texture and anisotropy reach the screen from the start screen's prewarm path; the high tier's ground and water shaders compile (no console error); the ground beside the runway has more fine variation than in the low tier; no request to another origin | The ship, dashboard, harbor or non-default models in the high tier |
+| Every other e2e test (low tier) | Its own flow (missions, views, models, dashboard, harbor, start screen) with the 1024² map; `ground.spec.js` also checks a link with no tier draws it | Anything only the high tier draws (2048² map, detail texture, wave crests, 30 clouds, far fog, pixel ratio above 1) |
+
+No browser test leaves the tier to the app's frame-time measurement; `chooseTier` and the tier swap are held in Node (`view-budget.test.js`, `ground-view.test.js`).
 - `the ground has a map`: `snapshot().ground` is `{ mapSize: 2048, detail: true, anisotropy: ≥ 1 }` with `?tier=high` and `{ 1024, false, … }` with `?tier=low`.
 - `known spots render their colour`: the golden pilot climbs to 600 m; in the top-down view over home and then over a town, world points (runway centre, a road midpoint, the town centre, a river point, a sea point off the west coast) are projected through the snapshot's `rendered` matrices to canvas pixels, and `readPixels` of a 5 × 5 block there falls in the expected colour class (RGB boxes in the test, loose enough for fog and light).
 - **`steady far ground`**: level cruise at 500 m heading toward the coast, cockpit view; two frames one fixed step (1/60 s, about 0.8 m of travel, a fifth of a pixel at 2 km) apart; over the screen rows that show ground 1.5 km or more away (the rows between the projected 1.5 km line and the horizon), the share of pixels whose luma changes by more than 48/255 is ≤ 1 %. The same check on the final approach (runway 2 to 4 km ahead) covers the decals. Red-first: run against the pre-change ground (flat cells, no polygon offset) and record its share on the PR. Known limit: SwiftShader's depth buffer and rasteriser are not the tablet's, so this proves texture aliasing and decal fights are gone but cannot prove the tablet's depth behaviour; the tablet row does.
-- `no console error and no request to another origin` in both tiers (as `harbor.spec.js`), which also catches a shader compile error.
+- `no console error and no request to another origin` in both tiers (§6, "Which tier the browser tests fly"), which also catches a shader compile error.
 - The existing specs (`harbor`, `models`, `views`, `mission`) run unedited.
 
 ### Mocked vs real

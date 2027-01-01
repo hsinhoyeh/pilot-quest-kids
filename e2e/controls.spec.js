@@ -1,7 +1,7 @@
 // Cockpit controls in a real browser (design doc, Test strategy §9, slice 7): every touch
 // target is at least 48 px with an icon and a label, and the controls drive the input that
 // the loop feeds the plane (the slider and the gear toggle show the mapped input back).
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test.js';
 
 const IDS = ['throttle', 'up', 'down', 'left', 'right', 'flaps', 'gear'];
 

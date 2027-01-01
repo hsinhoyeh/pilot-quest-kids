@@ -14,7 +14,7 @@
 // A350-1000, the A380, the propeller plane, the 747, the cruise ship, the ferry, the container ship, the tugboat and the tall ship) is checked in every view. That the drawn mesh fits its declared bounds is held in Node
 // (test/camera-pose.test.js, "the declared mesh bounds contain the mesh the view draws", and the
 // ferry hull tests), not here.
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test.js';
 import { MODEL_BOUNDS } from '../test/support/model-bounds.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
@@ -565,17 +565,15 @@ for (const [id, m] of Object.entries(MODELS)) {
 }
 
 for (const [id, m] of Object.entries(MODELS)) {
-  for (const tier of ['high', 'low']) {
-    test(`${id} (${tier} tier): flies a few seconds with no console error and no request to another origin`, async ({ page, baseURL }) => {
-      const seen = watch(page, baseURL);
-      await page.goto(`/?test=1&mode=mission&model=${id}&tier=${tier}`);
-      await expect(page.locator('#flight')).toHaveAttribute('data-model', id);
-      await page.waitForFunction(() => 'pqk' in window);
-      const snap = await advance(page, 3);
-      expect(snap.modelId).toBe(id);
-      expect(snap.rendered, 'the renderer drew a frame').not.toBeNull();
-      expect(seen.errors, seen.errors.join('\n')).toEqual([]);
-      expect(seen.foreign, seen.foreign.join('\n')).toEqual([]);
-    });
-  }
+  test(`${id} (low tier): flies a few seconds with no console error and no request to another origin`, async ({ page, baseURL }) => {
+    const seen = watch(page, baseURL);
+    await page.goto(`/?test=1&mode=mission&model=${id}`);
+    await expect(page.locator('#flight')).toHaveAttribute('data-model', id);
+    await page.waitForFunction(() => 'pqk' in window);
+    const snap = await advance(page, 3);
+    expect(snap.modelId).toBe(id);
+    expect(snap.rendered, 'the renderer drew a frame').not.toBeNull();
+    expect(seen.errors, seen.errors.join('\n')).toEqual([]);
+    expect(seen.foreign, seen.foreign.join('\n')).toEqual([]);
+  });
 }
