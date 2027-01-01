@@ -140,7 +140,7 @@ export function createPlaneDynamics(tuning) {
    * then right behind, and the half circle back carries the plane (1 + √½)·R further out
    * along one axis. Add the straight run while the bank rolls in (a full roll over, from the
    * opposite bank, at bankRate) and `edgeSpare`. Never less than `edgeMargin`, so at cruise
-   * and below (up to about 90 m/s) the zone is the fixed 1 km it always was.
+   * and below (up to about 88 m/s) the zone is the fixed 1 km it always was.
    * @param {number} speed m/s
    * @returns {number} metres in from the edge
    */
