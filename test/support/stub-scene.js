@@ -9,6 +9,7 @@ export function createView() {
       (g.__pqkFrames ??= []).push(frame);
     },
     renderedCamera: () => null,
+    readPixels: () => [],
     setTier() {},
     dispose() {},
   };

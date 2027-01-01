@@ -26,7 +26,7 @@ export const PAD_RADIUS = 300;
 /** Distance over which a pad blends back into the hills. */
 const PAD_BLEND = 700;
 /** Ground inside this distance of the runway strip is exactly flat. */
-const HOME_FLAT = 400;
+export const HOME_FLAT = 400;
 /** Distance over which the home field blends back into the hills; keeps the climb-out clear. */
 const HOME_BLEND = 2600;
 /** Where the coast starts (distance from the centre along the larger axis) and the sea floor. */

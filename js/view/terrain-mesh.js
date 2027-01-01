@@ -1,17 +1,19 @@
-// terrain-mesh.js — builds the low-poly terrain mesh from heightAt. View code; may import three.
+// terrain-mesh.js — builds the low-poly terrain mesh from the shared height grid
+// (js/world/height-grid.js). View code; may import three.
 // Sim axes are x east, y up, z north; three.js draws north as -z (see scene.js).
 
 import * as THREE from 'three';
+import { heightGrid } from '../world/height-grid.js';
 import { WATER_LEVEL } from '../world/terrain.js';
+import { BANDS } from './ground-paint.js';
 import { SEA_COLOR } from './sky.js';
 
+/** @typedef {import('../../types/contracts.js').HeightGrid} HeightGrid */
 /** @typedef {import('../../types/contracts.js').WorldQuery} WorldQuery */
 
 /** Cells per side of the terrain grid: 128² cells, 32,768 triangles (the Slice 0 spike's budget), plus the coast's split cells. */
 const SEGMENTS = 128;
 const FIELD_COLORS = [0x7cc46a, 0x6ab35a, 0x8fd16f, 0x9bcf5e];
-/** Height bands above the fields, lowest first: [top of band in metres, colour]. */
-const BANDS = /** @type {const} */ ([[60, null], [180, 0x5fa052], [280, 0x8c8a5a], [340, 0x9b8b78], [Infinity, 0xf4f4f4]]);
 
 /**
  * The colour of a cell from its height: sea below the shore, then the field patchwork,
@@ -51,7 +53,7 @@ const COAST_SPLIT = 4;
 const COAST_PROBE = 2;
 
 /**
- * Flat-shaded ground covering the whole world, heights from `world.heightAt`: a patchwork
+ * Flat-shaded ground covering the whole world, heights from the height grid: a patchwork
  * of fields on the flat, hills, rock and snow higher up, and sea floor at the coast.
  *
  * The grid is SEGMENTS² cells of two triangles each, laid out and wound as a three.js
@@ -61,31 +63,32 @@ const COAST_PROBE = 2;
  * Where a coastal cell borders a whole one, the samples on their shared edge are put on that
  * edge's straight line, so the two meet without a crack: the waterline does not cross that
  * edge, or the neighbour would be coastal too.
+ *
+ * Every height comes from `grid` (map look design, component 2), the COAST_SPLIT grid; the mesh
+ * makes no heightAt call itself. heightGrid(world) asks heightAt with the formula this function
+ * used before the grid, so its mesh is bit for bit the one it built then.
  * @param {WorldQuery} world
+ * @param {HeightGrid} [grid] `heightGrid(world)` when left out
  * @returns {THREE.Mesh}
  */
-export function buildTerrainMesh(world) {
+export function buildTerrainMesh(world, grid = heightGrid(world)) {
   const H = world.halfSize;
   const cell = (2 * H) / SEGMENTS;
   const s = COAST_SPLIT;
   const p = COAST_PROBE;
   const step = s / p;
-  // Ground on the probe grid: column k east from x = -H, row r south from the north edge
+  // The COAST_SPLIT grid: column k east from x = -H, row r south from the north edge
   // (sim z = +H, PlaneGeometry's first row after rotateX(-π/2)).
-  const n = SEGMENTS * p + 1;
-  const ground = new Float64Array(n * n);
-  for (let r = 0; r < n; r++) {
-    for (let k = 0; k < n; k++) ground[k + n * r] = world.heightAt((k / p) * cell - H, H - (r / p) * cell);
-  }
+  const n = SEGMENTS * s + 1;
+  if (grid.n !== n || grid.step !== cell / s) throw new Error(`terrain mesh: expected a ${n}² height grid ${cell / s} m apart`);
+  const heights = grid.heights;
   /**
-   * The ground at column k, row r of the COAST_SPLIT grid: off the probe grid it is asked for.
+   * The ground at column k, row r of the COAST_SPLIT grid.
    * @param {number} k
    * @param {number} r
    * @returns {number}
    */
-  const sample = (k, r) => (k % step === 0 && r % step === 0
-    ? /** @type {number} */ (ground[k / step + n * (r / step)])
-    : world.heightAt((k / s) * cell - H, H - (r / s) * cell));
+  const sample = (k, r) => /** @type {number} */ (heights[k + n * r]);
 
   const coastal = new Uint8Array(SEGMENTS * SEGMENTS);
   let coastCells = 0;
@@ -93,7 +96,7 @@ export function buildTerrainMesh(world) {
     for (let ix = 0; ix < SEGMENTS; ix++) {
       let wet = 0;
       for (let r = iy * p; r <= (iy + 1) * p; r++) {
-        for (let k = ix * p; k <= (ix + 1) * p; k++) if (/** @type {number} */ (ground[k + n * r]) < WATER_LEVEL) wet++;
+        for (let k = ix * p; k <= (ix + 1) * p; k++) if (sample(k * step, r * step) < WATER_LEVEL) wet++;
       }
       if (wet > 0 && wet < (p + 1) * (p + 1)) {
         coastal[ix + SEGMENTS * iy] = 1;

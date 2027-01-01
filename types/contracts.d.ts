@@ -227,5 +227,22 @@ export interface FrameModel {
   readonly camera: CameraPose;
 }
 export type Tier = 'high' | 'low';
+
 // `View` names HTMLCanvasElement, so it lives in types/view.d.ts, which only the
 // DOM-enabled tsconfig.json sees. This file stays compilable without the DOM lib.
+
+// ---- map look (docs/architecture/map-look.md) -------------------------------------------
+export interface HeightGrid { readonly n: number; readonly step: number; readonly heights: Float64Array } // n = 513, row 0 north (the mesh's order)
+export type KeepOutKind = 'runway' | 'home' | 'pad' | 'harbor' | 'ship-pad';
+export type KeepOut =
+  | { readonly kind: KeepOutKind; readonly shape: 'circle'; readonly x: number; readonly z: number; readonly r: number }
+  | { readonly kind: KeepOutKind; readonly shape: 'rect'; readonly x0: number; readonly z0: number; readonly x1: number; readonly z1: number };
+export interface Road { readonly from: string; readonly to: string; readonly points: readonly (readonly [number, number])[]; readonly width: number }
+export interface River { readonly points: readonly (readonly [number, number])[]; readonly widthStart: number; readonly widthEnd: number }
+export interface Town { readonly landmarkId: LandmarkId; readonly x: number; readonly z: number; readonly r: number; readonly angle: number }
+export interface PatchSlot { readonly landmarkId: LandmarkId; readonly x: number; readonly z: number; readonly halfSize: number }
+export interface GroundLayout {
+  readonly roads: readonly Road[]; readonly river: River; readonly towns: readonly Town[];
+  readonly keepOuts: readonly KeepOut[]; readonly patchSlots: readonly PatchSlot[];
+}
+export interface GroundImage { readonly size: number; readonly metresPerTexel: number; readonly data: Uint8Array } // RGBA8, row 0 south

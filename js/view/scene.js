@@ -142,6 +142,10 @@ export function createView() {
       return { projection: [...camera.projectionMatrix.elements], worldInverse: [...camera.matrixWorldInverse.elements] };
     },
 
+    readPixels() {
+      return []; // STUB until #233 (map look G1)
+    },
+
     setTier(t) {
       tierLocked = true; // an explicit tier (the ?tier= flag) wins over measuring
       applyTier(t);

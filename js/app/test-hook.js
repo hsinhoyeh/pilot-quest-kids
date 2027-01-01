@@ -24,6 +24,7 @@
  * @property {import('../../types/contracts.js').CameraView} view the camera view on screen (#107)
  * @property {import('../../types/contracts.js').CameraPose | null} camera the pose last drawn, null before the first frame
  * @property {{ readonly projection: readonly number[]; readonly worldInverse: readonly number[] } | null} rendered the three camera's matrices after the last render (column-major; three's axes, z = -north)
+ * @property {{ mapSize: number; detail: boolean; anisotropy: number } | null} ground the ground texture drawn (map look design); null until #233 (map look G1)
  */
 
 /**
@@ -31,6 +32,7 @@
  * @property {(seconds: number) => void} advance runs `seconds` of fixed steps, then renders once
  * @property {() => TestSnapshot} snapshot
  * @property {(pilot: TestPilot | null) => void} setPilot null hands the stick back to the controls
+ * @property {(x: number, y: number, w: number, h: number) => number[]} readPixels RGBA bytes of a canvas block (View.readPixels); [] until #233 (map look G1)
  */
 
 /**

@@ -9,4 +9,9 @@ export interface View {
   dispose(): void;
   /** The three camera as last rendered (?test=1 reads it): column-major projection and world-inverse matrices, in three's axes (z south). */
   renderedCamera(): { readonly projection: readonly number[]; readonly worldInverse: readonly number[] } | null;
+  /**
+   * Dev only (?test=1 reads it; map look design, component 1). Returns [] until #233 (map look G1)
+   * implements it as the RGBA bytes of the w × h canvas block at (x, y), read after re-rendering the last frame.
+   */
+  readPixels(x: number, y: number, w: number, h: number): number[];
 }
