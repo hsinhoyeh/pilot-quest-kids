@@ -157,7 +157,7 @@ test('slow: from full speed with the throttle closed it loses way more slowly th
 test('steady: at full speed and full rudder it turns more slowly than the cruise ship (wider circles)', () => {
   const mine = turnRate(containerModule(), 1, 180);
   const theirs = turnRate(cruise, 1, 180);
-  assert.ok(Math.abs(mine - 5) < 0.01 && Math.abs(theirs - 6) < 0.01, `5 against 6 °/s: ${mine.toFixed(3)} and ${theirs.toFixed(3)}`);
+  assert.ok(Math.abs(mine - 5.6) < 0.01 && Math.abs(theirs - 6) < 0.01, `5.6 against 6 °/s: ${mine.toFixed(3)} and ${theirs.toFixed(3)}`);
   assert.ok(mine < theirs - 0.3, `${mine.toFixed(2)} against ${theirs.toFixed(2)} °/s`);
 });
 
@@ -173,10 +173,10 @@ test('steady: at full speed and full rudder it heels less than the cruise ship',
   assert.ok(mine < theirs - 0.5, `${mine.toFixed(2)}° against the cruise ship's ${theirs.toFixed(2)}°`);
 });
 
-test('stopped, its bow thruster turns it a little faster than the cruise ship\'s (1.6 against 1.5 °/s)', () => {
+test('stopped, its bow thruster turns it a little faster than the cruise ship\'s (1.62 against 1.5 °/s)', () => {
   const mine = turnRate(containerModule(), 0, 0);
   const theirs = turnRate(cruise, 0, 0);
-  assert.ok(Math.abs(mine - 1.6) < 0.001 && Math.abs(theirs - 1.5) < 0.001, `1.6 against 1.5 °/s: ${mine.toFixed(4)} and ${theirs.toFixed(4)}`);
+  assert.ok(Math.abs(mine - 1.624) < 0.001 && Math.abs(theirs - 1.5) < 0.001, `1.624 against 1.5 °/s: ${mine.toFixed(4)} and ${theirs.toFixed(4)}`);
   assert.ok(mine > theirs + 0.05, `${mine.toFixed(3)} against ${theirs.toFixed(3)} °/s`);
 });
 
