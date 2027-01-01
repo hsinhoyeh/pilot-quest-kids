@@ -77,6 +77,7 @@ export class FakePage {
       hidden: false,
       defaultView: win,
       createElement: (/** @type {string} */ tag) => new FakeElement(tag, page),
+      createElementNS: (/** @type {string} */ _ns, /** @type {string} */ tag) => new FakeElement(tag, page),
       getElementById: (/** @type {string} */ id) => page.byId.get(id) ?? null,
       querySelector: (/** @type {string} */ sel) => (sel === 'canvas#view' ? page.canvas : null),
       documentElement: { lang: '' },
@@ -90,7 +91,7 @@ export class FakePage {
     });
     this.canvas = new FakeCanvas();
     this.doc.body = new FakeElement('body', this);
-    for (const id of ['flight', 'controls', 'copilot', 'hud', 'target-card', 'flyby']) {
+    for (const id of ['flight', 'controls', 'copilot', 'hud', 'target-card', 'flyby', 'dashboard']) {
       const el = new FakeElement('div', this);
       this.byId.set(id, el);
     }
