@@ -144,6 +144,13 @@ test('its rudder is quicker than the cruise ship\'s: centre to full in 0.5 s, ag
   assert.ok(after(cruise, 0.55) < 1, 'the cruise ship\'s is not full over after 0.55 s');
 });
 
+test('stopped, it turns more gently than the cruise ship (1.2 °/s against 1.5), so it comes into a berth less steeply (#226)', () => {
+  const rate = turnRateDeg(tug(), 0, 1);
+  const cruiseRate = turnRateDeg(cruise, 0, 1);
+  assert.ok(rate > 1.15 && rate < 1.25, `the tug turns ${rate.toFixed(2)} °/s`);
+  assert.ok(cruiseRate > 1.45 && cruiseRate < 1.55, `the cruise ship turns ${cruiseRate.toFixed(2)} °/s`);
+});
+
 // ---- never harder to dock: more seeds than the shared guard ----------------------------------
 
 // Seeds 1 to 40 at every dock, as the cruise ship manages (#226). Before, the tug bumped in seed 25
