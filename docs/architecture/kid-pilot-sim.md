@@ -457,7 +457,15 @@ Runner: **`node --test`**, the sibling convention, with zero dependencies, ESM, 
 - `resetAfterBump returns a level, slow, gear-down plane at the right checkpoint`: table by checkpoint (`runway-start`, `approach-start`, `none`).
 - `resetAfterBump none` on or beside the runway (#46, `test/ground-bump.test.js`): rolled off either side edge, a hard landing on it, and the 10 m margin on both sides → on the ground at the runway start (x 0, y 0, z -550), heading 0, speed 0; just past the margin, past either end and in the hills it stays the airborne cruise reset, and so does a world with no runway. `seeded side-edge bump after landing`: 12 seeded crabbed rollouts through `stepFlight`, in free fly with the script finished and on a mission's `flyToTarget` step, each roll off the side edge (`bump{off-runway}`) and end on the ground at the runway start (the old rule put them at y = 430 m); the co-pilot stays finished (no new line) or repeats its cruise prompt, the mission is unchanged, and full throttle with the nose up then lifts off with no second bump. `stamp won on headHome, then a side-edge bump`: the award comes with the co-pilot still on `headHome`, then the bump resets to the runway start at speed 0, and `flightOver` is true on that step.
 - `bump reset by checkpoint`: a takeoff-phase gear-up or hard-landing bump returns to the runway start, a landing-phase bump to the approach start, and a cruise terrain bump leaves the plane in place, lifted clear (sim, co-pilot and reset run together). `cruise bump on a ridge`: a reset at the foot of a ridge rising past 300 m is not followed by a second bump.
-- `world edge: holding a heading outward turns the plane back inside the bounds, with no event`
+- `world edge: holding a heading outward turns the plane back inside the bounds, with no event`: table of headings at the edges and a corner.
+- `world edge: a fast plane flying at the edge is turned back inside the bounds, with no event` (#51): table of 110, 120, 130 and 140 m/s, east, north and into the north-east corner.
+- `world edge: dive to 130 m/s toward the north-east corner, then let go: stays inside the bounds, with no event`
+- `world edge: while the assist turns the plane back, a dive holds its speed instead of speeding up` (dive hold)
+- `world edge: in the zone at cruise, heading back toward the centre, full throttle still speeds the plane up` (throttle inward)
+- `world edge: a slow plane that enters the zone and then dives into the corner does not cross 12,000 m` (slow dive)
+- `world edge: the turn-back margin is the fixed edgeMargin at cruise and grows with speed past it` (edge zone)
+- `world edge: no assist well inside the bounds`
+- `fuzz: 300 seeded fast flights at the world edge stay inside 12,000 m and inside every limit` (edge fuzz)
 - `ceiling: full climb never exceeds ceiling + 50 m`
 - `deterministic: the same seeded input stream gives identical state after 36,000 steps` (10 simulated minutes)
 - `step does not mutate its arguments` (`Object.freeze` deep on the inputs)
