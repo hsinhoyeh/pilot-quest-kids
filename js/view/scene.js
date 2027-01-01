@@ -154,7 +154,9 @@ export function createView() {
       gl.readPixels(x, gl.drawingBufferHeight - y - h, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
       /** @type {number[]} */
       const out = [];
-      for (let row = h - 1; row >= 0; row--) out.push(...buf.subarray(row * w * 4, (row + 1) * w * 4));
+      for (let row = h - 1; row >= 0; row--) {
+        for (let i = row * w * 4; i < (row + 1) * w * 4; i++) out.push(/** @type {number} */ (buf[i]));
+      }
       return out;
     },
 
