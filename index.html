@@ -29,7 +29,49 @@
     .gauge-green .gauge-fill { background: #2ecc71; }
     .gauge-yellow .gauge-fill { background: #f1c40f; }
     .gauge-red .gauge-fill { background: #e74c3c; }
-    #copilot { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); max-width: 50%; padding: 12px 20px; background: #fffe; border-radius: 16px; font: 26px sans-serif; text-align: center; }
+    /* The cockpit panel (cockpit dashboard design, decision 4): inside the band, between the
+       throttle column (left) and the control pad (right). Shown in the cockpit view only, where
+       it takes the HUD's place; a vehicle without a panel leaves it empty and keeps its HUD. */
+    #flight { --dash-label: 22px; --dash-bottom: 8px; --dash-right: 256px;
+              --dash-side: min(calc(var(--panel-band) - 20px - var(--dash-label)), calc((100vw - var(--dash-right) - 144px) / 4)); /* 4 across: 108px left, 12px padding, 3 gaps of 8px */
+              --bubble-bottom: calc(var(--panel-band) + 8px); }
+    #dashboard { display: none; position: fixed; left: 108px; right: var(--dash-right); bottom: var(--dash-bottom);
+                 height: calc(var(--dash-side) + 12px + var(--dash-label)); box-sizing: border-box; padding: 6px; contain: strict;
+                 justify-content: center; gap: 8px; border-radius: 16px; background: linear-gradient(#46535f, #2b343d); pointer-events: none; user-select: none; -webkit-user-select: none; }
+    #flight[data-view="cockpit"] #dashboard:not(:empty) { display: flex; }
+    #flight[data-view="cockpit"] #dashboard:not(:empty) ~ #hud { display: none; }
+    .dash-instrument { width: var(--dash-side); container-type: inline-size; }
+    .dash-face { position: relative; width: var(--dash-side); height: var(--dash-side); }
+    .dash-face svg { display: block; width: 100%; height: 100%; }
+    .dash-label { height: var(--dash-label); overflow: hidden; display: flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; color: #fff; font: 14px sans-serif; }
+    .dash-unit { font-size: 11px; color: #cfd8dc; }
+    @container (max-width: 130px) { .dash-unit { display: none; } } /* no room beside the name */
+    #dashboard .zy-b, #dashboard .zy-t { color: #ffcc80; }
+    .dash-bezel { fill: #12202c; stroke: #90a4ae; stroke-width: 2; }
+    .dash-ring { fill: none; stroke: #2e7d5b; stroke-width: .8; }
+    .dash-coast { fill: none; stroke: #c8b27a; stroke-width: 1.4; }
+    .dash-vehicle { fill: #fff; }
+    .dash-mark { fill: #81d4fa; }
+    .dash-mark-runway, .dash-mark-dock { fill: none; stroke: #eceff1; stroke-width: 3.4; }
+    .dash-mark-harbor { fill: #eceff1; }
+    .dash-mark[data-highlighted="true"] { fill: #ffd54f; }
+    .dash-mark-runway[data-highlighted="true"], .dash-mark-dock[data-highlighted="true"] { stroke: #ffd54f; }
+    .dash-target { fill: none; stroke: #ffd54f; stroke-width: 1.8; }
+    .dash-tick { stroke: #eceff1; stroke-width: 1.4; }
+    .dash-cardinal, .dash-tick-label, .dash-number { fill: #eceff1; font-family: sans-serif; text-anchor: middle; }
+    .dash-cardinal { font-size: 14px; font-weight: bold; }
+    .dash-north { fill: #ff8a80; }
+    .dash-tick-label { font-size: 8px; dominant-baseline: central; }
+    .dash-number { font-size: 15px; font-weight: bold; }
+    .dash-lubber { fill: #ffd54f; }
+    .dash-point { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #fff; font: bold calc(var(--dash-side) * .15) sans-serif; }
+    .dash-arc { fill: none; stroke-width: 6; }
+    .dash-arc-green { stroke: #2ecc71; } .dash-arc-yellow { stroke: #f1c40f; } .dash-arc-red { stroke: #e74c3c; }
+    .dash-needle { fill: #fff; }
+    .dash-hub { fill: #2ecc71; stroke: #fff; stroke-width: 1; }
+    [data-zone="yellow"] .dash-hub { fill: #f1c40f; } [data-zone="red"] .dash-hub { fill: #e74c3c; }
+    /* The bubble sits just above the band in every view, so switching views moves nothing. */
+    #copilot { position: fixed; bottom: var(--bubble-bottom); left: 50%; transform: translateX(-50%); max-width: 50%; padding: 12px 20px; background: #fffe; border-radius: 16px; font: 26px sans-serif; text-align: center; }
     #copilot:empty { display: none; }
     .copilot-line { margin: 4px 0; }
     .copilot-praise { color: #1e8449; }
@@ -82,6 +124,17 @@
     .control-up { grid-area: 1 / 2; } .control-left { grid-area: 2 / 1; } .control-right { grid-area: 2 / 3; } .control-down { grid-area: 3 / 2; }
     .control-toggles { position: fixed; right: 16px; top: 92px; display: flex; flex-direction: column; gap: 8px; }
     .control-toggles .control { width: 80px; height: 72px; }
+    /* Short or narrow screens: up there the bubble is beside the control pad, so it keeps to the
+       panel's column; on a phone the instruments' printed names make room for the faces. */
+    @media (max-height: 479px), (orientation: portrait) and (max-width: 599px) { #flight { --dash-label: 0px; } }
+    @media (max-height: 479px), (max-width: 1007px) {
+      #copilot { left: 108px; right: var(--dash-right); transform: none; width: fit-content; max-width: none; margin: 0 auto; box-sizing: border-box; }
+    }
+    /* Portrait: no room between the throttle and the pad, so the panel sits just above the pad. */
+    @media (orientation: portrait) {
+      #flight { --dash-right: 16px; --dash-bottom: 252px;
+                --bubble-bottom: calc(var(--dash-bottom) + var(--dash-side) + 12px + var(--dash-label) + 8px); }
+    }
   </style>
 </head>
 <body>
@@ -89,6 +142,7 @@
   <div id="passport" data-screen="passport" hidden></div>
   <div id="flight" data-screen="flight" hidden>
     <canvas id="view"></canvas>
+    <div id="dashboard"></div>
     <div id="hud"></div>
     <div id="copilot" aria-live="polite"></div>
     <div id="target-card" hidden></div>
