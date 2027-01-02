@@ -6,8 +6,11 @@
 //    north is up in the patch; nothing below the waterline;
 //  - the decoder: a WebP made in the page comes back as 256² RGBA with row 0 the south edge;
 //  - the app: patches load after the start screen is up, a hung patch request blocks nothing,
-//    every request stays on the page's origin, and outside the dev mode (?test=1) only real
-//    (non-placeholder) patches are requested and credited.
+//    every request stays on the page's origin, and the credits line shows.
+// Which patches load is the same in and outside the dev mode (?test=1) while every record is real
+// (placeholder: false), so the two app tests below request the same files today. The split that
+// only the dev mode loads placeholders is pinned by the unit test 'groundPatches: one GroundPatch
+// per record, placeholders only when asked for (dev), ...' in test/ground-patches.test.js.
 import { PATCH_SOURCES } from '../js/world/patch-sources.js';
 import { expect, test } from './support/test.js';
 
@@ -160,7 +163,7 @@ test('the decoder: a WebP comes back as 256² RGBA, row 0 the south edge; any ot
   expect(out.small).toBeNull();
 });
 
-test('the app: patches load after the start screen is up, from this origin only, and reach the ground (dev mode draws placeholders too)', async ({ page, baseURL }, info) => {
+test('the app in dev mode (?test=1): every patch in the manifest is requested after the start screen is up, from this origin only, and reaches the ground', async ({ page, baseURL }, info) => {
   const seen = watch(page, baseURL);
   /** @type {boolean[]} */
   const startUp = [];
@@ -204,7 +207,7 @@ test('the app: a patch request that never answers blocks neither the start scree
   expect(seen.errors, seen.errors.join('\n')).toEqual([]);
 });
 
-test('the app outside dev mode: only real (non-placeholder) patches are requested, and the credits line shows only for them', async ({ page, baseURL }) => {
+test('the app outside dev mode: the patches requested are exactly the manifest\'s non-placeholder ones, and the credits line shows when there is one', async ({ page, baseURL }) => {
   const seen = watch(page, baseURL);
   await page.goto('/');
   await expect(page.locator('.mode-free')).toBeVisible();

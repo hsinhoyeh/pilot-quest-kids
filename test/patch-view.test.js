@@ -58,11 +58,21 @@ test('patch cache: nothing loads until warm is called; then each patch once, in 
   assert.equal(cache.layers(), null);
   await settle();
   assert.equal(asked.length, 0, 'subscribing loads nothing');
-  const load = async (/** @type {string} */ src) => { asked.push(src); return layer(src.includes('fuji') ? 200 : 100); };
+  let inFlight = 0;
+  let peak = 0;
+  const load = async (/** @type {string} */ src) => {
+    asked.push(src);
+    inFlight++;
+    peak = Math.max(peak, inFlight);
+    await settle(); // a load that takes a task, so overlapping loads would show
+    inFlight--;
+    return layer(src.includes('fuji') ? 200 : 100);
+  };
   cache.warm(patches, load);
   cache.warm(patches, load); // a second call does nothing
-  await settle(); await settle(); await settle();
-  assert.deepEqual(asked, ['assets/patches/fuji.webp', 'assets/patches/taipei101.webp'], 'one at a time, in list order, once');
+  for (let i = 0; i < 6; i++) await settle();
+  assert.deepEqual(asked, ['assets/patches/fuji.webp', 'assets/patches/taipei101.webp'], 'in list order, once');
+  assert.equal(peak, 1, 'one load in flight at a time');
   const got = cache.layers();
   assert.ok(got);
   assert.equal(got.length, 8);
@@ -157,15 +167,61 @@ test('material: the shader blends the nearest patch over the map with the 150 m 
   assert.ok(sh.fragmentShader.indexOf('patchColor') < sh.fragmentShader.indexOf('uDetailOn > 0.5'));
 });
 
-test('material: patches show in both tiers; the tier swap keeps them and sets the tier\'s anisotropy', () => {
+test('material: both tiers draw the patches; the low tier uploads 128² layers (each the 2 x 2 box average of its 256² layer, the first mip), and switching back restores the 256² ones', () => {
   const ground = buildGroundMaterial(groundImage('high'), paintDetail(256), 'high', 16);
   const sh = compile(ground);
-  ground.setPatches(SLOT_IDS.map(() => layer(50)));
-  const tex = /** @type {import('three').DataArrayTexture} */ (sh.uniforms['uPatches']?.value);
-  assert.equal(tex.anisotropy, 8);
+  // A layer whose texels all differ: R = x, G = y, B = (x + y) & 255, A = 255 (row 0 south).
+  const pattern = new Uint8Array(LAYER);
+  for (let y = 0; y < 256; y++) {
+    for (let x = 0; x < 256; x++) pattern.set([x, y, (x + y) & 255, 255], (y * 256 + x) * 4);
+  }
+  const layers = SLOT_IDS.map((_, i) => (i === 3 ? null : pattern));
+  ground.setPatches(layers);
+  const high = /** @type {import('three').DataArrayTexture} */ (sh.uniforms['uPatches']?.value);
+  assert.equal(high.image.width, 256);
+  assert.equal(high.anisotropy, 8);
+  let disposed = 0;
+  high.addEventListener('dispose', () => { disposed++; });
+
   ground.setTier(groundImage('low'), 'low');
-  assert.equal(sh.uniforms['uPatches']?.value, tex, 'the same texture');
-  assert.equal(tex.anisotropy, 4);
+  const low = /** @type {import('three').DataArrayTexture} */ (sh.uniforms['uPatches']?.value);
+  assert.notEqual(low, high, 'a new, smaller texture');
+  assert.equal(disposed, 1, 'the 256² texture is disposed');
+  assert.deepEqual([low.image.width, low.image.height, low.image.depth], [128, 128, 8]);
+  assert.equal(low.anisotropy, 4);
+  assert.equal(low.colorSpace, THREE.SRGBColorSpace);
+  assert.equal(low.generateMipmaps, true);
+  const data = /** @type {Uint8Array} */ (low.image.data);
+  assert.equal(data.length, 128 * 128 * 4 * 8);
+  // The box average written out, rounded half up: texel (x, y) covers 256² texels 2x..2x+1, 2y..2y+1.
+  /** The pattern's texel (x, y), channel c. */
+  const src = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ c) => [x, y, (x + y) & 255, 255][c] ?? -1;
+  for (const [x, y] of /** @type {[number, number][]} */ ([[0, 0], [5, 9], [127, 0], [64, 127], [127, 127]])) {
+    const at = 1 * 128 * 128 * 4 + (y * 128 + x) * 4; // layer 1
+    for (let c = 0; c < 4; c++) {
+      const sum = src(2 * x, 2 * y, c) + src(2 * x + 1, 2 * y, c) + src(2 * x, 2 * y + 1, c) + src(2 * x + 1, 2 * y + 1, c);
+      assert.equal(data[at + c], Math.floor(sum / 4 + 0.5), `channel ${c} at (${x}, ${y})`);
+    }
+  }
+  for (let i = 3 * 128 * 128 * 4; i < 4 * 128 * 128 * 4; i++) assert.equal(data[i], 0, 'the empty slot stays empty');
+  assert.deepEqual(Array.from(/** @type {ArrayLike<number>} */ (sh.uniforms['uPatchOn']?.value)), layers.map((l) => (l ? 1 : 0)));
+  assert.equal(ground.patches(), 7);
+
+  ground.setTier(groundImage('high'), 'high');
+  const back = /** @type {import('three').DataArrayTexture} */ (sh.uniforms['uPatches']?.value);
+  assert.equal(back.image.width, 256);
+  assert.equal(back.anisotropy, 8);
+  assert.equal(/** @type {Uint8Array} */ (back.image.data)[256 * 256 * 4 + (7 * 256 + 9) * 4], 9, 'the 256² bytes as given');
+  assert.equal(ground.patches(), 7);
+});
+
+test('material: patches arriving while the low tier shows go straight in at 128²', () => {
+  const ground = buildGroundMaterial(groundImage('low'), paintDetail(256), 'low');
+  const sh = compile(ground);
+  ground.setPatches(SLOT_IDS.map(() => layer(60)));
+  const tex = /** @type {import('three').DataArrayTexture} */ (sh.uniforms['uPatches']?.value);
+  assert.deepEqual([tex.image.width, tex.image.depth], [128, 8]);
+  assert.equal(/** @type {Uint8Array} */ (tex.image.data)[5], 60);
   assert.equal(ground.patches(), 8);
 });
 
