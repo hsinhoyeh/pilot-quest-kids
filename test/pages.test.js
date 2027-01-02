@@ -14,8 +14,35 @@ test('index.html import map points "three" at a vendored file that exists', () =
   assert.ok(existsSync(new URL('../vendor/three/LICENSE', import.meta.url)));
 });
 
+/** @returns {string[]} what in the page points off its own origin */
+const offOrigin = (/** @type {string} */ html) => {
+  // Attributes, then `from`, `import` and `import()` specifiers in an inline script.
+  /** @type {string[]} */
+  const found = html.match(/(?:src|href)=["']?(?:https?:)?\/\/|\b(?:from|import)\s*\(?\s*["'`](?:https?:)?\/\//gi) ?? [];
+  // Every import-map address, scoped ones too, must be a relative `./` path.
+  const map = JSON.parse(html.match(/<script type="importmap">([\s\S]*?)<\/script>/)?.[1] ?? '{}');
+  for (const table of [map.imports ?? {}, ...Object.values(map.scopes ?? {})]) {
+    found.push(...Object.values(table).map(String).filter((url) => !url.startsWith('./')));
+  }
+  return found;
+};
+
 test('index.html makes no non-same-origin reference', () => {
-  assert.doesNotMatch(read('index.html'), /(?:src|href)=["']?(?:https?:)?\/\//);
+  assert.deepEqual(offOrigin(read('index.html')), []);
+});
+
+test('the off-origin check reports import-map values and inline module imports', () => {
+  const page = (/** @type {string} */ imports, /** @type {string} */ code) =>
+    `<script type="importmap">{ "imports": ${imports} }</script>\n<script type="module">${code}</script>`;
+  const local = '{ "three": "./vendor/three.js" }';
+  for (const url of ['https://cdn.example/x.js', 'HTTP://cdn.example/x.js', '//cdn.example/x.js']) {
+    assert.notDeepEqual(offOrigin(page(`{ "three": "./vendor/three.js", "x": "${url}" }`, '')), [], `map ${url}`);
+    for (const code of [`import x from '${url}';`, `import "${url}";`, `await import(\`${url}\`);`, `export * from '${url}';`]) {
+      assert.notDeepEqual(offOrigin(page(local, code)), [], code);
+    }
+  }
+  assert.notDeepEqual(offOrigin('<script type="importmap">{ "scopes": { "./js/": { "x": "https://cdn.example/x.js" } } }</script>'), []);
+  assert.deepEqual(offOrigin(page(local, "import { main } from './js/app/main.js';")), []);
 });
 
 test('.nojekyll exists', () => {
