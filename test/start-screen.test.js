@@ -378,3 +378,45 @@ test('model cards: a vehicle with a single choice takes the row out and the next
   assert.deepEqual(root.children.map((c) => c.className), ['start-title', 'vehicle-cards', 'model-cards', 'mode-buttons', 'start-extras', 'start-about']);
   assert.ok(others.every((c) => root.children.includes(c)), 'the other children are the same elements');
 });
+
+// ---- the ground photos' credits line (#55) --------------------------------------------------
+// The credits come from the patch sources (creditLine); with only placeholder patches there is
+// none, and the screen shows no credits line at all.
+
+/**
+ * @param {'en' | 'zh-tw'} lang
+ * @param {string} [credits]
+ */
+function setupCredits(lang, credits) {
+  const root = makeRoot();
+  renderStart(/** @type {any} */ (root), {
+    registry: REGISTRY, i18n: createI18n(lang), onStart: () => {}, onLang: () => {}, onPassport: () => {},
+    ...(credits === undefined ? {} : { credits }),
+  });
+  return root;
+}
+
+test('start: no credits line when there is nothing to credit (no credits given, or an empty line)', () => {
+  assert.equal(byClass(setupCredits('en'), 'start-credits').length, 0);
+  assert.equal(byClass(setupCredits('en', ''), 'start-credits').length, 0);
+});
+
+test('start: the ground photos credits line sits just above the not-affiliated note, in English and zh-TW with zhuyin', () => {
+  const credit = 'Contains modified Copernicus Sentinel data 2024';
+  const en = setupCredits('en', credit);
+  const line = byClass(en, 'start-credits');
+  assert.equal(line.length, 1);
+  assert.equal(line[0]?.tag, 'p');
+  assert.equal(line[0]?.textContent, EN.credits_groundPhotos.replace('{credits}', credit));
+  assert.ok(line[0]?.textContent.includes(credit));
+  assert.equal(en.children[en.children.length - 2], line[0], 'just above the note');
+  assert.equal(en.children[en.children.length - 1], byClass(en, 'start-about')[0], 'the note stays the last thing on the screen');
+
+  const zh = byClass(setupCredits('zh-tw', credit), 'start-credits');
+  assert.equal(zh.length, 1);
+  const html = zh[0]?.innerHTML ?? '';
+  assert.ok(html.includes(credit), 'the credit line itself stays as the provider wrote it');
+  const han = [...ZH_TW.credits_groundPhotos].filter((ch) => /\p{Script=Han}/u.test(ch)).length;
+  assert.ok(han >= 4);
+  assert.equal((html.match(/class="zy-c"/g) ?? []).length, han, 'zhuyin over every Chinese character');
+});
