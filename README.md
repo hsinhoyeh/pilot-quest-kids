@@ -4,6 +4,12 @@ A kid pilot simulator: take off, fly over world landmarks, land safely.
 
 See [PRD](docs/product/kid-pilot-sim.md) and [design](docs/architecture/kid-pilot-sim.md).
 
+## Play online
+
+Play at <https://hsinhoyeh.github.io/pilot-quest-kids/>.
+
+Every push to `master` deploys the game to GitHub Pages ([workflow](.github/workflows/deploy.yml)), but only after the type checks and the unit and browser tests pass. If they fail, the site keeps the last deployed version.
+
 ## Start screen
 
 The game opens on the start screen. It shows:
