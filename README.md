@@ -4,6 +4,12 @@ A kid pilot simulator: take off, fly over world landmarks, land safely.
 
 See [PRD](docs/product/kid-pilot-sim.md) and [design](docs/architecture/kid-pilot-sim.md).
 
+## Play online
+
+Play at <https://hsinhoyeh.github.io/pilot-quest-kids/>.
+
+Every push to `master` deploys the game to GitHub Pages ([workflow](.github/workflows/deploy.yml)), but only after the type checks and the unit and browser tests pass. If they fail, the site keeps the last deployed version.
+
 ## Start screen
 
 The game opens on the start screen. It shows:
@@ -76,6 +82,7 @@ Controls are drawn on the flight screen. Every touch target is at least 48 px (t
 - **Pitch**: hold the up button (nose up) or the down button (nose down). Airplane only.
 - **Bank / rudder**: hold the left or right button. On the airplane this banks the plane; on the ship it is the rudder.
 - **Flaps** and **gear**: tap the button to switch it on or off. Airplane only.
+- **Sun** (☀️, top right corner): tap to jump the time of day to the next one of morning, noon, sunset, and then back to morning. The sky and the light change with it. Time also moves on by itself (a full day takes about 6 minutes, and it never gets darker than dusk). Each flight starts in the morning. It has no keyboard key.
 - **View** (🎥, top right, beside the sun): tap to move the camera to the next view: inside (the cockpit or the bridge), behind, from the side, from above, and back inside. It only moves the camera: the flight, the co-pilot, the gauges and the mission carry on as before. The airplane starts inside, the ship behind; each new flight starts there again. The views are made for a landscape screen (a tablet held sideways); on a phone held upright the side view cuts off the nose and the tail.
 
 A held button builds up to full over about 0.3 seconds and drops back to zero when you let go.
