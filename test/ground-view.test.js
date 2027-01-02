@@ -4,7 +4,8 @@
 // Oracles: the texture bytes are compared with G0's paintGround and downsample2x run here
 // directly on a fresh heightGrid; the filter settings and sizes are literals from the design.
 // Slice G4 (#236) adds the steady-ground wiring: the runway decals' polygon offsets and the water
-// drawing the same map as the terrain, with the wave crests fading in the shallows.
+// drawing the same map as the terrain, with the wave crests fading in the shallows (by the sea
+// mask since #333).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
@@ -409,7 +410,7 @@ test("the water plane's UVs follow the terrain's formula: u = (x + H) / 2H, v = 
   }
 });
 
-test("the wave crests fade in the shallows: the injected crest term is multiplied by (1 - shallowness), the map's alpha on sea texels", () => {
+test('the wave crests fade in the shallows: the injected crest term is multiplied by the sea mask (#333; its values are checked in test/water-crest.test.js)', () => {
   const water = buildWater(WORLD, new THREE.DataTexture(new Uint8Array(4), 1, 1));
   water.setWaves(true);
   const wavy = /** @type {import('three').MeshLambertMaterial} */ (water.object.material);
@@ -418,8 +419,8 @@ test("the wave crests fade in the shallows: the injected crest term is multiplie
   };
   wavy.onBeforeCompile(/** @type {any} */ (shader), /** @type {any} */ (null));
   const frag = shader.fragmentShader;
-  assert.match(frag, /float shallow = texture2D\( map, vMapUv \)\.a;/, 'the shallowness is the map alpha');
-  assert.match(frag, /0\.45 \* crest \* near \* \( 1\.0 - shallow \)/, 'the crest term fades with it');
+  assert.match(frag, /float sea = texture2D\( uSeaMask, vSeaUv \)\.r;/, 'the weight is the sea mask, not the map alpha');
+  assert.match(frag, /0\.45 \* crest \* near \* sea\b/, 'the crest term fades with it');
 });
 
 // Map look G5 (#237): the detail blend in the ground shader. No WebGL here: the injected shader
