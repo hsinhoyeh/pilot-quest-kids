@@ -98,6 +98,10 @@ Throttle keys change the throttle gradually (idle to full in about 2 seconds whi
 
 On the airplane, releasing the pitch and bank controls levels the plane by itself. On the ship, releasing the rudder lets it come back to straight.
 
+## The world
+
+The ground is a painted map of the whole world: fields and forests, hills, sandy beaches and shallow turquoise water at the coast. Roads link the home runway to the landmarks, with a town near each landmark on its road, and a river runs down from the northern hills to the east coast. The river is only a picture: the ship cannot sail it. The app draws the whole map itself when it starts, so no map picture is downloaded.
+
 ## Models
 
 Each vehicle comes in more than one model. Pick one on the model cards (see "Start screen"); the game remembers the model you chose for each vehicle. A model changes how the vehicle looks, how its camera sits and how it feels to drive. It never changes the guided steps, the co-pilot's prompts, the gauge zones or what wins a stamp, so every model can finish every mission.

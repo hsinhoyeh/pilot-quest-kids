@@ -168,8 +168,8 @@ test('deterministic: the 2048 fixture paint and its 1024 downsample match their 
 // tests around it (colour classes at known spots, the bands, the alpha channel, the layout's own
 // tests) are what say the picture is right. Re-record only for an intended change of the map
 // (its layout, the painter or the height grid) and say so in the change.
-const REAL_PINNED_2048 = '0000000000000000000000000000000000000000000000000000000000000000';
-const REAL_PINNED_1024 = '0000000000000000000000000000000000000000000000000000000000000000';
+const REAL_PINNED_2048 = '8b9fb54dd52f17cbf9877d92d47bfa3b1a214936710f4e0154873737affa5dd4';
+const REAL_PINNED_1024 = '42c213c2fc5cbf470a66788a58334c2c0adcd5a477e701a75b4053fe52a01bc6';
 
 test('deterministic: the real world\'s 2048 paint and its 1024 downsample match their pinned SHA-256', () => {
   const real = paintGround(grid, groundLayout(WORLD), 2048);

@@ -387,7 +387,7 @@ const spreadOf = (c) => Math.max(...c) - Math.min(...c);
 const SPOT_CLASS = {
   tarmac: (c) => c.every(between(30, 135)) && spreadOf(c) <= 30,
   mownField: (c) => c[1] >= c[0] + 18 && c[1] >= c[2] + 30 && c[1] >= 110,
-  forest: (c) => c[0] >= c[1] + 15, // RED: deliberately wrong box
+  forest: (c) => c[1] >= c[0] + 15 && c[1] >= c[2] + 20 && c[1] <= 125 && c[0] <= 90,
   road: (c) => c.every(between(80, 205)) && spreadOf(c) <= 30,
   town: (c) => c.every(between(110, 240)) && c[0] >= c[2] - 5 && spreadOf(c) <= 45,
   riverBlue: (c) => c[2] >= c[0] + 40 && c[2] >= c[1] + 10 && c[2] >= 120,
