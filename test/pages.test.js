@@ -17,6 +17,7 @@ test('index.html import map points "three" at a vendored file that exists', () =
 /** @returns {string[]} what in the page points off its own origin */
 const offOrigin = (/** @type {string} */ html) => {
   // Attributes, then `from`, `import` and `import()` specifiers in an inline script.
+  /** @type {string[]} */
   const found = html.match(/(?:src|href)=["']?(?:https?:)?\/\/|\b(?:from|import)\s*\(?\s*["'`](?:https?:)?\/\//gi) ?? [];
   // Every import-map address, scoped ones too, must be a relative `./` path.
   const map = JSON.parse(html.match(/<script type="importmap">([\s\S]*?)<\/script>/)?.[1] ?? '{}');
