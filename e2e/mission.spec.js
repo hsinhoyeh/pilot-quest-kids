@@ -9,6 +9,7 @@
 // the cruise steps are real, so the bubble is also asserted through the cruise prompts the
 // golden pilot flies past (turn to the target, fly to it, fly-by, head home: PRD S5) and the
 // first landing prompt (slow down: PRD S6) once the plane enters the approach corridor.
+import { expectDrawnArrow } from './support/drawn-arrow.js';
 import { expect, test } from './support/test.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
@@ -146,6 +147,7 @@ test('happy path mission: start → airplane → mission → touch takeoff → c
   // The first cruise step: turn toward the landmark on the target card.
   expect(snap.stepId).toBe('turnToTarget');
   await expectPrompt(page, 'cp_turnToTarget');
+  await expectDrawnArrow(page, 'airplane'); // not yet turned to the landmark (#90)
   await screenshot('takeoff-done-gear-up');
 
   // 4. Cruise: the golden pilot takes the stick and flies to the landmark on the card.

@@ -7,6 +7,7 @@
 // shape. The co-pilot bubble (each step's zh-TW prompt) and the HUD speed gauge are asserted
 // on the page, not only the snapshot (#59: the bubble and the HUD wiring), and the run has no
 // console error and no request to another origin.
+import { expectDrawnArrow } from './support/drawn-arrow.js';
 import { expect, test } from './support/test.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
@@ -146,6 +147,7 @@ test('happy path ship: start → ship → mission → cast off → sail from the
   await expectPrompt(page, snap.stepId === 'turnToTarget' ? 'cp_ship_turnToTarget' : 'cp_ship_sailToTarget');
   snap = await advanceUntil(page, (s) => s.stepId === 'sailToTarget', 60, 0.5);
   await expectPrompt(page, 'cp_ship_sailToTarget');
+  await expectDrawnArrow(page, 'ship'); // the card leads to the dock, not the landmark (#90)
   await screenshot('sail-to-dock');
 
   // 5. On the dock's approach the docking steps start: slow down to the green zone.
@@ -156,6 +158,7 @@ test('happy path ship: start → ship → mission → cast off → sail from the
   snap = await advanceUntil(page, (s) => s.stepId === 'dock', 180, 0.5);
   await expectPrompt(page, 'cp_ship_dock');
   await expect(speedGauge).toHaveClass(/\bgauge-green\b/); // a soft dock's speed
+  await expectDrawnArrow(page, 'ship');
   await screenshot('dock-gliding-in');
 
   // 6. A soft dock at Sydney's pad: the stamp is awarded.
