@@ -41,6 +41,16 @@ test('blend weight: the fade follows the square (the larger of the two offsets),
   assert.equal(patchWeight(SLOT, SLOT.x + 700, SLOT.z + 925), patchWeight(SLOT, SLOT.x, SLOT.z - 925));
 });
 
+test('blend weight with the water mask (#351): times the photo\'s land share, so 0 over photo water whatever the fade; a land share of 1 changes nothing', () => {
+  for (const [dx, dz] of /** @type {[number, number][]} */ ([[0, 0], [500, -300], [925, 0], [990, 990]])) {
+    assert.equal(patchWeight(SLOT, SLOT.x + dx, SLOT.z + dz, 0), 0, `photo water at (${dx}, ${dz})`);
+    assert.equal(patchWeight(SLOT, SLOT.x + dx, SLOT.z + dz, 1), patchWeight(SLOT, SLOT.x + dx, SLOT.z + dz), `photo land at (${dx}, ${dz})`);
+  }
+  assert.equal(patchWeight(SLOT, SLOT.x, SLOT.z, 0.25), 0.25, 'inside, a quarter land (the mask\'s soft edge)');
+  assert.ok(Math.abs(patchWeight(SLOT, SLOT.x + 925, SLOT.z, 0.5) - 0.25) < 1e-12, 'half way through the fade, half land');
+  assert.equal(patchWeight(SLOT, SLOT.x + 1200, SLOT.z, 1), 0, 'outside the slot, land or not');
+});
+
 test('texture coordinates: (0, 0) at the south-west corner, (1, 1) at the north-east, north is +v', () => {
   assert.deepEqual(patchUv(SLOT, -5500, 2500), [0, 0]);
   assert.deepEqual(patchUv(SLOT, -3500, 4500), [1, 1]);
@@ -57,9 +67,10 @@ test('texture coordinates: (0, 0) at the south-west corner, (1, 1) at the north-
  */
 function record(id, placeholder, attribution = 'Contains modified Copernicus Sentinel data 2024') {
   const world = { x0: 0, z0: 0, x1: 2000, z1: 2000 };
-  if (placeholder) return { landmarkId: id, src: `assets/patches/${id}.webp`, placeholder, world, source: null };
+  const mask = /** @type {const} */ ({ method: 'none', waterShare: 0 });
+  if (placeholder) return { landmarkId: id, src: `assets/patches/${id}.webp`, placeholder, world, source: null, mask };
   return {
-    landmarkId: id, src: `assets/patches/${id}.webp`, placeholder, world,
+    landmarkId: id, src: `assets/patches/${id}.webp`, placeholder, world, mask,
     source: {
       provider: 'Copernicus Sentinel-2 (ESA)', product: 'sentinel-2-l2a', sceneId: 'S2A_TEST', date: '2024-06-01', cloudCover: 0.1,
       licence: 'copernicus-sentinel', attribution, url: 'https://example.test/scene', termsUrl: 'https://example.test/terms',

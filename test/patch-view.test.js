@@ -15,7 +15,7 @@ const { buildStage } = await import('../js/view/stage.js');
 const { PATCH_NEAR, buildGroundMaterial } = await import('../js/view/ground-material.js');
 const { groundImage } = await import('../js/view/ground-cache.js');
 const { paintDetail } = await import('../js/view/ground-detail.js');
-const { createPatchCache } = await import('../js/view/patch-cache.js');
+const { createPatchCache, premultiplyPatch } = await import('../js/view/patch-cache.js');
 const { WORLD, WATER_LEVEL } = await import('../js/world/terrain.js');
 
 /** @typedef {import('../types/contracts.js').GroundPatch} GroundPatch */
@@ -261,4 +261,58 @@ test('stage: hands the cache\'s layers to the terrain when they arrive, and repo
   assert.equal(stage.patches(), 2);
   // A stage built after the patches arrived draws them at once.
   assert.equal(buildStage(WORLD, 'ship', Infinity, cache).patches(), 2);
+});
+
+// ---- the water mask (#351): the patch's alpha is the photo's land share ---------------------
+
+test('material: the shader multiplies the patch weight by the patch\'s alpha (its water mask: 0 photo water) after the waterline rule, and un-premultiplies the colour before the mix', () => {
+  const frag = compile(buildGroundMaterial(groundImage('high'), paintDetail(256), 'high')).fragmentShader;
+  const waterline = frag.search(new RegExp(`patchW \\*= smoothstep\\(\\s*${WATER_LEVEL.toFixed(1).replace('.', '\\.').replace('-', '\\-')}\\s*,`));
+  const fetch = frag.indexOf('vec4 patchColor = texture(uPatches');
+  const mask = frag.indexOf('patchW *= patchColor.a;');
+  const unpremultiply = frag.search(/patchColor\.rgb \/= max\(patchColor\.a, /);
+  const mix = frag.indexOf('mix(diffuseColor.rgb, patchColor.rgb, patchW)');
+  assert.ok(waterline > 0 && fetch > 0 && mask > 0 && unpremultiply > 0 && mix > 0, 'each step is there');
+  assert.ok(waterline < mask && fetch < mask && mask < mix && unpremultiply < mix, 'in order: waterline, fetch, mask, then the mix');
+  // The 150 m fade and the PATCH_NEAR gate stay (their own tests above).
+  assert.match(frag, /smoothstep\(\s*s\.z - 150\.0\s*,\s*s\.z\s*,/);
+  assert.ok(frag.indexOf('if (vPatchNear > 0.0) {') < mask);
+});
+
+test('material: the mask travels in the alpha bytes: the high tier uploads them as given, the low tier\'s 128² layers carry their 2 x 2 box average', () => {
+  const ground = buildGroundMaterial(groundImage('high'), paintDetail(256), 'high');
+  const sh = compile(ground);
+  // A layer of one colour whose alpha differs per texel: A = (3x + 5y) & 255 (row 0 south).
+  const masked = new Uint8Array(LAYER);
+  for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) masked.set([90, 120, 60, (3 * x + 5 * y) & 255], (y * 256 + x) * 4);
+  ground.setPatches(SLOT_IDS.map((id) => (id === 'liberty' ? masked : null)));
+  const at = 3 * LAYER; // the liberty layer
+  const high = /** @type {Uint8Array} */ (/** @type {import('three').DataArrayTexture} */ (sh.uniforms['uPatches']?.value).image.data);
+  for (const [x, y] of [[0, 0], [17, 40], [255, 255]]) assert.equal(high[at + (y * 256 + x) * 4 + 3], (3 * x + 5 * y) & 255, `high alpha at (${x}, ${y})`);
+  ground.setTier(groundImage('low'), 'low');
+  const low = /** @type {Uint8Array} */ (/** @type {import('three').DataArrayTexture} */ (sh.uniforms['uPatches']?.value).image.data);
+  const a = (/** @type {number} */ x, /** @type {number} */ y) => (3 * x + 5 * y) & 255;
+  for (const [x, y] of [[0, 0], [10, 3], [60, 100], [127, 127]]) {
+    const sum = a(2 * x, 2 * y) + a(2 * x + 1, 2 * y) + a(2 * x, 2 * y + 1) + a(2 * x + 1, 2 * y + 1);
+    assert.equal(low[3 * 128 * 128 * 4 + (y * 128 + x) * 4 + 3], Math.floor(sum / 4 + 0.5), `low alpha at (${x}, ${y})`);
+  }
+});
+
+test('premultiplyPatch: each texel\'s colour times its alpha in linear light, stored back as sRGB bytes (so the texture\'s filtering and the shader\'s divide give the photo\'s colour back); alpha unchanged', () => {
+  const lin = (/** @type {number} */ v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); // the sRGB curve, written out
+  const enc = (/** @type {number} */ v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
+  const want = (/** @type {number} */ c, /** @type {number} */ a) => Math.round(255 * enc(lin(c / 255) * (a / 255)));
+  const texels = [[255, 128, 0, 255], [200, 100, 50, 0], [255, 255, 255, 128], [180, 90, 30, 57], [12, 200, 77, 226]];
+  const layer = new Uint8Array(LAYER);
+  for (const [i, t] of texels.entries()) layer.set(t, i * 4);
+  const out = premultiplyPatch(layer);
+  assert.equal(out.length, LAYER);
+  assert.notEqual(out, layer, 'a new array');
+  for (const [i, [r, g, b, a]] of /** @type {[number, number, number, number][]} */ (texels).entries()) {
+    const got = Array.from(out.subarray(i * 4, i * 4 + 4));
+    for (const [c, v] of [r, g, b].entries()) assert.ok(Math.abs((got[c] ?? -9) - want(v, a)) <= 1, `texel ${i} channel ${c}: ${got[c]} vs ${want(v, a)}`);
+    assert.equal(got[3], a, `texel ${i} alpha`);
+  }
+  assert.deepEqual(Array.from(out.subarray(0, 4)), [255, 128, 0, 255], 'an opaque texel is unchanged');
+  assert.deepEqual(Array.from(out.subarray(4, 8)), [0, 0, 0, 0], 'photo water: no colour');
 });

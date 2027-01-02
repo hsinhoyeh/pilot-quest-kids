@@ -220,3 +220,115 @@ test('the app outside dev mode: the patches requested are exactly the manifest\'
   expect(seen.errors, seen.errors.join('\n')).toEqual([]);
   expect(seen.foreign, seen.foreign.join('\n')).toEqual([]);
 });
+
+// ---- the water mask (#351) -----------------------------------------------------------------
+
+test('the committed patches decode with their water mask: alpha 0 photo water to 255 photo land, as much water as the manifest records, none where it records none', async ({ page }) => {
+  await page.goto('/?test=1');
+  await expect(page.locator('.mode-free')).toBeVisible();
+  const out = await page.evaluate(async (srcs) => {
+    const at = (/** @type {string} */ path) => import(path);
+    const { loadPatch } = /** @type {typeof import('../js/view/patch-cache.js')} */ (await at('/js/view/patch-cache.js'));
+    /** @type {{ src: string; length: number; min: number; max: number; water: number }[]} */
+    const rows = [];
+    for (const src of srcs) {
+      const layer = await loadPatch(src, window);
+      let min = 255;
+      let max = 0;
+      let wet = 0;
+      for (let i = 3; i < (layer?.length ?? 0); i += 4) {
+        const a = layer?.[i] ?? 0;
+        min = Math.min(min, a);
+        max = Math.max(max, a);
+        wet += 1 - a / 255;
+      }
+      rows.push({ src, length: layer?.length ?? 0, min, max, water: (100 * wet) / (256 * 256) });
+    }
+    return rows;
+  }, PATCH_SOURCES.map((p) => p.src));
+  for (const [i, r] of out.entries()) {
+    const rec = PATCH_SOURCES[i];
+    expect(r.length, r.src).toBe(256 * 256 * 4);
+    if (rec?.mask.method === 'none') {
+      expect([r.min, r.max], `${r.src}: all photo land`).toEqual([255, 255]);
+    } else {
+      expect([r.min, r.max], `${r.src}: photo water and photo land`).toEqual([0, 255]);
+      expect(Math.abs(r.water - (rec?.mask.waterShare ?? -100)), `${r.src}: ${r.water.toFixed(1)}% water vs ${rec?.mask.waterShare}% recorded`).toBeLessThan(0.5);
+    }
+  }
+});
+
+test('over the Statue of Liberty slot (low tier): on game land the photo\'s land shows and its harbour water does not', async ({ page }, info) => {
+  await page.goto('/?test=1');
+  await expect(page.locator('.mode-free')).toBeVisible();
+  const out = await page.evaluate(async () => {
+    const THREE = await import('three');
+    const at = (/** @type {string} */ path) => import(path);
+    const { buildGroundMaterial } = /** @type {typeof import('../js/view/ground-material.js')} */ (await at('/js/view/ground-material.js'));
+    const { loadPatch } = /** @type {typeof import('../js/view/patch-cache.js')} */ (await at('/js/view/patch-cache.js'));
+    const { PATCH_SLOTS } = /** @type {typeof import('../js/world/ground-layout.js')} */ (await at('/js/world/ground-layout.js'));
+    const { WATER_LEVEL, heightAt } = /** @type {typeof import('../js/world/terrain.js')} */ (await at('/js/world/terrain.js'));
+    const index = PATCH_SLOTS.findIndex((s) => s.landmarkId === 'liberty');
+    const slot = PATCH_SLOTS[index];
+    if (!slot) throw new Error('no liberty slot');
+    const layer = await loadPatch('assets/patches/liberty.webp', window);
+    if (!layer) throw new Error('the liberty patch did not load');
+    // The painted map: one field green (0x6f9447), so whatever is not that colour is the photo.
+    const MAP = [0x6f, 0x94, 0x47];
+    const map = new Uint8Array(1024 * 1024 * 4);
+    for (let i = 0; i < map.length; i += 4) map.set(MAP, i);
+    const ground = buildGroundMaterial({ size: 1024, metresPerTexel: 24000 / 1024, data: map }, new Uint8Array(256 * 256 * 4), 'low');
+    ground.setPatches(PATCH_SLOTS.map((_, i) => (i === index ? layer : null)));
+    // The slot's real ground: a 10 m grid at the terrain's heights (drawn axes x, y, -z).
+    const geo = new THREE.PlaneGeometry(2000, 2000, 200, 200).rotateX(-Math.PI / 2);
+    const pos = geo.attributes['position'];
+    if (!pos) throw new Error('no positions');
+    for (let i = 0; i < pos.count; i++) {
+      const x = slot.x + pos.getX(i);
+      const z = slot.z - pos.getZ(i); // north
+      pos.setXYZ(i, x, heightAt(x, z), -z);
+    }
+    const N = 200; // 10 m per pixel
+    const canvas = document.createElement('canvas');
+    canvas.width = N;
+    canvas.height = N;
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true });
+    renderer.setPixelRatio(1);
+    renderer.setSize(N, N, false);
+    const scene = new THREE.Scene();
+    scene.add(new THREE.AmbientLight(0xffffff, Math.PI)); // Lambert divides by pi: the colour then draws as is
+    scene.add(new THREE.Mesh(geo, ground.material));
+    const camera = new THREE.OrthographicCamera(-1000, 1000, 1000, -1000, 1, 5000);
+    camera.up.set(0, 0, -1); // screen up is north
+    camera.position.set(slot.x, 2000, -slot.z);
+    camera.lookAt(slot.x, 0, -slot.z);
+    renderer.render(scene, camera);
+    const gl = renderer.getContext();
+    const buf = new Uint8Array(N * N * 4);
+    gl.readPixels(0, 0, N, N, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    renderer.dispose();
+    let land = 0;
+    let blue = 0;
+    let photo = 0;
+    let wet = 0;
+    for (let row = 0; row < N; row++) {
+      for (let c = 0; c < N; c++) {
+        const e = (c + 0.5) * 10 - 1000; // metres east of the slot centre
+        const n = (row + 0.5) * 10 - 1000; // readPixels row 0 is the bottom (south) row
+        if (Math.max(Math.abs(e), Math.abs(n)) > 840) continue; // the patch's full-weight square only
+        if (heightAt(slot.x + e, slot.z + n) < WATER_LEVEL + 4) { wet++; continue; } // game water and its shore: not counted
+        const k = (row * N + c) * 4;
+        const [r = 0, g = 0, b = 0] = [buf[k], buf[k + 1], buf[k + 2]];
+        land++;
+        if (b > r) blue++; // blue or turquoise: harbour water (the field green, and every mix of it with photo land, has less blue than red)
+        if (Math.abs(r - MAP[0]) + Math.abs(g - MAP[1]) + Math.abs(b - MAP[2]) > 30) photo++;
+      }
+    }
+    return { land, blue, photo, wet };
+  });
+  info.annotations.push({ type: 'liberty', description: JSON.stringify(out) });
+  // The owner's numbers: the slot is about 91% game land, the photo about 90% harbour water.
+  expect(out.land).toBeGreaterThan(0.8 * (out.land + out.wet));
+  expect(out.blue / out.land, `${out.blue} of ${out.land} game-land pixels show blue or turquoise photo water`).toBeLessThan(0.02);
+  expect(out.photo / out.land, `${out.photo} of ${out.land} game-land pixels show the photo`).toBeGreaterThan(0.03);
+});
