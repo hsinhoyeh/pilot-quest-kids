@@ -383,6 +383,14 @@ const between = (lo, hi) => (v) => v >= lo && v <= hi;
 /** @type {(c: Rgb) => number} */
 const spreadOf = (c) => Math.max(...c) - Math.min(...c);
 
+/**
+ * Which boxes may hold a reading together: a spot passes when its reading is in its own box and in
+ * no box of another group. Road and town are one group (both are pale grey), as are the river and
+ * the shallow sea (both blue).
+ * @type {Record<string, string>}
+ */
+const GROUP = { tarmac: 'tarmac', mownField: 'field', forest: 'forest', road: 'built', town: 'built', riverBlue: 'water', shallowSea: 'water', sand: 'sand' };
+
 /** The colour classes a spot can belong to: a name for the failure message and a test. @type {Record<string, (c: Rgb) => boolean>} */
 const SPOT_CLASS = {
   tarmac: (c) => c.every(between(30, 135)) && spreadOf(c) <= 30,
@@ -480,6 +488,8 @@ test('known spots render their colour: runway, field, road, town, river, forest,
     expect(got, `${what} is on screen`).not.toBeNull();
     const cls = /** @type {(c: Rgb) => boolean} */ (SPOT_CLASS[name]);
     expect(cls(/** @type {Rgb} */ (got?.rgb)), `${what}: rgb(${got?.rgb.join(', ')}) is not ${name}`).toBe(true);
+    const others = Object.entries(SPOT_CLASS).filter(([other, test]) => GROUP[other] !== GROUP[name] && test(/** @type {Rgb} */ (got?.rgb))).map(([other]) => other);
+    expect(others, `${what}: rgb(${got?.rgb.join(', ')}) is also in the box of ${others.join(', ')}`).toEqual([]);
   };
 
   // At flight start the plane stands on the runway's south end facing north: look ahead along it.
