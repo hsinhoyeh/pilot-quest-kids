@@ -65,12 +65,13 @@ A young child (about 5 to 9) flying the plane on a tablet, with a parent nearby,
 
 ## Later phases
 
-- **P1: real imagery under each landmark (#55).** A real public-domain or openly licensed photo patch about 2 km across under each of the eight landmarks, blended into the painted ground, with every source credited. It waits on the tablet fps run (#3), which sets the size budget (owner's choice, 2027-01-01: painted ground first).
+- **P1: real imagery under each landmark (#55).** A real public-domain or openly licensed photo patch about 2 km across under each of the eight landmarks, blended into the painted ground, with every source credited. Sources: open imagery baked into the repo, not Google Earth or Google Maps (owner, 2027-01-02): Copernicus Sentinel-2 (about 10 m per pixel, free and open, credit line "contains modified Copernicus Sentinel data") first, Landsat 8/9 (public domain, 15 to 30 m) as the fallback; USDA NAIP (public domain, about 1 m, United States only) may be used for the Statue of Liberty patch; EOX Sentinel-2 cloudless only in its CC BY 4.0 2016 mosaic, never a non-commercial year. The bake tool records each source, date and licence, checked against the provider's current terms when it runs. It waits on the tablet fps run (#3), which sets the size budget (owner's choice, 2027-01-01: painted ground first).
 - **P2: small 3D detail.** Low 3D trees or houses near the landmarks and the home field, if the tablet has room after the P0 work.
 
 ## Out of scope
 
 - **Live streamed satellite tiles** (a real map streamed from a map service, as some flight simulators do). It needs the network at runtime, a tile licence and a third party seeing the child's requests, and it would make the world one real region, which moves the landmarks. The owner rejected it on 2027-01-01.
+- **Google Earth / Google Maps imagery:** its terms do not allow downloading, storing or redistributing the imagery, so it cannot be baked into the repo; using it live means Google's tile API at runtime with a key, billing, attribution and the child's requests going to Google, which is the live-streamed option above. The owner chose open imagery instead (2027-01-02).
 - **A real river or lake the ship can sail.** It would change the water map, the ship tests and the missions (owner's choice, 2027-01-01: painted river only).
 - **Changing the world's shape** (the hills, the coast, the landmark positions). The painted ground follows the ground as it is.
 
@@ -83,6 +84,7 @@ A young child (about 5 to 9) flying the plane on a tablet, with a parent nearby,
 | Style | Soft satellite: realistic satellite colours, smooth and tidy, so the runway and landmarks still stand out | owner, 2027-01-01 (chat) |
 | River | A painted river only; the ship cannot sail it and nothing in the physics or missions changes | owner, 2027-01-01 (chat) |
 | Steady ground | A requirement of this work: no shimmer or crawling from far away or at a low angle; #219 stays its own issue for anything else | owner, 2027-01-01 (chat) |
+| Imagery source for the landmark patches (P1, #55) | Open imagery baked into the repo, not Google Earth: Sentinel-2 first, Landsat as fallback, NAIP allowed for the Statue of Liberty, EOX cloudless only in its CC BY 4.0 2016 mosaic | owner, 2027-01-02 (chat) |
 
 ## Open questions & assumptions
 
