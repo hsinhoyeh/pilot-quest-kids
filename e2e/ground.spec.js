@@ -62,6 +62,53 @@ test('the ground has a map (low tier, the e2e default): a link with no tier pain
   expect(seen.foreign, seen.foreign.join('\n')).toEqual([]);
 });
 
+// #269: the column checks above only show that blocks and single pixels agree; a readPixels that
+// counted rows from the bottom everywhere would pass them. The browser's own copy of the canvas
+// (drawImage into a 2D canvas, whose (0, 0) is the top left by definition) pins the origin.
+test('readPixels counts from the top left of the canvas', async ({ page }) => {
+  await page.goto('/?test=1&mode=free&tier=low');
+  await expect(page.locator('canvas#view')).toBeVisible();
+  const out = await page.evaluate(() => {
+    const hook = /** @type {{ pqk: TestApi }} */ (/** @type {unknown} */ (window)).pqk;
+    hook.advance(1);
+    const canvas = /** @type {HTMLCanvasElement} */ (document.querySelector('canvas#view'));
+    const { width, height } = canvas;
+    // A block away from every edge and from the middle, so an offset from the wrong side shows.
+    const x = Math.floor(width / 8);
+    const y = Math.floor(height / 8);
+    const w = Math.floor(width / 2);
+    const h = Math.floor(height / 2);
+    const got = hook.readPixels(x, y, w, h);
+    // Same task as readPixels' redraw, so the drawing buffer still holds that frame.
+    const copy = document.createElement('canvas');
+    copy.width = width;
+    copy.height = height;
+    const ctx = /** @type {CanvasRenderingContext2D} */ (copy.getContext('2d'));
+    ctx.drawImage(canvas, 0, 0);
+    /** Share of bytes more than 2 apart between got and the copy's pixels, row r taken from rowOf(r). */
+    const differing = (/** @type {Uint8ClampedArray} */ want, /** @type {(r: number) => number} */ rowOf) => {
+      let n = 0;
+      for (let r = 0; r < h; r++) {
+        for (let i = 0; i < w * 4; i++) {
+          if (Math.abs((got[r * w * 4 + i] ?? -99) - (want[rowOf(r) * w * 4 + i] ?? 99)) > 2) n++;
+        }
+      }
+      return n / (w * h * 4);
+    };
+    const topLeft = ctx.getImageData(x, y, w, h).data;
+    const bottomLeft = ctx.getImageData(x, height - y - h, w, h).data;
+    return {
+      length: got.length, want: w * h * 4,
+      fromTop: differing(topLeft, (r) => r),
+      fromBottom: differing(bottomLeft, (r) => h - 1 - r),
+    };
+  });
+  expect(out.length).toBe(out.want);
+  expect(out.fromTop).toBeLessThan(0.001);
+  // The frame is not the same upside down, so the match above tells the two origins apart.
+  expect(out.fromBottom).toBeGreaterThan(0.05);
+});
+
 // Map look G5 (#237): close-up detail. The plane stands on the runway at flight start; the ground
 // beside it is within the detail's 450 m fade, so the high tier shows finer variation there than
 // the low tier (which has the same ground without the detail texture).
