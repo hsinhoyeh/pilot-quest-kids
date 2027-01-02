@@ -260,7 +260,7 @@ export interface GroundLayout {
   readonly roads: readonly Road[]; readonly river: River; readonly towns: readonly Town[];
   readonly keepOuts: readonly KeepOut[]; readonly patchSlots: readonly PatchSlot[];
 }
-export interface GroundImage { readonly size: number; readonly metresPerTexel: number; readonly data: Uint8Array } // RGBA8, row 0 south
+export interface GroundImage { readonly size: number; readonly metresPerTexel: number; readonly data: Uint8Array<ArrayBuffer> } // RGBA8, row 0 south
 
 // ---- cockpit dashboard (docs/architecture/cockpit-dashboard.md) ----
 export type GaugeKind = GaugeReading['kind'];           // 'speed' | 'altitude'

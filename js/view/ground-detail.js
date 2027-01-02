@@ -70,7 +70,7 @@ function store(raw, out, channel) {
  * The size² RGBA8 detail texture, row after row, each channel averaging 0.5 within 0.01:
  * R the field pattern, G the canopy pattern, B a copy of R, A flat.
  * @param {number} size texels per side
- * @returns {Uint8Array} size² × 4 bytes
+ * @returns {Uint8Array<ArrayBuffer>} size² × 4 bytes
  */
 export function paintDetail(size) {
   const out = new Uint8Array(size * size * 4);

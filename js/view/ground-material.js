@@ -51,7 +51,7 @@ const FADE_FAR = 450;
 
 /**
  * A mipmapped, trilinear RGBA8 texture of `data`, uploaded as is (flipY off).
- * @param {Uint8Array} data size² × 4 bytes
+ * @param {Uint8Array<ArrayBuffer>} data size² × 4 bytes
  * @param {number} size texels per side
  * @param {number} anisotropy
  * @param {THREE.Wrapping} wrap
@@ -73,7 +73,7 @@ function texture(data, size, anisotropy, wrap) {
 /**
  * The textured ground material for `tier`.
  * @param {GroundImage} image the tier's map: TIERS[tier].groundMap texels per side
- * @param {Uint8Array} detail the DETAIL_SIZE² RGBA detail texture (paintDetail), kept for the high tier
+ * @param {Uint8Array<ArrayBuffer>} detail the DETAIL_SIZE² RGBA detail texture (paintDetail), kept for the high tier
  * @param {Tier} tier
  * @param {number} [maxAnisotropy] the device's maximum (renderer.capabilities.getMaxAnisotropy()); no cap when left out
  * @returns {GroundMaterial}
