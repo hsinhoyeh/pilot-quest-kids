@@ -10,6 +10,9 @@ services:
   check:
     <<: *dev
     command: npm run check
+    environment:
+      # test/patch-sources.test.js's release guard: a run on master (which deploys) fails while a placeholder patch is left.
+      GITHUB_REF: ${GITHUB_REF:-}
     volumes:
       - .:/app:ro
 

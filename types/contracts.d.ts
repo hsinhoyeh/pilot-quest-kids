@@ -262,6 +262,33 @@ export interface GroundLayout {
 }
 export interface GroundImage { readonly size: number; readonly metresPerTexel: number; readonly data: Uint8Array<ArrayBuffer> } // RGBA8, row 0 south
 
+// ---- P1: photo patches under the landmarks (#55; map look design, "Patch slots") ----
+/** The licences the owner allowed on 2027-01-02 (docs/product/map-look.md, Decided). */
+export type PatchLicence = 'copernicus-sentinel' | 'usgs-landsat-public-domain' | 'usda-naip-public-domain' | 'eox-s2cloudless-2016-cc-by-4.0';
+/** Degrees: longitude east, latitude north (WGS84). */
+export interface LonLatBounds { readonly west: number; readonly south: number; readonly east: number; readonly north: number }
+/** World metres (x east, z north): the image's west edge lies on x0, its south edge on z0, north up. */
+export interface WorldSquare { readonly x0: number; readonly z0: number; readonly x1: number; readonly z1: number }
+/** Where a real patch came from, as tools/bake-patches.mjs recorded it. */
+export interface PatchSource {
+  readonly provider: string; readonly product: string; readonly sceneId: string;
+  readonly date: string; // acquisition date, YYYY-MM-DD
+  readonly cloudCover: number; // the scene's cloud cover as its catalogue reports it, percent of the whole scene
+  readonly licence: PatchLicence; readonly attribution: string; readonly url: string;
+  readonly termsUrl: string; readonly termsCheckedOn: string; // the provider's terms, as a person checked them on that day
+  readonly bounds: LonLatBounds; // the crop, in the source's real place
+}
+/** One baked patch (js/world/patch-sources.js, written by tools/bake-patches.mjs). */
+export interface PatchRecord {
+  readonly landmarkId: LandmarkId;
+  readonly src: string; // same-origin path, assets/patches/<landmarkId>.webp
+  readonly placeholder: boolean; // true: made locally, not a photo; never drawn outside ?test=1, never credited
+  readonly world: WorldSquare; // the landmark's patch slot
+  readonly source: PatchSource | null; // null exactly when placeholder
+}
+/** What the ground draws in one patch slot (map look design, the P1 seam). */
+export interface GroundPatch { readonly slotId: LandmarkId; readonly src: string; readonly credit: string }
+
 // ---- cockpit dashboard (docs/architecture/cockpit-dashboard.md) ----
 export type GaugeKind = GaugeReading['kind'];           // 'speed' | 'altitude'
 export type DialKind = GaugeKind;                        // later: | 'vs' | 'attitude' | 'throttle'

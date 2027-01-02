@@ -21,6 +21,7 @@ import { createI18n } from '../i18n/i18n.js';
  * @property {(mode: Mode, vehicle: VehicleId, model?: ModelId) => void} onStart one tap on a mode button, with the selected vehicle's selected model (none for a vehicle with no models)
  * @property {() => void} onLang the language toggle was tapped
  * @property {() => void} onPassport the passport button was tapped
+ * @property {string} [credits] the ground photos' credits line (#55, creditLine); no line on the screen when empty or left out
  */
 
 /**
@@ -37,7 +38,8 @@ export function showScreen(root, screen) {
 /**
  * Builds the start screen into `root`: vehicle cards, a row of model cards when the selected
  * vehicle has two or more available models (none otherwise), the two mode buttons, the language
- * toggle, the passport button and, at the foot, the not-affiliated note.
+ * toggle, the passport button and, at the foot, the ground photos' credits line (only when there
+ * is something to credit) and the not-affiliated note.
  * The first available vehicle is the selected one, and its default model is pressed.
  * @param {HTMLElement} root
  * @param {StartOptions} opts
@@ -163,6 +165,14 @@ export function renderStart(root, opts) {
   const about = doc.createElement('p');
   about.className = 'start-about';
   i18n.set(about, 'about_notAffiliated');
+  /** @type {HTMLElement[]} */
+  const credits = [];
+  if (opts.credits) {
+    const line = doc.createElement('p');
+    line.className = 'start-credits';
+    i18n.set(line, 'credits_groundPhotos', { credits: opts.credits });
+    credits.push(line);
+  }
 
   /** Whether the model row is in the page now. */
   let rowShown = false;
@@ -173,6 +183,6 @@ export function renderStart(root, opts) {
     else if (!has && rowShown) modelRow.remove();
     rowShown = has;
   };
-  root.replaceChildren(title, vehicles, modes, extras, about); // first draw only
+  root.replaceChildren(title, vehicles, modes, extras, ...credits, about); // first draw only
   showRow();
 }
