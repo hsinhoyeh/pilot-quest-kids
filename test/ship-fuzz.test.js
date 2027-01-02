@@ -60,13 +60,13 @@ const TOP_SPEED = Object.freeze({ ship: 16, ferry: 18, container: 16, tug: 16, t
 const runSteps = (top) => Math.ceil(15000 * Math.max(1, 16 / top));
 
 /**
- * Seconds the escape from the end of a fuzz run may take: 60 s at 16 m/s and above, and for a
+ * Seconds the escape from the end of a fuzz run may take: 120 s at 16 m/s and above, and for a
  * slower ship the time in which it covers the same distance (#257; it was 180 s with the rudder
  * held centred).
  * @param {number} top m/s
  * @returns {number}
  */
-const escapeSeconds = (top) => 60 * Math.max(1, 16 / top);
+const escapeSeconds = (top) => 120 * Math.max(1, 16 / top);
 
 /**
  * What one model's fuzz counted across its seeds: the totals the "not vacuous" floors read, and
@@ -290,9 +290,9 @@ test('the time budget scales with the top speed, and no ship, however fast, runs
   assert.equal(runSteps(16), 15000);
   assert.equal(runSteps(18), 15000);
   assert.equal(runSteps(8), 30000);
-  assert.equal(escapeSeconds(16), 60);
-  assert.equal(escapeSeconds(18), 60);
-  assert.equal(escapeSeconds(8), 120);
+  assert.equal(escapeSeconds(16), 120);
+  assert.equal(escapeSeconds(18), 120);
+  assert.equal(escapeSeconds(8), 240);
 });
 
 test('the escape check steers out to sea, toward the nearest world edge, and gives a trapped ship its time limit and no more (#257)', () => {
@@ -304,7 +304,7 @@ test('the escape check steers out to sea, toward the nearest world edge, and giv
   const s = SHIP_DEFAULT.spawn({ pos: { x: -11500, y: WATER_LEVEL, z: 0 }, heading: 0, airborne: false });
   const limits = { hull: hullOf('ship'), top: 16 };
   assert.equal(escapes(trapped, 'ship', s, limits), false);
-  assert.equal(banks.length, Math.ceil(60 / DT));
+  assert.equal(banks.length, Math.ceil(120 / DT));
   assert.notEqual(seaward(s), 0);
   assert.ok(banks.every((bank) => bank === seaward(s)), 'every step steers out to sea');
 });
