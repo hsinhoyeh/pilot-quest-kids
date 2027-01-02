@@ -5,6 +5,7 @@
 // the harbor and the ship pads' landmark models.
 // Map look G1 (#233): the terrain draws the painted ground map (ground-cache.js), built from the
 // one kept height grid, and setTier swaps the map to the tier's size.
+// Map look G4 (#236): the water draws the terrain's map too, and follows it through the swap.
 // #55: the terrain draws the landmark photo patches once the patch cache has them.
 
 import { LANDMARKS } from '../world/landmarks.js';
@@ -41,6 +42,17 @@ import { buildWater } from './water.js';
  */
 
 /**
+ * The texture the ground material shows now (set from its first tier on).
+ * @param {import('./ground-material.js').GroundMaterial} ground
+ * @returns {import('three').Texture}
+ */
+function groundMap(ground) {
+  const map = ground.material.map;
+  if (!map) throw new Error('stage: the ground material has no map');
+  return map;
+}
+
+/**
  * The stage starts in the high tier's look.
  * @param {WorldQuery} world
  * @param {string} modelId the vehicle module's modelId
@@ -53,7 +65,7 @@ export function buildStage(world, modelId, maxAnisotropy = Infinity, patches = P
   const ground = buildGroundMaterial(groundImage('high', world), paintDetail(DETAIL_SIZE), 'high', maxAnisotropy);
   const clouds = buildClouds(world);
   const glidePath = buildGlidePathMarker(world);
-  const water = buildWater(world);
+  const water = buildWater(world, groundMap(ground));
   const objects = [
     buildTerrainMesh(world, groundGrid(world), ground.material), water.object, buildRunwayMesh(RUNWAY), buildRunwayOutline(RUNWAY),
     glidePath, buildLandmarks(LANDMARKS, world), clouds,
@@ -66,6 +78,7 @@ export function buildStage(world, modelId, maxAnisotropy = Infinity, patches = P
       clouds.count = TIERS[tier].clouds;
       water.setWaves(TIERS[tier].waves);
       ground.setTier(groundImage(tier, world), tier);
+      water.setMap(groundMap(ground));
     },
     updateGround: ground.update,
     ground: ground.info,
