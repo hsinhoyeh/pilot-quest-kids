@@ -117,6 +117,26 @@ Each vehicle comes in more than one model. Pick one on the model cards (see "Sta
 
 Every model's name here is a label; the airlines, ferry lines, shipping lines, boat companies and sailing ship companies are made up (see the note below).
 
+## Develop
+
+With Docker (this is what CI runs):
+
+| Command | What it does |
+| --- | --- |
+| `docker compose run --rm check` | Type checks (both `tsc` configs) and the `node --test` unit tests. |
+| `docker compose up serve` | Serves the game at <http://localhost:8000>. |
+| `docker compose run --rm e2e` | The Playwright browser tests, in `e2e/`. It starts `serve` if needed. |
+
+Rebuild the image after `package.json` or `package-lock.json` changes: `docker compose build`.
+
+Without Docker, use Node 26, the version in the image (with Node 22 or 24, `node --test test/` fails):
+
+```sh
+npm ci && npm run check
+```
+
+A `node_modules` folder in your checkout, such as the one `npm ci` creates, shadows the image's packages: the containers mount the checkout, and Node and `tsc` find that folder first. Delete it (`rm -rf node_modules`) before using Docker again.
+
 ## Not affiliated
 
 The start screen shows this note at its foot, in both languages:
