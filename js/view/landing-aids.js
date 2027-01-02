@@ -5,19 +5,21 @@
 
 import * as THREE from 'three';
 import { APPROACH, glidePathMarkers } from '../world/approach.js';
+import { DECAL_MARK } from './terrain-mesh.js';
 
 /** @typedef {import('../../types/contracts.js').WorldQuery} WorldQuery */
 
 /**
  * Bright edge stripes along both sides and across both ends of the runway, so its outline
- * reads from the air at approach distance.
+ * reads from the air at approach distance. The stripes and blocks are decals 12 cm above the
+ * ground, polygon-offset in the marks' layer (terrain-mesh.js DECAL_MARK).
  * @param {{ readonly length: number; readonly width: number }} runway
  * @returns {THREE.Group}
  */
 export function buildRunwayOutline(runway) {
   const group = new THREE.Group();
   group.name = 'runway-outline';
-  const paint = new THREE.MeshBasicMaterial({ color: 0xfff4c2 });
+  const paint = new THREE.MeshBasicMaterial({ color: 0xfff4c2, ...DECAL_MARK }); // a decal 12 cm up: polygon-offset in front of the strip
   const line = 1.5;
   const sides = [
     { x: -runway.width / 2, z: 0, w: line, l: runway.length },
