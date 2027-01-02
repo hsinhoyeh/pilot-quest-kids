@@ -100,11 +100,54 @@ test('index.html loads the zhuyin stylesheet, and the file exists', () => {
   assert.match(read('css/zhuyin.css'), /\.zy-b/);
 });
 
+// The e2e job is split into one parallel job per Playwright project (#348), so the command names its
+// project; the matrix test below pins that the projects together are all of them.
+const E2E_RUN = 'docker compose run --rm e2e npx playwright test --project=${{ matrix.project }}';
+
+/** Everything that would let the split e2e job run less than the whole suite, or lose a job's results. */
+function matrixProblems(/** @type {string} */ workflow, /** @type {string} */ config) {
+  /** @type {string[]} */ const bad = [];
+  const projects = [...config.matchAll(/\{ name: '([^']+)', use:/g)].map((m) => m[1]);
+  const job = parseYaml(workflow).jobs.e2e;
+  const matrix = job.strategy?.matrix;
+  if (projects.length === 0) bad.push('no project read from the Playwright config');
+  if (JSON.stringify(matrix) !== JSON.stringify({ project: projects })) bad.push(`the matrix is not exactly the config's projects: ${JSON.stringify(matrix)}`);
+  if (job.strategy?.['fail-fast'] !== 'false') bad.push('one project failing would cancel the other');
+  const runs = (job.steps ?? []).filter((/** @type {Yaml} */ s) => /playwright/.test(String(s.run))).map((/** @type {Yaml} */ s) => String(s.run).trim());
+  if (JSON.stringify(runs) !== JSON.stringify([E2E_RUN])) bad.push(`the e2e test command is not "${E2E_RUN}": ${runs}`);
+  const upload = (job.steps ?? []).find((/** @type {Yaml} */ s) => String(s.uses).startsWith('actions/upload-artifact@'));
+  if (!String(upload?.with?.name).includes('${{ matrix.project }}')) bad.push('the two jobs would upload artifacts of the same name');
+  return bad;
+}
+
+test('test.yml runs one e2e job per Playwright project, and together they are the whole suite', () => {
+  assert.deepEqual(matrixProblems(read('.github/workflows/test.yml'), read('playwright.config.js')), []);
+});
+
+test('a dropped project, an excluded one, a spec filter, fail-fast or a shared artifact name is caught', () => {
+  const real = read('.github/workflows/test.yml');
+  const config = read('playwright.config.js');
+  for (const [from, to] of [
+    ['          - desktop\n', ''],
+    ['        project:\n', '        exclude:\n          - project: desktop\n        project:\n'],
+    ['--project=${{ matrix.project }}', '--project=${{ matrix.project }} e2e/start.spec.js'],
+    ['fail-fast: false', 'fail-fast: true'],
+    ['name: e2e-test-results-${{ matrix.project }}', 'name: e2e-test-results'],
+  ]) {
+    const mutated = real.replace(String(from), () => String(to));
+    assert.notEqual(mutated, real, String(from));
+    assert.notDeepEqual(matrixProblems(mutated, config), [], String(to));
+  }
+  const third = config.replace("{ name: 'desktop', use:", "{ name: 'phone', use: {} },\n    { name: 'desktop', use:");
+  assert.notEqual(third, config);
+  assert.notDeepEqual(matrixProblems(real, third), [], 'a project added to the config but not to the matrix');
+});
+
 test('test.yml has an e2e job that runs every spec in e2e/ through the compose e2e service', () => {
   const y = read('.github/workflows/test.yml');
   const e2e = y.slice(y.indexOf('\n  e2e:'));
   assert.ok(y.includes('\n  e2e:'), 'an e2e job');
-  assert.match(e2e, /docker compose run --rm e2e\s*\n/, 'the compose e2e service, with no spec filter');
+  assert.ok(e2e.includes(`run: ${E2E_RUN}\n`), 'the compose e2e service, with no spec filter');
   assert.match(read('compose.yaml'), /command: npx playwright test\n/, 'the e2e service runs every spec');
   assert.match(read('playwright.config.js'), /testDir: 'e2e'/);
 });
@@ -242,7 +285,7 @@ test('test.yml: neither the check nor the e2e job can be made non-blocking or sk
   assert.deepEqual(maskingProblems('check', jobs.check, wf), []);
   assert.deepEqual(maskingProblems('e2e', jobs.e2e, wf), []);
   for (const name of ['check', 'e2e']) {
-    const needle = `docker compose run --rm ${name}`;
+    const needle = name === 'e2e' ? E2E_RUN : `docker compose run --rm ${name}`;
     const step = jobs[name].steps.find((/** @type {Yaml} */ s) => String(s.run).trim() === needle);
     assert.ok(step, `${name} runs "${needle}"`);
     assert.ok(!('if' in step), `the ${name} test step is unconditional`);
@@ -345,7 +388,7 @@ test('an escaped or case-varied deploy-pages `uses:` in a new workflow file is c
 
 test('a `shell: true {0}` step in the e2e job is caught', () => {
   const real = read(`${WF}/test.yml`);
-  const mutated = real.replace('        run: docker compose run --rm e2e\n', '        shell: true {0}\n        run: docker compose run --rm e2e\n');
+  const mutated = real.replace(`        run: ${E2E_RUN}\n`, () => `        shell: true {0}\n        run: ${E2E_RUN}\n`);
   assert.notEqual(mutated, real);
   assert.ok(maskingProblems('e2e', parseYaml(mutated).jobs.e2e, parseYaml(mutated)).some((p) => /shell override/.test(p)));
 });

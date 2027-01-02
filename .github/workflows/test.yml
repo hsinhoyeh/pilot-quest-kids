@@ -29,17 +29,25 @@ jobs:
   # Playwright e2e (design doc, CI gate step 4): every spec in e2e/ (controls, start, mission),
   # headless Chromium from the pinned Playwright image (the Dockerfile tag matches
   # @playwright/test, so the browsers are the ones that version expects), against serve.
+  # One parallel job per Playwright project (#348): one job for both no longer fitted in the
+  # timeout. test/pages.test.js pins that the matrix is every project in playwright.config.js.
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        project:
+          - tablet
+          - desktop
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: Build dev image
         run: docker compose build e2e
-      - name: Playwright e2e (every spec in e2e/) against the serve service
-        run: docker compose run --rm e2e
+      - name: Playwright e2e (every spec in e2e/, ${{ matrix.project }} project) against the serve service
+        run: docker compose run --rm e2e npx playwright test --project=${{ matrix.project }}
       - name: Stop the serve service
         if: always()
         run: docker compose down
@@ -47,7 +55,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: e2e-test-results
+          name: e2e-test-results-${{ matrix.project }}
           path: test-results/
           if-no-files-found: ignore
           retention-days: 14

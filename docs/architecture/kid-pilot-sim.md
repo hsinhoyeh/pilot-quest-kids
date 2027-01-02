@@ -222,6 +222,8 @@ There are nine components. They are listed in dependency order.
     | `check` | `npm run check` | `tsc -p tsconfig.core.json && tsc -p tsconfig.json && node --test test/` |
     | `e2e` | `npx playwright test` | depends on `serve` |
 
+  - CI runs the `e2e` service as one parallel job per Playwright project (`tablet`, `desktop`), each with `--project=<name>`, and the deploy waits for both.
+
   - There are no secrets and no env config: the app has none. `python3 -m http.server` still works without Docker, as in the sibling README.
 - **Dev-only npm dependencies:** `typescript`, `@types/three` (pinned to the vendored release) and `@playwright/test`. `package.json` is `"private": true, "type": "module"`, with a committed `package-lock.json`. There are no runtime dependencies in it, because Three.js is vendored, not installed.
 
