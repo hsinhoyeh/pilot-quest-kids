@@ -18,6 +18,8 @@
 // map's colour. Both tiers draw the patches. The low tier uploads each layer at 128² (the 2 x 2 box
 // average, downsample2x: the 256² layer's first mip, as its map is the high map's first mip); the
 // 256² layers are kept, so the swap back to high uploads them again.
+// The vertex shader marks vertices within PATCH_NEAR of a switched-on slot; everywhere else the
+// fragment shader skips the slot loop and the patch fetch.
 
 import * as THREE from 'three';
 import { PATCH_SLOTS } from '../world/ground-layout.js';
@@ -42,6 +44,14 @@ const COARSE = 7 * FINE;
  * one snap step moves both sets of texture coordinates by whole tiles.
  */
 const SNAP = 5 * COARSE;
+/**
+ * Metres round a patch slot within which a vertex is marked as near it (#55, B5): the fragment
+ * shader does the patch work only where the interpolated mark is above 0. At least the diagonal of
+ * the largest terrain triangle's cell (24 km / 128 x sqrt 2 = 265 m), so every triangle that
+ * reaches into a slot has all three corners marked and draws exactly as without the gate.
+ */
+export const PATCH_NEAR = 300;
+
 /** The blend fades out between these view distances (metres). */
 const FADE_NEAR = 120;
 const FADE_FAR = 450;
@@ -113,13 +123,26 @@ export function buildGroundMaterial(image, detail, tier, maxAnisotropy = Infinit
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform vec2 uDetailOrigin;\nvarying vec2 vDetailXZ;\nvarying float vDetailY;\nvarying vec2 vPatchXZ;')
+      .replace('#include <common>', `#include <common>
+uniform vec2 uDetailOrigin;
+varying vec2 vDetailXZ;
+varying float vDetailY;
+varying vec2 vPatchXZ;
+uniform float uPatchOn[${slots}];
+uniform vec3 uPatchSlot[${slots}];
+varying float vPatchNear;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
       {
         vec3 detailWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
         vDetailXZ = detailWorld.xz - uDetailOrigin;
         vDetailY = detailWorld.y;
         vPatchXZ = vec2(detailWorld.x, -detailWorld.z); // drawn z is south: back to x east, z north
+        vPatchNear = 0.0;
+        for (int i = 0; i < ${slots}; i++) {
+          vec3 s = uPatchSlot[i];
+          vec2 d = vPatchXZ - s.xy;
+          if (uPatchOn[i] > 0.5 && max(abs(d.x), abs(d.y)) <= s.z + ${PATCH_NEAR.toFixed(1)}) vPatchNear = 1.0;
+        }
       }`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
@@ -130,9 +153,12 @@ varying float vDetailY;
 uniform sampler2DArray uPatches;
 uniform float uPatchOn[${slots}];
 uniform vec3 uPatchSlot[${slots}];
-varying vec2 vPatchXZ;`)
+varying vec2 vPatchXZ;
+varying float vPatchNear;`)
       .replace('#include <map_fragment>', `#include <map_fragment>
-      {
+      if (vPatchNear > 0.0) {
+        // Only triangles with a corner within PATCH_NEAR of a switched-on slot get here; the rest
+        // of the ground skips the loop and the fetch (their patch weight is 0 everywhere).
         // The nearest slot, by the larger of the two offsets; slots never touch, so the texture
         // coordinates only jump where every weight is 0.
         float patchD = 1e20;
