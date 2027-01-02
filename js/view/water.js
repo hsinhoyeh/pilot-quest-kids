@@ -12,14 +12,20 @@
 // clamp-to-edge. Where the seabed is so close under the surface that the depth buffer cannot
 // tell the two apart, both draw the same painted colour, so a pixel either surface wins looks alike.
 // High tier: moving wave crests, a few lines added to the Lambert shader (it keeps three's
-// lighting and fog, so the shared sun and day cycle light the water like the ground); the
-// crests fade out in the shallows (the map's alpha on sea texels), so they do not mark the
-// band where seabed and water meet. Low tier: the stock material with the same map.
+// lighting and fog, so the shared sun and day cycle light the water like the ground). The
+// crests are weighted by a sea mask built from the height grid (#333): 0 at the waterline to
+// full from 10 m deep, so they do not mark the band where seabed and water meet, and 0 on every
+// texel within two grid points of ground at or above the water level. From about 2 km out the
+// depth buffer cannot tell the plane from flat land 1 m above it, so the plane wins on land in
+// patches; there it shows the ground's own colour and, with the mask at 0, no crest.
+// Low tier: the stock material with the same map, no crests.
 // Sim axes x east, y up, z north are drawn as three.js (x, y, -z), as in scene.js.
 
 import * as THREE from 'three';
+import { heightGrid } from '../world/height-grid.js';
 import { WATER_LEVEL } from '../world/terrain.js';
 
+/** @typedef {import('../../types/contracts.js').HeightGrid} HeightGrid */
 /** @typedef {import('../../types/contracts.js').WorldQuery} WorldQuery */
 
 /**
@@ -28,6 +34,51 @@ import { WATER_LEVEL } from '../world/terrain.js';
  * without a seam: small numbers keep the phase precise on a tablet GPU far from the origin.
  */
 const TILE = 160;
+
+/** The crests reach full weight this many metres below the water level. */
+const FULL_DEPTH = 10;
+/**
+ * Grid points round any ground at or above the water level whose mask is 0. The terrain mesh's
+ * triangles all have grid points as corners, and a whole (uncut) cell has a probed grid point
+ * within one point of each of its points, so every texel a land triangle's bilinear samples
+ * read lies within two points of ground at or above the water (test/water-crest.test.js checks
+ * this on the mesh itself).
+ */
+const LAND_MARGIN = 2;
+
+/**
+ * The crest weight at every height-grid point, one byte each, in the grid's order (column k
+ * east, row r south from the north edge): round(255 · min(1, depth / FULL_DEPTH)) at depth =
+ * WATER_LEVEL - height, and 0 within LAND_MARGIN points (in x and z) of a point at or above
+ * WATER_LEVEL.
+ * @param {HeightGrid} grid
+ * @returns {Uint8Array<ArrayBuffer>}
+ */
+export function seaMask(grid) {
+  const { n, heights } = grid;
+  // land[i]: the point is at or above the water; then dilate it by LAND_MARGIN, rows then columns.
+  const land = new Uint8Array(n * n);
+  for (let i = 0; i < n * n; i++) land[i] = /** @type {number} */ (heights[i]) >= WATER_LEVEL ? 1 : 0;
+  const rows = new Uint8Array(n * n);
+  for (let r = 0; r < n; r++) {
+    for (let k = 0; k < n; k++) {
+      let any = 0;
+      for (let d = Math.max(0, k - LAND_MARGIN); d <= Math.min(n - 1, k + LAND_MARGIN) && !any; d++) any = /** @type {number} */ (land[d + n * r]);
+      rows[k + n * r] = any;
+    }
+  }
+  const mask = new Uint8Array(n * n);
+  for (let r = 0; r < n; r++) {
+    for (let k = 0; k < n; k++) {
+      let near = 0;
+      for (let d = Math.max(0, r - LAND_MARGIN); d <= Math.min(n - 1, r + LAND_MARGIN) && !near; d++) near = /** @type {number} */ (rows[k + n * d]);
+      const i = k + n * r;
+      const depth = WATER_LEVEL - /** @type {number} */ (heights[i]);
+      mask[i] = near ? 0 : Math.round(255 * Math.min(1, depth / FULL_DEPTH));
+    }
+  }
+  return mask;
+}
 
 /**
  * @typedef {object} Water
@@ -40,9 +91,10 @@ const TILE = 160;
 /**
  * @param {WorldQuery} world
  * @param {THREE.Texture} map the terrain's ground map (ground-material.js); setMap follows a tier swap
+ * @param {HeightGrid} [grid] the terrain's height grid (the stage passes the kept one); `heightGrid(world)` when left out
  * @returns {Water}
  */
-export function buildWater(world, map) {
+export function buildWater(world, map, grid = heightGrid(world)) {
   const size = world.halfSize * 8; // out past the fog, like the old open-sea strips
   const geo = new THREE.PlaneGeometry(size, size);
   geo.rotateX(-Math.PI / 2);
@@ -60,14 +112,33 @@ export function buildWater(world, map) {
   flat.userData['waves'] = false;
   const wavy = new THREE.MeshLambertMaterial({ map });
   wavy.userData['waves'] = true;
-  const uniforms = { uTime: { value: 0 }, uOrigin: { value: new THREE.Vector2() } };
+  // The sea mask: texel (k, r) centred on grid point (k, r), at x = k·step - H and drawn
+  // z = r·step - H, so uv = (xz + H) / (n·step) + 0.5 / n. Linear and without mipmaps: a mip
+  // would average a land texel with its sea neighbours into a non-zero weight.
+  const seaTex = new THREE.DataTexture(seaMask(grid), grid.n, grid.n, THREE.RedFormat, THREE.UnsignedByteType);
+  seaTex.generateMipmaps = false;
+  seaTex.minFilter = THREE.LinearFilter;
+  seaTex.magFilter = THREE.LinearFilter;
+  seaTex.wrapS = THREE.ClampToEdgeWrapping;
+  seaTex.wrapT = THREE.ClampToEdgeWrapping;
+  seaTex.flipY = false;
+  seaTex.needsUpdate = true;
+  const gridH = ((grid.n - 1) * grid.step) / 2;
+  const seaScale = 1 / (grid.n * grid.step);
+  const seaOffset = gridH * seaScale + 0.5 / grid.n;
+  const uniforms = {
+    uTime: { value: 0 }, uOrigin: { value: new THREE.Vector2() },
+    uSeaMask: { value: seaTex }, uSeaScale: { value: new THREE.Vector2(seaScale, seaScale) }, uSeaOffset: { value: new THREE.Vector2(seaOffset, seaOffset) },
+  };
   wavy.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform vec2 uOrigin;\nvarying vec2 vWaterXZ;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWaterXZ = (modelMatrix * vec4(transformed, 1.0)).xz - uOrigin;');
+      .replace('#include <common>', '#include <common>\nuniform vec2 uOrigin;\nuniform vec2 uSeaScale;\nuniform vec2 uSeaOffset;\nvarying vec2 vWaterXZ;\nvarying vec2 vSeaUv;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+      vWaterXZ = (modelMatrix * vec4(transformed, 1.0)).xz - uOrigin;
+      vSeaUv = (modelMatrix * vec4(transformed, 1.0)).xz * uSeaScale + uSeaOffset;`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying vec2 vWaterXZ;')
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform sampler2D uSeaMask;\nvarying vec2 vWaterXZ;\nvarying vec2 vSeaUv;')
       .replace('#include <color_fragment>', `#include <color_fragment>
       {
         float k = 6.2831853 / ${TILE.toFixed(1)};
@@ -76,9 +147,9 @@ export function buildWater(world, map) {
         float b = sin(k * dot(vWaterXZ, vec2(-2.0, 5.0)) + uTime * 1.7);
         float crest = smoothstep(0.7, 1.0, a) * (0.6 + 0.4 * b);
         float near = 1.0 - smoothstep(300.0, 2500.0, length(vViewPosition));
-        // The map's alpha on sea texels is the shallowness: 1 at the waterline, 0 from 10 m deep.
-        float shallow = texture2D( map, vMapUv ).a;
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.85, 0.93, 1.0), 0.45 * crest * near * ( 1.0 - shallow ));
+        // The sea mask: 0 over and near land, rising to 1 from 10 m deep.
+        float sea = texture2D( uSeaMask, vSeaUv ).r;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.85, 0.93, 1.0), 0.45 * crest * near * sea);
       }`);
   };
   const mesh = new THREE.Mesh(geo, wavy);

@@ -6,6 +6,7 @@
 // Map look G1 (#233): the terrain draws the painted ground map (ground-cache.js), built from the
 // one kept height grid, and setTier swaps the map to the tier's size.
 // Map look G4 (#236): the water draws the terrain's map too, and follows it through the swap.
+// #333: the water's crest mask is built from the same kept height grid.
 // #55: the terrain draws the landmark photo patches once the patch cache has them.
 
 import { LANDMARKS } from '../world/landmarks.js';
@@ -65,7 +66,7 @@ export function buildStage(world, modelId, maxAnisotropy = Infinity, patches = P
   const ground = buildGroundMaterial(groundImage('high', world), paintDetail(DETAIL_SIZE), 'high', maxAnisotropy);
   const clouds = buildClouds(world);
   const glidePath = buildGlidePathMarker(world);
-  const water = buildWater(world, groundMap(ground));
+  const water = buildWater(world, groundMap(ground), groundGrid(world));
   const objects = [
     buildTerrainMesh(world, groundGrid(world), ground.material), water.object, buildRunwayMesh(RUNWAY), buildRunwayOutline(RUNWAY),
     glidePath, buildLandmarks(LANDMARKS, world), clouds,
