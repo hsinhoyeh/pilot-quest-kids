@@ -172,6 +172,7 @@ test('the app: patches load after the start screen is up, from this origin only,
   await expect(page.locator('.mode-free')).toBeVisible();
   await expect(page.locator('.start-credits')).toHaveCount(REAL.length > 0 ? 1 : 0);
   await expect.poll(() => seen.patches.length).toBe(8);
+  await expect.poll(() => startUp.length).toBe(8); // each route handler records after its own page check
   expect(startUp).toEqual(Array(8).fill(true));
   expect([...seen.patches].sort()).toEqual(PATCH_SOURCES.map((p) => p.src).sort());
   await page.locator('.mode-free').click();

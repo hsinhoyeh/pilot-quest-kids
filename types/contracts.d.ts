@@ -273,6 +273,7 @@ export interface WorldSquare { readonly x0: number; readonly z0: number; readonl
 export interface PatchSource {
   readonly provider: string; readonly product: string; readonly sceneId: string;
   readonly date: string; // acquisition date, YYYY-MM-DD
+  readonly cloudCover: number; // the scene's cloud cover as its catalogue reports it, percent of the whole scene
   readonly licence: PatchLicence; readonly attribution: string; readonly url: string;
   readonly termsUrl: string; readonly termsCheckedOn: string; // the provider's terms, as a person checked them on that day
   readonly bounds: LonLatBounds; // the crop, in the source's real place

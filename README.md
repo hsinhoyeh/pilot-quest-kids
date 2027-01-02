@@ -127,8 +127,19 @@ The start screen shows this note at its foot, in both languages:
 
 ## Ground photos
 
-Under each of the eight landmarks the ground can blend in a small satellite photo patch (2 km across, 256 x 256 pixels, WebP), fading into the painted map over its last 150 m. The patches are files in this repo (`assets/patches/`), loaded from the site itself once the first screen (the start screen, or the flight on a link that skips it) has been drawn; nothing is requested from another website. Only openly licensed imagery is allowed: Copernicus Sentinel-2, Landsat 8/9, NAIP (for the Statue of Liberty only) and the EOX Sentinel-2 cloudless 2016 mosaic. `tools/bake-patches.mjs` makes the patches from local files and records each source in `js/world/patch-sources.js`; `docs/patches-download-plan.md` lists the imagery proposed for each landmark.
+Under each of the eight landmarks the ground blends in a small satellite photo patch (2 km across, 256 x 256 pixels, WebP), fading into the painted map over its last 150 m. The patches are files in this repo (`assets/patches/`), loaded from the site itself once the first screen (the start screen, or the flight on a link that skips it) has been drawn; nothing is requested from another website. Only openly licensed imagery is allowed: Copernicus Sentinel-2, Landsat 8/9, NAIP (for the Statue of Liberty only) and the EOX Sentinel-2 cloudless 2016 mosaic. `tools/bake-patches.mjs` makes the patches from local files and records each source in `js/world/patch-sources.js`; `docs/patches-download-plan.md` says how the imagery was fetched.
 
-When a real photo is in, its credit line is listed here and shown on the start screen, just above the not-affiliated note (地面照片, "ground photos", in zh-TW).
+The start screen shows the credit line just above the not-affiliated note (地面照片, "ground photos", in zh-TW).
 
-No real photo is in yet. Every patch is a locally made placeholder (grey with pink stripes and the word PLACEHOLDER): `taipei101`, `eiffel`, `pyramids`, `liberty`, `fuji`, `greatwall`, `sydney`, `bigben`. Placeholders are drawn only in the developer test mode (`?test=1`), are never credited, and a test run on `master` fails while one is left.
+All eight patches are Copernicus Sentinel-2 L2A true-colour scenes (10 m per pixel), from the Earth Search catalogue of the AWS Open Data bucket `sentinel-cogs`, under the Legal Notice on the use of Copernicus Sentinel Data and Service Information:
+
+| Landmark | Scene | Acquired | Credit line |
+|----------|-------|----------|-------------|
+| `taipei101` | `S2A_51RUH_20250114_0_L2A` | 2025-01-14 | Contains modified Copernicus Sentinel data 2025 |
+| `eiffel` | `S2B_31UDQ_20260812_0_L2A` | 2026-08-12 | Contains modified Copernicus Sentinel data 2026 |
+| `pyramids` | `S2C_36RUU_20260904_0_L2A` | 2026-09-04 | Contains modified Copernicus Sentinel data 2026 |
+| `liberty` | `S2C_18TWL_20261006_0_L2A` | 2026-10-06 | Contains modified Copernicus Sentinel data 2026 |
+| `fuji` | `S2B_54STE_20251107_0_L2A` | 2025-11-07 | Contains modified Copernicus Sentinel data 2025 |
+| `greatwall` | `S2C_50TMK_20261008_0_L2A` | 2026-10-08 | Contains modified Copernicus Sentinel data 2026 |
+| `sydney` | `S2B_56HLH_20260920_0_L2A` | 2026-09-20 | Contains modified Copernicus Sentinel data 2026 |
+| `bigben` | `S2C_30UXC_20260525_0_L2A` | 2026-05-25 | Contains modified Copernicus Sentinel data 2026 |

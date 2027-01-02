@@ -11,7 +11,7 @@
 //      256 x 256 and encodes WebP at the best quality that fits 20 KB, in headless Chromium (the
 //      Playwright browser the repo's e2e tests already use, so no new dependency);
 //   3. writes assets/patches/<landmarkId>.webp and rewrites js/world/patch-sources.js, the
-//      manifest: per patch its provider, product, scene, date, licence, credit line, URL, terms
+//      manifest: per patch its provider, product, scene, date, cloud cover, licence, credit line, URL, terms
 //      check, the crop's lon/lat bounds, and the slot it maps onto (west edge on x0, north up).
 // The crop maps the input's bounds linearly onto its pixels, which is exact for a lon/lat
 // (EPSG:4326) export; a UTM image must be warped first.
@@ -21,7 +21,7 @@
 //   node tools/bake-patches.mjs --placeholders  (re)make a PLACEHOLDER patch for every slot that has no real one
 // Job file: { "landmarkId": "eiffel", "input": "eiffel-4326.png" (relative to the job file),
 //   "inputBounds": { "west", "south", "east", "north" }, "centre": { "lon", "lat" },
-//   "source": { "provider", "product", "sceneId", "date", "licence", "attribution", "url", "termsUrl", "termsCheckedOn" } }
+//   "source": { "provider", "product", "sceneId", "date", "cloudCover", "licence", "attribution", "url", "termsUrl", "termsCheckedOn" } }
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -81,6 +81,7 @@ export function checkSource(source, landmarkId) {
     if (typeof source[k] !== 'string' || source[k].trim() === '') fail(`${k} is missing`);
   }
   if (!DATE.test(source.date)) fail(`acquisition date "${source.date}" is not YYYY-MM-DD`);
+  if (typeof source.cloudCover !== 'number' || !(source.cloudCover >= 0 && source.cloudCover <= 100)) fail(`cloud cover "${source.cloudCover}" is not a percentage`);
   if (!/^https:\/\//.test(source.url)) fail(`url "${source.url}" is not an https URL`);
   if (!/^https:\/\//.test(source.termsUrl)) fail(`termsUrl "${source.termsUrl}" is not an https URL`);
   if (!DATE.test(source.termsCheckedOn)) fail(`termsCheckedOn "${source.termsCheckedOn}" is not YYYY-MM-DD: check the provider's terms and record the day`);
