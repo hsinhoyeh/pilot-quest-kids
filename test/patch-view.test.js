@@ -288,11 +288,11 @@ test('material: the mask travels in the alpha bytes: the high tier uploads them 
   ground.setPatches(SLOT_IDS.map((id) => (id === 'liberty' ? masked : null)));
   const at = 3 * LAYER; // the liberty layer
   const high = /** @type {Uint8Array} */ (/** @type {import('three').DataArrayTexture} */ (sh.uniforms['uPatches']?.value).image.data);
-  for (const [x, y] of [[0, 0], [17, 40], [255, 255]]) assert.equal(high[at + (y * 256 + x) * 4 + 3], (3 * x + 5 * y) & 255, `high alpha at (${x}, ${y})`);
+  for (const [x, y] of /** @type {[number, number][]} */ ([[0, 0], [17, 40], [255, 255]])) assert.equal(high[at + (y * 256 + x) * 4 + 3], (3 * x + 5 * y) & 255, `high alpha at (${x}, ${y})`);
   ground.setTier(groundImage('low'), 'low');
   const low = /** @type {Uint8Array} */ (/** @type {import('three').DataArrayTexture} */ (sh.uniforms['uPatches']?.value).image.data);
   const a = (/** @type {number} */ x, /** @type {number} */ y) => (3 * x + 5 * y) & 255;
-  for (const [x, y] of [[0, 0], [10, 3], [60, 100], [127, 127]]) {
+  for (const [x, y] of /** @type {[number, number][]} */ ([[0, 0], [10, 3], [60, 100], [127, 127]])) {
     const sum = a(2 * x, 2 * y) + a(2 * x + 1, 2 * y) + a(2 * x, 2 * y + 1) + a(2 * x + 1, 2 * y + 1);
     assert.equal(low[3 * 128 * 128 * 4 + (y * 128 + x) * 4 + 3], Math.floor(sum / 4 + 0.5), `low alpha at (${x}, ${y})`);
   }

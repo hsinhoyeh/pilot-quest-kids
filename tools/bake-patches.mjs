@@ -10,15 +10,23 @@
 //   2. crops the 2 km square round the landmark's real centre (its patch slot), resamples it to
 //      256 x 256 and encodes WebP at the best quality that fits 20 KB, in headless Chromium (the
 //      Playwright browser the repo's e2e tests already use, so no new dependency);
-//   3. writes assets/patches/<landmarkId>.webp and rewrites js/world/patch-sources.js, the
+//   3. writes the photo-water mask into the patch (#351; tools/water-mask.mjs): the mask is worked
+//      out from the encoded patch's own pixels with the landmark's settings (MASK_SPECS), encoded
+//      losslessly as a WebP alpha chunk in the same headless Chromium, and spliced in before the
+//      colour chunk, whose bytes stay as they are; a landmark whose settings are 'none' gets no
+//      alpha. The result is decoded again and checked: its alpha is the mask, its colour unchanged;
+//   4. writes assets/patches/<landmarkId>.webp and rewrites js/world/patch-sources.js, the
 //      manifest: per patch its provider, product, scene, date, cloud cover, licence, credit line, URL, terms
-//      check, the crop's lon/lat bounds, and the slot it maps onto (west edge on x0, north up).
+//      check, the crop's lon/lat bounds, the slot it maps onto (west edge on x0, north up), and
+//      its mask (method, settings, the share of the photo marked as water).
 // The crop maps the input's bounds linearly onto its pixels, which is exact for a lon/lat
 // (EPSG:4326) export; a UTM image must be warped first.
 //
 // Usage:
 //   node tools/bake-patches.mjs <job.json>...   bake real patches
 //   node tools/bake-patches.mjs --placeholders  (re)make a PLACEHOLDER patch for every slot that has no real one
+//   node tools/bake-patches.mjs --mask          (re)write the water mask of every committed real patch from
+//                                               its own colour (MASK_SPECS), without re-encoding the colour
 // Job file: { "landmarkId": "eiffel", "input": "eiffel-4326.png" (relative to the job file),
 //   "inputBounds": { "west", "south", "east", "north" }, "centre": { "lon", "lat" },
 //   "source": { "provider", "product", "sceneId", "date", "cloudCover", "licence", "attribution", "url", "termsUrl", "termsCheckedOn" } }
@@ -27,11 +35,14 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { MASK_SPECS, waterMask, waterShare, webpChunks, withAlpha, withoutAlpha } from './water-mask.mjs';
+
 /** @typedef {import('../types/contracts.js').LandmarkId} LandmarkId */
 /** @typedef {import('../types/contracts.js').LonLatBounds} LonLatBounds */
 /** @typedef {import('../types/contracts.js').PatchLicence} PatchLicence */
 /** @typedef {import('../types/contracts.js').PatchRecord} PatchRecord */
 /** @typedef {import('../types/contracts.js').PatchSource} PatchSource */
+/** @typedef {import('../types/contracts.js').PatchMask} PatchMask */
 /** @typedef {Omit<PatchSource, 'bounds'>} JobSource */
 /** @typedef {{ landmarkId: LandmarkId; input: string; inputBounds: LonLatBounds; centre: { lon: number; lat: number }; source: JobSource }} Job */
 
@@ -151,7 +162,8 @@ export function sourcesModule(records) {
 // rerun the tool rather than editing this file. One record per patch slot, in PATCH_SLOTS order.
 // A record with placeholder: true is a locally made stand-in, not a photo: the app draws it only in
 // the dev mode (?test=1) and never credits it, and test/patch-sources.test.js fails on master while
-// one is left.
+// one is left. Each record's mask says how the water mask in its file's alpha was made (#351,
+// tools/water-mask.mjs): 0 photo water, 255 photo land; method 'none': no alpha, all land.
 
 /** @typedef {import('../../types/contracts.js').PatchRecord} PatchRecord */
 
@@ -261,6 +273,100 @@ async function encodeAll(drawings) {
   }
 }
 
+// ---- the water mask (#351) ------------------------------------------------------------------
+
+/**
+ * Runs in the page: decodes a WebP and returns its RGBA pixels (row 0 the top edge), base64.
+ * @param {{ b64: string }} arg
+ * @returns {Promise<{ width: number; height: number; rgba: string }>}
+ */
+async function pixelsInPage({ b64 }) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/webp' }));
+  const c = document.createElement('canvas');
+  c.width = bmp.width;
+  c.height = bmp.height;
+  const ctx = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d', { willReadFrequently: true }));
+  ctx.drawImage(bmp, 0, 0);
+  const data = ctx.getImageData(0, 0, c.width, c.height).data;
+  let out = '';
+  for (let i = 0; i < data.length; i += 8192) out += String.fromCharCode(...data.subarray(i, i + 8192));
+  return { width: c.width, height: c.height, rgba: btoa(out) };
+}
+
+/**
+ * Runs in the page: encodes a size² RGBA image (base64) as WebP, for its alpha chunk only.
+ * @param {{ rgba: string; size: number }} arg
+ * @returns {Promise<string>} the WebP's bytes, base64
+ */
+async function alphaWebpInPage({ rgba, size }) {
+  const bin = atob(rgba);
+  const img = new ImageData(size, size);
+  for (let i = 0; i < bin.length; i++) img.data[i] = bin.charCodeAt(i);
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  /** @type {CanvasRenderingContext2D} */ (c.getContext('2d')).putImageData(img, 0, 0);
+  const blob = await new Promise((res) => { c.toBlob(res, 'image/webp', 0.9); });
+  if (!(blob instanceof Blob) || blob.type !== 'image/webp') throw new Error('this browser cannot encode WebP');
+  const buf = new Uint8Array(await blob.arrayBuffer());
+  let out = '';
+  for (let i = 0; i < buf.length; i += 8192) out += String.fromCharCode(...buf.subarray(i, i + 8192));
+  return btoa(out);
+}
+
+/**
+ * Writes the water mask of each patch into its file: decodes the patch's colour (any alpha it
+ * already has taken out first, so a rerun starts from the same pixels), works out the mask with
+ * its settings, has the browser encode it as a WebP alpha chunk, splices that chunk in, and checks
+ * the result decodes with exactly that alpha and the same colour on its land.
+ * @param {readonly { id: LandmarkId; bytes: Uint8Array }[]} patches
+ * @returns {Promise<{ bytes: Uint8Array; mask: PatchMask }[]>}
+ */
+async function maskAll(patches) {
+  const { chromium } = await import('@playwright/test');
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<!DOCTYPE html><title>mask</title>');
+    const pixels = async (/** @type {Uint8Array} */ file) => {
+      const r = await page.evaluate(pixelsInPage, { b64: Buffer.from(file).toString('base64') });
+      if (r.width !== SIZE || r.height !== SIZE) throw new Error(`bake-patches: the patch decodes as ${r.width} x ${r.height}, not ${SIZE} x ${SIZE}`);
+      return new Uint8Array(Buffer.from(r.rgba, 'base64'));
+    };
+    /** @type {{ bytes: Uint8Array; mask: PatchMask }[]} */
+    const out = [];
+    for (const { id, bytes } of patches) {
+      const colour = withoutAlpha(bytes);
+      const spec = MASK_SPECS[id];
+      if (spec.method === 'none') {
+        out.push({ bytes: colour, mask: { method: 'none', waterShare: 0 } });
+        continue;
+      }
+      const rgba = await pixels(colour);
+      const alpha = waterMask(rgba, SIZE, spec);
+      const withMask = Uint8Array.from(rgba);
+      for (let i = 0; i < alpha.length; i++) withMask[i * 4 + 3] = alpha[i] ?? 255;
+      const helper = Buffer.from(await page.evaluate(alphaWebpInPage, { rgba: Buffer.from(withMask).toString('base64'), size: SIZE }), 'base64');
+      const alph = webpChunks(helper).find((c) => c.fourcc === 'ALPH');
+      if (!alph) throw new Error(`bake-patches: ${id}: the browser's WebP has no alpha chunk`);
+      const file = withAlpha(colour, alph.data);
+      const back = await pixels(file);
+      for (let i = 0; i < alpha.length; i++) {
+        if (back[i * 4 + 3] !== alpha[i]) throw new Error(`bake-patches: ${id}: pixel ${i} decodes with alpha ${back[i * 4 + 3]}, not the mask's ${alpha[i]}`);
+        if (alpha[i] === 255 && [0, 1, 2].some((c) => back[i * 4 + c] !== rgba[i * 4 + c])) throw new Error(`bake-patches: ${id}: pixel ${i}'s colour changed`);
+      }
+      if (file.length > MAX_BYTES) throw new Error(`bake-patches: ${id}: ${file.length} bytes with its mask, over ${MAX_BYTES}`);
+      out.push({ bytes: file, mask: { method: spec.method, params: spec.params, waterShare: waterShare(alpha) } });
+    }
+    return out;
+  } finally {
+    await browser.close();
+  }
+}
+
 // ---- the command line ---------------------------------------------------------------------
 
 /**
@@ -314,16 +420,31 @@ async function main() {
   };
   const worldOf = (/** @type {import('../types/contracts.js').PatchSlot} */ s) => ({ x0: s.x - s.halfSize, z0: s.z - s.halfSize, x1: s.x + s.halfSize, z1: s.z + s.halfSize });
   const args = process.argv.slice(2);
-  if (args.length === 0) throw new Error('usage: node tools/bake-patches.mjs <job.json>... | --placeholders');
+  if (args.length === 0) throw new Error('usage: node tools/bake-patches.mjs <job.json>... | --placeholders | --mask');
+  if (args[0] === '--mask') {
+    const real = PATCH_SLOTS.flatMap((s) => { const r = records.get(s.landmarkId); return r && !r.placeholder ? [r] : []; });
+    const masked = await maskAll(real.map((r) => ({ id: r.landmarkId, bytes: readFileSync(join(ROOT, r.src)) })));
+    for (const [i, r] of real.entries()) {
+      const m = masked[i];
+      if (!m) throw new Error('bake-patches: missing output');
+      writeFileSync(join(ROOT, r.src), m.bytes);
+      records.set(r.landmarkId, { ...r, mask: m.mask });
+      console.log(`${r.landmarkId}: ${m.bytes.length} bytes, mask ${m.mask.method}, ${m.mask.waterShare}% water`);
+    }
+    const ordered = PATCH_SLOTS.map((s) => records.get(s.landmarkId)).filter((r) => r !== undefined);
+    writeFileSync(manifestPath, sourcesModule(ordered));
+    console.log(`wrote ${manifestPath.slice(ROOT.length + 1)} (${ordered.length} records)`);
+    return;
+  }
 
-  /** @type {{ id: LandmarkId; drawing: Drawing; record: () => PatchRecord }[]} */
+  /** @type {{ id: LandmarkId; drawing: Drawing; record: (mask: PatchMask) => PatchRecord }[]} */
   const work = [];
   if (args[0] === '--placeholders') {
     for (const s of PATCH_SLOTS) {
       if (records.get(s.landmarkId)?.placeholder === false) continue; // never replace a real patch
       work.push({
         id: s.landmarkId, drawing: { kind: 'placeholder', label: s.landmarkId },
-        record: () => ({ landmarkId: s.landmarkId, src: `assets/patches/${s.landmarkId}.webp`, placeholder: true, world: worldOf(s), source: null }),
+        record: (mask) => ({ landmarkId: s.landmarkId, src: `assets/patches/${s.landmarkId}.webp`, placeholder: true, world: worldOf(s), source: null, mask }),
       });
     }
   } else {
@@ -343,18 +464,23 @@ async function main() {
       const source = { ...job.source, bounds: crop };
       work.push({
         id: job.landmarkId, drawing: { kind: 'crop', dataBase64: data.toString('base64'), mime, rect },
-        record: () => ({ landmarkId: job.landmarkId, src: `assets/patches/${job.landmarkId}.webp`, placeholder: false, world: worldOf(slot), source }),
+        record: (mask) => ({ landmarkId: job.landmarkId, src: `assets/patches/${job.landmarkId}.webp`, placeholder: false, world: worldOf(slot), source, mask }),
       });
     }
   }
   const encoded = await encodeAll(work.map((w) => w.drawing));
+  // A placeholder is no photo: it gets no mask. A real patch gets its water mask (MASK_SPECS).
+  const real = work.flatMap((w, i) => (w.drawing.kind === 'crop' ? [{ id: w.id, bytes: /** @type {{ bytes: Buffer }} */ (encoded[i]).bytes }] : []));
+  const masked = await maskAll(real);
   mkdirSync(join(ROOT, 'assets/patches'), { recursive: true });
   for (const [i, w] of work.entries()) {
     const e = encoded[i];
     if (!e) throw new Error('bake-patches: missing output');
-    writeFileSync(join(ROOT, 'assets/patches', `${w.id}.webp`), e.bytes);
-    records.set(w.id, w.record());
-    console.log(`${w.id}: ${e.bytes.length} bytes, WebP quality ${e.quality.toFixed(2)}${w.drawing.kind === 'placeholder' ? ' (PLACEHOLDER)' : ''}`);
+    const m = w.drawing.kind === 'crop' ? masked[real.findIndex((r) => r.id === w.id)] : { bytes: e.bytes, mask: /** @type {PatchMask} */ ({ method: 'none', waterShare: 0 }) };
+    if (!m) throw new Error('bake-patches: missing mask');
+    writeFileSync(join(ROOT, 'assets/patches', `${w.id}.webp`), m.bytes);
+    records.set(w.id, w.record(m.mask));
+    console.log(`${w.id}: ${m.bytes.length} bytes, WebP quality ${e.quality.toFixed(2)}, mask ${m.mask.method} (${m.mask.waterShare}% water)${w.drawing.kind === 'placeholder' ? ' (PLACEHOLDER)' : ''}`);
   }
   const ordered = PATCH_SLOTS.map((s) => records.get(s.landmarkId)).filter((r) => r !== undefined);
   writeFileSync(manifestPath, sourcesModule(ordered));

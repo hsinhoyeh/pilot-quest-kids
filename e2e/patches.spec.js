@@ -274,7 +274,7 @@ test('over the Statue of Liberty slot (low tier): on game land the photo\'s land
     const layer = await loadPatch('assets/patches/liberty.webp', window);
     if (!layer) throw new Error('the liberty patch did not load');
     // The painted map: one field green (0x6f9447), so whatever is not that colour is the photo.
-    const MAP = [0x6f, 0x94, 0x47];
+    const MAP = /** @type {const} */ ([0x6f, 0x94, 0x47]);
     const map = new Uint8Array(1024 * 1024 * 4);
     for (let i = 0; i < map.length; i += 4) map.set(MAP, i);
     const ground = buildGroundMaterial({ size: 1024, metresPerTexel: 24000 / 1024, data: map }, new Uint8Array(256 * 256 * 4), 'low');

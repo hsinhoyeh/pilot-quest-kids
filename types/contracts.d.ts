@@ -285,7 +285,19 @@ export interface PatchRecord {
   readonly placeholder: boolean; // true: made locally, not a photo; never drawn outside ?test=1, never credited
   readonly world: WorldSquare; // the landmark's patch slot
   readonly source: PatchSource | null; // null exactly when placeholder
+  readonly mask: PatchMask; // the photo-water mask in the file's alpha channel (#351)
 }
+/** The water classifier's settings (tools/water-mask.mjs, method 'colour-smooth-v1'). */
+export interface PatchWaterParams {
+  readonly lumMin: number; readonly lumMax: number; // water's brightness range, the mean of R, G and B
+  readonly blueRed: number; // least (B + 1) / (R + 1)
+  readonly smoothMax: number; // largest 5 x 5 standard deviation of that mean for a seed
+  readonly minArea: number; readonly grow: number; readonly holeMax: number; // pixels, steps, pixels
+}
+/** How a patch's alpha was made: 0 photo water, 255 photo land; waterShare is the mean of 1 - alpha / 255, in percent. */
+export type PatchMask =
+  | { readonly method: 'colour-smooth-v1'; readonly params: PatchWaterParams; readonly waterShare: number }
+  | { readonly method: 'none'; readonly waterShare: 0 }; // no water in the photo: the file has no alpha (all land)
 /** What the ground draws in one patch slot (map look design, the P1 seam). */
 export interface GroundPatch { readonly slotId: LandmarkId; readonly src: string; readonly credit: string }
 

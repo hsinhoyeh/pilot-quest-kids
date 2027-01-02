@@ -15,16 +15,18 @@ export const PATCH_TEXELS = 256;
 /**
  * The patch's share of the ground colour at (x, z): 1 inside the slot, fading to 0 over the last
  * PATCH_FADE metres to its edge (smoothstep on the larger of the two offsets, so the fade is
- * square like the slot), 0 outside it.
+ * square like the slot), 0 outside it; times `land`, the photo's land share there (its water
+ * mask, #351: the patch's alpha over 255), so it is 0 where the photo shows water.
  * @param {PatchSlot} slot
  * @param {number} x
  * @param {number} z
+ * @param {number} [land] 0 photo water .. 1 photo land; 1 when left out
  * @returns {number}
  */
-export function patchWeight(slot, x, z) {
+export function patchWeight(slot, x, z, land = 1) {
   const d = Math.max(Math.abs(x - slot.x), Math.abs(z - slot.z));
   const t = Math.min(1, Math.max(0, (d - (slot.halfSize - PATCH_FADE)) / PATCH_FADE));
-  return 1 - t * t * (3 - 2 * t);
+  return (1 - t * t * (3 - 2 * t)) * land;
 }
 
 /**

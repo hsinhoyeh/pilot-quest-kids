@@ -49,8 +49,8 @@ test('water mask: 0 over a smooth dark blue body, 255 over bright land, the shor
   const a = waterMask(img, N, SPEC);
   assert.equal(a.length, N * N);
   const at = (/** @type {number} */ x, /** @type {number} */ y) => a[y * N + x];
-  for (const [x, y] of [[5, 5], [0, 0], [16, 60], [29, 20]]) assert.equal(at(x, y), 0, `water at (${x}, ${y})`);
-  for (const [x, y] of [[50, 5], [63, 63], [34, 20]]) assert.equal(at(x, y), 255, `land at (${x}, ${y})`);
+  for (const [x, y] of /** @type {[number, number][]} */ ([[5, 5], [0, 0], [16, 60], [29, 20]])) assert.equal(at(x, y), 0, `water at (${x}, ${y})`);
+  for (const [x, y] of /** @type {[number, number][]} */ ([[50, 5], [63, 63], [34, 20]])) assert.equal(at(x, y), 255, `land at (${x}, ${y})`);
   // The shore: seeds reach x = 29 (the last whose 5 x 5 window is all water); growing 2 steps by colour takes x = 30 and 31.
   assert.equal(at(31, 20), Math.round((255 * 3) / 9), 'the last water column: 3 of its 9 box pixels are land');
   assert.equal(at(32, 20), Math.round((255 * 6) / 9), 'the first land column: 3 of its 9 box pixels are water');
@@ -63,7 +63,7 @@ test('water mask: rough dark ground (a city\'s shadows) stays land; \'none\' is 
   assert.ok(waterMask(rough, N, SPEC).every((v) => v === 255));
   assert.ok(waterMask(image(() => WATER), N, { method: 'none' }).every((v) => v === 255));
   assert.ok(waterMask(image(() => WATER), N, SPEC).every((v) => v === 0), 'the same colour, smooth: all water');
-  assert.throws(() => waterMask(new Uint8Array(10), N, SPEC), /4096/);
+  assert.throws(() => waterMask(new Uint8Array(10), N, SPEC), /16384/); // 64² x 4 bytes
 });
 
 test('water share: the mean of 1 - alpha / 255, in percent to one decimal', () => {
@@ -87,6 +87,7 @@ test('alpha splice: the ALPH chunk goes in just before the VP8 chunk, the VP8X a
   assert.deepEqual(after.map((c) => c.fourcc), [...names.slice(0, vp8), 'ALPH', ...names.slice(vp8)]);
   assert.deepEqual([...(after.find((c) => c.fourcc === 'ALPH')?.data ?? [])], [1, 2, 3]);
   for (const c of before) {
+    /** @type {Uint8Array | undefined} */
     const d = after.find((k) => k.fourcc === c.fourcc)?.data;
     assert.ok(d, c.fourcc);
     if (c.fourcc === 'VP8X') {
