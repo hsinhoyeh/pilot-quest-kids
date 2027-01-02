@@ -199,7 +199,7 @@ function endPoints(id, deg) {
 
 /**
  * The town `back` metres before the road's end, its street grid turned to the road there
- * (a heading, radians clockwise from north) and its size seeded by the landmark.
+ * (radians from +x, east, towards +z, north, along the direction of travel) and its size seeded by the landmark.
  * @param {readonly Point[]} points
  * @param {LandmarkId} landmarkId
  * @param {number} back
@@ -215,7 +215,7 @@ function townOn(points, landmarkId, back) {
     const len = Math.hypot(bx - ax, bz - az);
     if (left <= len || i === 1) {
       const t = left / len;
-      return { landmarkId, x: bx + (ax - bx) * t, z: bz + (az - bz) * t, r, angle: Math.atan2(bx - ax, bz - az) };
+      return { landmarkId, x: bx + (ax - bx) * t, z: bz + (az - bz) * t, r, angle: Math.atan2(bz - az, bx - ax) };
     }
     left -= len;
     i--;
