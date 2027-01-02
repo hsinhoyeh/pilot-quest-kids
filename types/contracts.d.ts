@@ -49,7 +49,7 @@ export interface WorldQuery {
   heightAt(x: number, z: number): number;
   runwayAt(x: number, z: number): { readonly along: number; readonly across: number } | null;
   readonly halfSize: number;
-  /** The highest ground anywhere in the world, in metres. Lets a reset clear every hill, not just the one under the plane. */
+  /** No ground is higher than this, in metres: a safe upper bound, not the real maximum. Lets a reset clear every hill, not just the one under the plane. */
   readonly maxHeight: number;
   /** True where the ground lies below the water surface: open sea a ship can sail on (#67). */
   isWater(x: number, z: number): boolean;
@@ -260,7 +260,7 @@ export interface GroundLayout {
   readonly roads: readonly Road[]; readonly river: River; readonly towns: readonly Town[];
   readonly keepOuts: readonly KeepOut[]; readonly patchSlots: readonly PatchSlot[];
 }
-export interface GroundImage { readonly size: number; readonly metresPerTexel: number; readonly data: Uint8Array } // RGBA8, row 0 south
+export interface GroundImage { readonly size: number; readonly metresPerTexel: number; readonly data: Uint8Array<ArrayBuffer> } // RGBA8, row 0 south
 
 // ---- cockpit dashboard (docs/architecture/cockpit-dashboard.md) ----
 export type GaugeKind = GaugeReading['kind'];           // 'speed' | 'altitude'
