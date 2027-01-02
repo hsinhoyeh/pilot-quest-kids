@@ -278,7 +278,8 @@ const wrapDeg = (deg) => ((((deg + 180) % 360) + 360) % 360) - 180;
 async function drawnBearing(page, mark) {
   const el = page.locator(`#dashboard .dash-mark[data-mark="${mark}"]`);
   await expect(el).toHaveAttribute('data-highlighted', 'true');
-  await expect(el).toBeVisible();
+  // Not toBeVisible(): a bar is a line, and a line lying level or upright has a box of no size.
+  await expect(el).toHaveAttribute('visibility', 'visible');
   await expect(page.locator('#dashboard .dash-mark[data-highlighted="true"][visibility="visible"]'), 'one highlight').toHaveCount(1);
   const at = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(await el.getAttribute('transform') ?? '');
   expect(at, `${mark} is placed`).not.toBeNull();
@@ -392,7 +393,7 @@ test('the bridge radar highlights the target dock where it is', async ({ page },
     const truth = ((Math.atan2(dock.x - pos.x, dock.z - pos.z) - heading) * 180) / Math.PI;
     // 3°: a dock pinned to the rim or near the centre sits on the radar's 1/128 steps.
     expect(Math.abs(wrapDeg((await drawnBearing(page, `dock:${target}`)) - truth))).toBeLessThanOrEqual(3);
-    await expect(page.locator('#dashboard .dash-mark[data-mark="harbor"]')).toBeVisible();
+    await expect(page.locator('#dashboard .dash-mark[data-mark="harbor"]')).toHaveAttribute('visibility', 'visible');
     await expect(page.locator('#dashboard .dash-coast'), 'the coastline is drawn').toHaveAttribute('d', /^M/);
     await shoot(page, info, `${i + 1}-dock-highlighted`);
   }
