@@ -60,12 +60,13 @@ const TOP_SPEED = Object.freeze({ ship: 16, ferry: 18, container: 16, tug: 16, t
 const runSteps = (top) => Math.ceil(15000 * Math.max(1, 16 / top));
 
 /**
- * Seconds the escape from the end of a fuzz run may take: 180 s, and for a ship slower than
- * 16 m/s the time in which it covers the same distance.
+ * Seconds the escape from the end of a fuzz run may take: 60 s at 16 m/s and above, and for a
+ * slower ship the time in which it covers the same distance (#257; it was 180 s with the rudder
+ * held centred).
  * @param {number} top m/s
  * @returns {number}
  */
-const escapeSeconds = (top) => 180 * Math.max(1, 16 / top);
+const escapeSeconds = (top) => 60 * Math.max(1, 16 / top);
 
 /**
  * What one model's fuzz counted across its seeds: the totals the "not vacuous" floors read, and
@@ -255,20 +256,29 @@ function fuzzRun(ship, id, seed, counts, limits) {
   return { s, bumps };
 }
 
+/** @param {ShipState} s @returns {number} rudder toward the nearest world edge: out to sea */
+function seaward(s) {
+  const { x, z } = s.pos;
+  const out = Math.abs(x) > Math.abs(z) ? Math.atan2(Math.sign(x), 0) : Math.atan2(0, Math.sign(z));
+  let err = out - s.heading;
+  err -= 2 * Math.PI * Math.round(err / (2 * Math.PI));
+  return Math.max(-1, Math.min(1, err * 2));
+}
+
 /**
- * Full ahead from `s`, a reset in place on any bump, until the ship is in open water (200 m
+ * Full ahead from `s`, steering out to sea as a child would (#257: with the rudder held centred a
+ * ship could bump to and fro along the coast beside the docks, and never be 200 m clear), a reset in place on any bump, until the ship is in open water (200 m
  * clear all round) more than 100 m from where it began, or the model's escape time is up.
  * @param {ShipModule} ship
  * @param {string} id
  * @param {ShipState} s
  * @param {Limits} limits
- * @param {(s: ShipState) => number} rudder
  * @returns {boolean} it reached open water
  */
-function escapes(ship, id, s, limits, rudder) {
+function escapes(ship, id, s, limits) {
   const from = s.pos;
   for (let i = 0; i < escapeSeconds(limits.top ?? NaN) / DT; i++) {
-    const out = ship.step(s, { ...NEUTRAL_INPUT, throttle: 1, bank: rudder(s) }, { world: WORLD, dt: DT });
+    const out = ship.step(s, { ...NEUTRAL_INPUT, throttle: 1, bank: seaward(s) }, { world: WORLD, dt: DT });
     s = out.events.some((e) => e.type === 'bump') ? ship.resetAfterBump(out.state, 'none', WORLD) : out.state;
     check(s, `escape step ${i}`, id, limits);
     if (openWater(s.pos.x, s.pos.z, 200) && Math.hypot(s.pos.x - from.x, s.pos.z - from.z) > 100) return true;
@@ -280,17 +290,31 @@ test('the time budget scales with the top speed, and no ship, however fast, runs
   assert.equal(runSteps(16), 15000);
   assert.equal(runSteps(18), 15000);
   assert.equal(runSteps(8), 30000);
-  assert.equal(escapeSeconds(16), 180);
-  assert.equal(escapeSeconds(18), 180);
-  assert.equal(escapeSeconds(8), 360);
+  assert.equal(escapeSeconds(16), 60);
+  assert.equal(escapeSeconds(18), 60);
+  assert.equal(escapeSeconds(8), 120);
+});
+
+test('the escape check steers out to sea, toward the nearest world edge, and gives a trapped ship its time limit and no more (#257)', () => {
+  /** @type {number[]} */
+  const banks = [];
+  /** A ship that never moves, whatever the helm says: a real trap. @type {ShipModule} */
+  const trapped = { ...SHIP_DEFAULT, step: (state, input) => { banks.push(input.bank); return { state, events: [] }; } };
+  // West coast, heading north: the nearest edge is west, a quarter turn to port.
+  const s = SHIP_DEFAULT.spawn({ pos: { x: -11500, y: WATER_LEVEL, z: 0 }, heading: 0, airborne: false });
+  const limits = { hull: hullOf('ship'), top: 16 };
+  assert.equal(escapes(trapped, 'ship', s, limits), false);
+  assert.equal(banks.length, Math.ceil(60 / DT));
+  assert.notEqual(seaward(s), 0);
+  assert.ok(banks.every((bank) => bank === seaward(s)), 'every step steers out to sea');
 });
 
 for (const { id, mod: ship } of SHIP_MODELS) for (let seed = 1; seed <= 12; seed++) {
   test(`${id === 'ship' ? '' : `${id}: `}fuzz seed ${seed}: random helm never leaves the world, never grounds, never gets stuck`, () => {
     const limits = { hull: hullOf(id), top: TOP_SPEED[id] };
     const { s, bumps } = fuzzRun(ship, id, seed, countsOf(id), limits);
-    // Not stuck: full ahead, rudder centred, reset in place on any bump, reaches open water.
-    assert.ok(escapes(ship, id, s, limits, () => 0), `reached open water from (${s.pos.x.toFixed(0)}, ${s.pos.z.toFixed(0)}) after ${bumps} bumps`);
+    // Not stuck: full ahead, steering out to sea, reset in place on any bump, reaches open water.
+    assert.ok(escapes(ship, id, s, limits), `reached open water from (${s.pos.x.toFixed(0)}, ${s.pos.z.toFixed(0)}) after ${bumps} bumps`);
   });
 }
 
@@ -325,18 +349,8 @@ const PROBES = [
   { id: 'tug with steerFloor 0.35 on a 17 x 6 hull', spec: TUG, feel: { steerFloor: 0.35 }, size: [17, 6], top: 16 },
 ];
 
-/** @param {ShipState} s @returns {number} rudder toward the nearest world edge: out to sea */
-function seaward(s) {
-  const { x, z } = s.pos;
-  const out = Math.abs(x) > Math.abs(z) ? Math.atan2(Math.sign(x), 0) : Math.atan2(0, Math.sign(z));
-  let err = out - s.heading;
-  err -= 2 * Math.PI * Math.round(err / (2 * Math.PI));
-  return Math.max(-1, Math.min(1, err * 2));
-}
-
 // A slower model still meets the shore in every seed, by the same floor. And no reset traps a
-// small hull beside the docks: with the rudder centred it may bump to and fro along the coast
-// there, but steering out to sea always gets it clear.
+// small hull beside the docks: steering out to sea always gets it clear.
 for (const { id, spec, feel, size: [L, B], top } of PROBES) {
   test(`probe, ${id}: every seed meets the shore, and steering out to sea always reaches open water`, () => {
     const ship = createShip(SHIP_PADS, { ...spec, feel: { ...spec.feel, ...feel }, hull: { halfLength: L, halfBeam: B } }, SHIP_GUIDANCE);
@@ -345,7 +359,7 @@ for (const { id, spec, feel, size: [L, B], top } of PROBES) {
     for (let seed = 1; seed <= 12; seed++) {
       const { s, bumps } = fuzzRun(ship, id, seed, counts, limits);
       assert.ok(bumps >= MIN_BUMPS, `seed ${seed}: ${bumps} bumps, floor ${MIN_BUMPS}`);
-      assert.ok(escapes(ship, id, s, limits, seaward), `seed ${seed}: reached open water from (${s.pos.x.toFixed(0)}, ${s.pos.z.toFixed(0)})`);
+      assert.ok(escapes(ship, id, s, limits), `seed ${seed}: reached open water from (${s.pos.x.toFixed(0)}, ${s.pos.z.toFixed(0)})`);
     }
   });
 }
