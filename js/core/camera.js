@@ -101,20 +101,6 @@ export function defaultView(vehicleId) {
 }
 
 /**
- * The radius of the smallest sphere round the local origin that holds the bounds.
- * @param {CameraOffsets['bounds']} bounds
- * @returns {number}
- */
-export function boundsRadius(bounds) {
-  const { min, max } = bounds;
-  return Math.hypot(
-    Math.max(Math.abs(min.x), Math.abs(max.x)),
-    Math.max(Math.abs(min.y), Math.abs(max.y)),
-    Math.max(Math.abs(min.z), Math.abs(max.z)),
-  );
-}
-
-/**
  * A vector in the vehicle's local frame turned into the world (sim axes), the way three turns
  * a child of the vehicle group: Euler order YXZ with (pitch, -heading, -bank), z flipped.
  * @param {Vec3} v
