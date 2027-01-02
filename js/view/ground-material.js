@@ -15,12 +15,15 @@
 // the nearest slot (the larger of the two offsets), weighs it as patchWeight does (1 inside, a
 // 150 m smoothstep fade to the slot's edge, 0 outside; js/world/ground-patches.js) times the
 // slot's on flag, and mixes the patch in; nothing below the waterline, so the coast keeps the
-// map's colour. Both tiers draw the patches; the tier swap only sets their anisotropy.
+// map's colour. Both tiers draw the patches. The low tier uploads each layer at 128² (the 2 x 2 box
+// average, downsample2x: the 256² layer's first mip, as its map is the high map's first mip); the
+// 256² layers are kept, so the swap back to high uploads them again.
 
 import * as THREE from 'three';
 import { PATCH_SLOTS } from '../world/ground-layout.js';
 import { PATCH_FADE, PATCH_TEXELS } from '../world/ground-patches.js';
 import { WATER_LEVEL } from '../world/terrain.js';
+import { downsample2x } from './ground-paint.js';
 import { TIERS } from './quality.js';
 
 /** @typedef {import('../../types/contracts.js').GroundImage} GroundImage */
@@ -98,6 +101,8 @@ export function buildGroundMaterial(image, detail, tier, maxAnisotropy = Infinit
   let mapSize = 0;
   /** @type {THREE.DataArrayTexture | null} */
   let patchTex = null;
+  /** @type {readonly (Uint8Array<ArrayBuffer> | null)[]} the 256² layers as given, one per slot */
+  let patchLayers = [];
   const uniforms = {
     uDetail: { value: /** @type {THREE.Texture | null} */ (null) }, uDetailOn: { value: 0 }, uDetailOrigin: { value: new THREE.Vector2() },
     uPatches: { value: /** @type {THREE.DataArrayTexture | null} */ (null) },
@@ -164,6 +169,39 @@ varying vec2 vPatchXZ;`)
       }`);
   };
 
+  /**
+   * (Re)builds the patch texture from patchLayers at the shown tier's size: 256² in the high tier,
+   * halved with the map (downsample2x) in the low tier. Disposes the texture it replaces.
+   */
+  const uploadPatches = () => {
+    patchTex?.dispose();
+    patchTex = null;
+    if (patchLayers.some((l) => l) && shown) {
+      const n = (PATCH_TEXELS * TIERS[shown].groundMap) / TIERS.high.groundMap;
+      const bytes = n * n * 4;
+      const data = new Uint8Array(bytes * slots);
+      for (const [i, l] of patchLayers.entries()) {
+        if (!l) continue;
+        data.set(n === PATCH_TEXELS ? l : downsample2x({ size: PATCH_TEXELS, metresPerTexel: 1, data: l }).data, i * bytes);
+      }
+      const tex = new THREE.DataArrayTexture(data, n, n, slots);
+      tex.format = THREE.RGBAFormat;
+      tex.type = THREE.UnsignedByteType;
+      tex.generateMipmaps = true;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.wrapS = THREE.ClampToEdgeWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.anisotropy = anisotropy;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.flipY = false;
+      tex.needsUpdate = true;
+      patchTex = tex;
+    }
+    uniforms.uPatches.value = patchTex;
+    for (let i = 0; i < slots; i++) uniforms.uPatchOn.value[i] = patchLayers[i] ? 1 : 0;
+  };
+
   /** @type {GroundMaterial['setTier']} */
   const setTier = (img, t) => {
     if (t === shown) return;
@@ -176,14 +214,11 @@ varying vec2 vPatchXZ;`)
     material.map = map;
     detailTex?.dispose();
     detailTex = cfg.groundDetail ? texture(detail, DETAIL_SIZE, anisotropy, THREE.RepeatWrapping) : null;
-    if (patchTex) {
-      patchTex.anisotropy = anisotropy;
-      patchTex.needsUpdate = true;
-    }
     uniforms.uDetail.value = detailTex;
     uniforms.uDetailOn.value = detailTex ? 1 : 0;
     mapSize = img.size;
     shown = t;
+    uploadPatches();
   };
   setTier(image, tier);
   return {
@@ -197,31 +232,11 @@ varying vec2 vPatchXZ;`)
     setPatches(layers) {
       if (layers.length !== slots) throw new Error(`ground material: ${slots} patch layers expected (one per slot), got ${layers.length}`);
       const bytes = PATCH_TEXELS * PATCH_TEXELS * 4;
-      const data = new Uint8Array(bytes * slots);
       for (const [i, l] of layers.entries()) {
-        if (!l) continue;
-        if (l.length !== bytes) throw new Error(`ground material: patch layer ${i} has ${l.length} bytes, expected ${bytes} (256² RGBA)`);
-        data.set(l, i * bytes);
+        if (l && l.length !== bytes) throw new Error(`ground material: patch layer ${i} has ${l.length} bytes, expected ${bytes} (256² RGBA)`);
       }
-      patchTex?.dispose();
-      patchTex = null;
-      if (layers.some((l) => l)) {
-        const tex = new THREE.DataArrayTexture(data, PATCH_TEXELS, PATCH_TEXELS, slots);
-        tex.format = THREE.RGBAFormat;
-        tex.type = THREE.UnsignedByteType;
-        tex.generateMipmaps = true;
-        tex.minFilter = THREE.LinearMipmapLinearFilter;
-        tex.magFilter = THREE.LinearFilter;
-        tex.wrapS = THREE.ClampToEdgeWrapping;
-        tex.wrapT = THREE.ClampToEdgeWrapping;
-        tex.anisotropy = anisotropy;
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.flipY = false;
-        tex.needsUpdate = true;
-        patchTex = tex;
-      }
-      uniforms.uPatches.value = patchTex;
-      for (const [i, l] of layers.entries()) uniforms.uPatchOn.value[i] = l ? 1 : 0;
+      patchLayers = [...layers];
+      uploadPatches();
     },
     patches: () => uniforms.uPatchOn.value.reduce((n, on) => n + (on > 0 ? 1 : 0), 0),
   };

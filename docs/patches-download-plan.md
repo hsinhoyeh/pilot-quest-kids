@@ -1,6 +1,7 @@
 # Download record: landmark photo patches (#55)
 
-**Status:** done on 2027-01-02. The owner approved the plan on 2027-01-02 (recorded on #55): 8 catalogue searches, then one 2 km window per landmark from a public Sentinel-2 true-colour file, under about 100 MB in total. Landsat 8/9 was allowed as a fallback only if it needed no login, account or payment; it was not needed. NAIP and EOX cloudless were not approved and were not used. The Great Wall patch shows Badaling.
+**Status:** done on 2027-01-02. The owner approved the plan on 2027-01-02 (recorded on #55): 8 catalogue searches, then one 2 km window per landmark from a public Sentinel-2 true-colour file, under about 100 MB in total. Landsat 8/9 was allowed as a fallback only if it needed no login, account or payment; it was not needed. NAIP and EOX cloudless were not approved for this round and were not used. The Great Wall patch shows Badaling.
+**Sources:** this round used only Sentinel-2. NAIP (Statue of Liberty only) and the EOX Sentinel-2 cloudless 2016 mosaic remain allowed by the standing decision (docs/product/map-look.md, Decided); the "not approved" above applied only to this round of downloads (owner, recorded on #55).
 **Decision it follows:** docs/product/map-look.md, Decided (owner, 2027-01-02).
 **Budget it fits:** 8 patches, 256 x 256 WebP, at most 20 KB each and 160 KB in total (test/patch-budget.test.js).
 
@@ -34,3 +35,25 @@ Every file is `https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-
 | Big Ben (`bigben`) | 51.5007 N, 0.1246 W | S2C_30UXC_20260525_0_L2A | 2026-05-25 | 0.002 | 1 | 2.7 MB | 17.1 KB |
 
 **Total downloaded:** 28.4 MB of window reads for the 8 scenes used, plus 1.9 MB for the replaced Fuji scene, 3.9 MB of catalogue answers, a 64 KB header probe and the 113 KB terms PDF: about 34.4 MB. The patches add up to 113.2 KB.
+
+## The same windows with GDAL (not run)
+
+These commands were **not run**: GDAL could not be installed on the build machine. They are what `tools/fetch-sentinel-window.mjs` does: a north-up EPSG:4326 window 2.2 km square round the landmark (`cropBounds(centre, 1100)` in `tools/bake-patches.mjs`), 512 x 512 pixels, bilinear. Each file's `<TCI.tif URL>` is its record's `source.url` in `js/world/patch-sources.js`. gdalwarp cannot write PNG directly, so it writes a GeoTIFF and gdal_translate turns it into the PNG:
+
+```sh
+gdalwarp -t_srs EPSG:4326 -te <west> <south> <east> <north> -ts 512 512 -r bilinear /vsicurl/<TCI.tif URL> <landmark>.tif
+gdal_translate -of PNG <landmark>.tif <landmark>.png
+```
+
+| Landmark | `-te` west south east north |
+|----------|-----------------------------|
+| `taipei101` | 121.553601 25.024070 121.575399 25.043930 |
+| `eiffel` | 2.279509 48.848509 2.309491 48.868291 |
+| `pyramids` | 31.122802 29.969277 31.145598 29.989123 |
+| `liberty` | -74.057513 40.679294 -74.031487 40.699106 |
+| `fuji` | 138.715297 35.350685 138.739503 35.370515 |
+| `greatwall` | 116.007050 40.349794 116.032950 40.369606 |
+| `sydney` | 151.203413 -33.866717 151.227187 -33.846883 |
+| `bigben` | -0.140441 51.490813 -0.108759 51.510587 |
+
+The job file's `inputBounds` are the same four numbers. GDAL's resampling kernel and edge handling may differ slightly from the script's, so the PNGs, and the baked patches, would be close but not byte-identical.
