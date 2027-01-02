@@ -12,7 +12,7 @@ register('./support/three-hook.js', import.meta.url);
 
 const THREE = await import('three');
 const { buildStage } = await import('../js/view/stage.js');
-const { buildGroundMaterial } = await import('../js/view/ground-material.js');
+const { PATCH_NEAR, buildGroundMaterial } = await import('../js/view/ground-material.js');
 const { groundImage } = await import('../js/view/ground-cache.js');
 const { paintDetail } = await import('../js/view/ground-detail.js');
 const { createPatchCache } = await import('../js/view/patch-cache.js');
@@ -165,6 +165,25 @@ test('material: the shader blends the nearest patch over the map with the 150 m 
   assert.match(sh.fragmentShader, /mix\(diffuseColor\.rgb, patchColor\.rgb, patchW\)/);
   // The patch goes in before the close-up detail, which then adds its grain on top.
   assert.ok(sh.fragmentShader.indexOf('patchColor') < sh.fragmentShader.indexOf('uDetailOn > 0.5'));
+});
+
+test('material: outside the slots the patch work is skipped: the vertex shader marks vertices within PATCH_NEAR of a switched-on slot, and the fragment shader runs the slot loop and the patch fetch only where that mark is above 0 (B5)', () => {
+  const sh = compile(buildGroundMaterial(groundImage('high'), paintDetail(256), 'high'));
+  assert.match(sh.vertexShader, /varying float vPatchNear;/);
+  assert.match(sh.vertexShader, /uniform vec3 uPatchSlot\[8\];/);
+  assert.match(sh.vertexShader, /uniform float uPatchOn\[8\];/);
+  assert.match(sh.vertexShader, new RegExp(`s\\.z \\+ ${PATCH_NEAR.toFixed(1).replace('.', '\\.')}`), 'the slot half-size widened by PATCH_NEAR');
+  const frag = sh.fragmentShader;
+  const gate = frag.indexOf('if (vPatchNear > 0.0) {');
+  assert.ok(gate > 0, 'the fragment work is behind the mark');
+  assert.ok(frag.indexOf('for (int i = 0;') > gate, 'the slot loop is inside it');
+  assert.ok(frag.indexOf('texture(uPatches') > gate, 'the patch fetch is inside it');
+  assert.equal((frag.match(/texture\(uPatches/g) ?? []).length, 1, 'no other patch fetch');
+});
+
+test('material: PATCH_NEAR covers the largest terrain triangle (a 24 km / 128 cell\'s diagonal, 265 m), so every triangle that reaches into a slot has all three corners marked', () => {
+  assert.ok(PATCH_NEAR >= (24000 / 128) * Math.SQRT2, `${PATCH_NEAR} m`);
+  assert.ok(PATCH_NEAR <= 400, 'and not much more, so little ground outside the slots pays for the patch');
 });
 
 test('material: both tiers draw the patches; the low tier uploads 128² layers (each the 2 x 2 box average of its 256² layer, the first mip), and switching back restores the 256² ones', () => {
