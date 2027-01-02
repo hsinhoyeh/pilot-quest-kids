@@ -29,3 +29,26 @@ export function webpSize(b) {
   }
   return null;
 }
+
+/**
+ * The chunks of a WebP file after its 12-byte RIFF header, in order: each chunk is a FourCC, a
+ * little-endian 32-bit payload size, the payload, and one pad byte when the size is odd. Null when
+ * the bytes are not a whole WebP file.
+ * @param {Uint8Array} b
+ * @returns {{ fourcc: string; data: Uint8Array }[] | null}
+ */
+export function webpChunkList(b) {
+  const ascii = (/** @type {number} */ at) => String.fromCharCode(...b.subarray(at, at + 4));
+  const u32 = (/** @type {number} */ at) => ((b[at] ?? 0) | ((b[at + 1] ?? 0) << 8) | ((b[at + 2] ?? 0) << 16) | ((b[at + 3] ?? 0) << 24)) >>> 0;
+  if (b.length < 12 || ascii(0) !== 'RIFF' || ascii(8) !== 'WEBP' || u32(4) + 8 !== b.length) return null;
+  /** @type {{ fourcc: string; data: Uint8Array }[]} */
+  const out = [];
+  let at = 12;
+  while (at < b.length) {
+    const size = u32(at + 4);
+    if (at + 8 + size > b.length) return null;
+    out.push({ fourcc: ascii(at), data: b.subarray(at + 8, at + 8 + size) });
+    at += 8 + size + (size & 1);
+  }
+  return out;
+}

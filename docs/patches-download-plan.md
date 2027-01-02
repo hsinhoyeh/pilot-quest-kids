@@ -1,6 +1,7 @@
 # Download record: landmark photo patches (#55)
 
 **Status:** done on 2027-01-02. The owner approved the plan on 2027-01-02 (recorded on #55): 8 catalogue searches, then one 2 km window per landmark from a public Sentinel-2 true-colour file, under about 100 MB in total. Landsat 8/9 was allowed as a fallback only if it needed no login, account or payment; it was not needed. NAIP and EOX cloudless were not approved for this round and were not used. The Great Wall patch shows Badaling.
+**Water mask (#351):** the water mask in each patch's alpha was made later from the committed 256 x 256 patches themselves (`node tools/bake-patches.mjs --mask`); nothing was downloaded for it.
 **Sources:** this round used only Sentinel-2. NAIP (Statue of Liberty only) and the EOX Sentinel-2 cloudless 2016 mosaic remain allowed by the standing decision (docs/product/map-look.md, Decided); the "not approved" above applied only to this round of downloads (owner, recorded on #55).
 **Decision it follows:** docs/product/map-look.md, Decided (owner, 2027-01-02).
 **Budget it fits:** 8 patches, 256 x 256 WebP, at most 20 KB each and 160 KB in total (test/patch-budget.test.js).

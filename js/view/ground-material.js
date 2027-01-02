@@ -15,9 +15,14 @@
 // the nearest slot (the larger of the two offsets), weighs it as patchWeight does (1 inside, a
 // 150 m smoothstep fade to the slot's edge, 0 outside; js/world/ground-patches.js) times the
 // slot's on flag, and mixes the patch in; nothing below the waterline, so the coast keeps the
-// map's colour. Both tiers draw the patches. The low tier uploads each layer at 128² (the 2 x 2 box
-// average, downsample2x: the 256² layer's first mip, as its map is the high map's first mip); the
-// 256² layers are kept, so the swap back to high uploads them again.
+// map's colour. #351: the weight is also multiplied by the patch's alpha, its water mask (0 where
+// the photo shows water, 255 photo land; tools/water-mask.mjs), so only the photo's land shows
+// over the game's land and the painted ground shows through the photo's water; the layers' colour
+// comes premultiplied by that alpha (js/view/patch-cache.js) and is divided back out before the
+// mix. Both tiers draw the patches. The low tier uploads each layer at 128² (the 2 x 2 box
+// average, downsample2x, of all four channels, the mask included: the 256² layer's first mip, as its
+// map is the high map's first mip); the 256² layers are kept, so the swap back to high uploads them
+// again.
 // The vertex shader marks vertices within PATCH_NEAR of a switched-on slot; everywhere else the
 // fragment shader skips the slot loop and the patch fetch.
 
@@ -68,7 +73,7 @@ const FADE_FAR = 450;
  * @property {(image: GroundImage, tier: Tier) => void} setTier shows `image` (the tier's map) with the tier's detail and anisotropy, disposing the textures it replaces; nothing changes for the tier already shown
  * @property {(eye: THREE.Vector3) => void} update moves the detail origin to the snap cell around the camera (drawn coordinates)
  * @property {() => GroundInfo} info
- * @property {(layers: readonly (Uint8Array<ArrayBuffer> | null)[]) => void} setPatches draws the patch layers (one per PATCH_SLOTS slot, 256² RGBA, row 0 south; null: no patch there), disposing the patch texture it replaces
+ * @property {(layers: readonly (Uint8Array<ArrayBuffer> | null)[]) => void} setPatches draws the patch layers (one per PATCH_SLOTS slot, 256² RGBA, row 0 south, alpha the water mask and the colour premultiplied by it as decodePatch gives them; null: no patch there), disposing the patch texture it replaces
  * @property {() => number} patches how many patch slots draw a patch
  */
 
@@ -178,6 +183,10 @@ varying float vPatchNear;`)
         }
         patchW *= smoothstep(${WATER_LEVEL.toFixed(1)}, ${(WATER_LEVEL + 2).toFixed(1)}, vDetailY);
         vec4 patchColor = texture(uPatches, vec3(patchUv, patchLayer));
+        // #351: alpha is the photo's land share (0 where the photo shows water), so the painted
+        // ground shows through photo water; the colour is stored premultiplied by it.
+        patchW *= patchColor.a;
+        patchColor.rgb /= max(patchColor.a, ${(1 / 255).toFixed(6)});
         diffuseColor.rgb = mix(diffuseColor.rgb, patchColor.rgb, patchW);
       }
       if (uDetailOn > 0.5) {

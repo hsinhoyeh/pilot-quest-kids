@@ -2,7 +2,8 @@
 // rerun the tool rather than editing this file. One record per patch slot, in PATCH_SLOTS order.
 // A record with placeholder: true is a locally made stand-in, not a photo: the app draws it only in
 // the dev mode (?test=1) and never credits it, and test/patch-sources.test.js fails on master while
-// one is left.
+// one is left. Each record's mask says how the water mask in its file's alpha was made (#351,
+// tools/water-mask.mjs): 0 photo water, 255 photo land; method 'none': no alpha, all land.
 
 /** @typedef {import('../../types/contracts.js').PatchRecord} PatchRecord */
 
@@ -35,6 +36,10 @@ const RECORDS = [
         "east": 121.5744086136317,
         "north": 25.043027437196958
       }
+    },
+    "mask": {
+      "method": "none",
+      "waterShare": 0
     }
   },
   {
@@ -64,6 +69,19 @@ const RECORDS = [
         "east": 2.3081278783321335,
         "north": 48.8673922403076
       }
+    },
+    "mask": {
+      "method": "colour-smooth-v1",
+      "params": {
+        "lumMin": 0,
+        "lumMax": 45,
+        "blueRed": 0.95,
+        "smoothMax": 10,
+        "minArea": 60,
+        "grow": 3,
+        "holeMax": 40
+      },
+      "waterShare": 5
     }
   },
   {
@@ -93,6 +111,10 @@ const RECORDS = [
         "east": 31.144562007595802,
         "north": 29.98822102850995
       }
+    },
+    "mask": {
+      "method": "none",
+      "waterShare": 0
     }
   },
   {
@@ -122,6 +144,19 @@ const RECORDS = [
         "east": -74.03266976239523,
         "north": 40.6982051222063
       }
+    },
+    "mask": {
+      "method": "colour-smooth-v1",
+      "params": {
+        "lumMin": 0,
+        "lumMax": 48,
+        "blueRed": 0.95,
+        "smoothMax": 4,
+        "minArea": 400,
+        "grow": 4,
+        "holeMax": 200
+      },
+      "waterShare": 89.4
     }
   },
   {
@@ -151,6 +186,10 @@ const RECORDS = [
         "east": 138.73840280962474,
         "north": 35.36961329629674
       }
+    },
+    "mask": {
+      "method": "none",
+      "waterShare": 0
     }
   },
   {
@@ -180,6 +219,10 @@ const RECORDS = [
         "east": 116.0317724477373,
         "north": 40.36870563734624
       }
+    },
+    "mask": {
+      "method": "none",
+      "waterShare": 0
     }
   },
   {
@@ -209,6 +252,19 @@ const RECORDS = [
         "east": 151.22610619373305,
         "north": -33.84778447804972
       }
+    },
+    "mask": {
+      "method": "colour-smooth-v1",
+      "params": {
+        "lumMin": 0,
+        "lumMax": 32,
+        "blueRed": 1.3,
+        "smoothMax": 5,
+        "minArea": 400,
+        "grow": 2,
+        "holeMax": 200
+      },
+      "waterShare": 52.4
     }
   },
   {
@@ -238,6 +294,19 @@ const RECORDS = [
         "east": -0.11019896487023911,
         "north": 51.50968813032563
       }
+    },
+    "mask": {
+      "method": "colour-smooth-v1",
+      "params": {
+        "lumMin": 50,
+        "lumMax": 95,
+        "blueRed": 0.6,
+        "smoothMax": 6,
+        "minArea": 400,
+        "grow": 2,
+        "holeMax": 80
+      },
+      "waterShare": 12
     }
   }
 ];

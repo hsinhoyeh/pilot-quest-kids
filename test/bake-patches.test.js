@@ -82,8 +82,9 @@ test('crop in pixels: the crop bounds mapped linearly into the input image (row 
 test('manifest module: valid JS exporting PATCH_SOURCES, frozen, with the records as given', async () => {
   /** @type {import('../types/contracts.js').PatchRecord[]} */
   const records = [
-    { landmarkId: 'eiffel', src: 'assets/patches/eiffel.webp', placeholder: false, world: { x0: -5500, z0: 2500, x1: -3500, z1: 4500 }, source: sentinel() },
-    { landmarkId: 'fuji', src: 'assets/patches/fuji.webp', placeholder: true, world: { x0: 500, z0: -8000, x1: 2500, z1: -6000 }, source: null },
+    { landmarkId: 'eiffel', src: 'assets/patches/eiffel.webp', placeholder: false, world: { x0: -5500, z0: 2500, x1: -3500, z1: 4500 }, source: sentinel(),
+      mask: { method: 'colour-smooth-v1', params: { lumMin: 0, lumMax: 45, blueRed: 1, smoothMax: 8, minArea: 60, grow: 3, holeMax: 40 }, waterShare: 5 } },
+    { landmarkId: 'fuji', src: 'assets/patches/fuji.webp', placeholder: true, world: { x0: 500, z0: -8000, x1: 2500, z1: -6000 }, source: null, mask: { method: 'none', waterShare: 0 } },
   ];
   const text = sourcesModule(records);
   assert.match(text, /^\/\/ patch-sources\.js/);
