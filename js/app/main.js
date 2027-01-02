@@ -308,7 +308,8 @@ function startFlight(doc, mode, vehicle, modelId, registry, i18n, port, onLanded
       },
       snapshot() {
         const dashboard = panel ? { shown: view === 'cockpit', redraws: panel.ui.stats(), readings } : null;
-        return { vehicle: state, modelId: module.modelId, stepId: stepId(), phase: phase(), mission, seconds: ticks * DT, view, camera: shownPose, rendered: scene.renderedCamera(), ground: scene.ground(), patches: scene.patches(), dashboard };
+        // STUB until #265: `crash` is always null; the real value is the last building crash.
+        return { vehicle: state, modelId: module.modelId, stepId: stepId(), phase: phase(), mission, seconds: ticks * DT, view, camera: shownPose, rendered: scene.renderedCamera(), ground: scene.ground(), patches: scene.patches(), dashboard, crash: null };
       },
       setPilot(fn) { pilot = fn; },
       readPixels(x, y, w, h) { return scene.readPixels(x, y, w, h); },

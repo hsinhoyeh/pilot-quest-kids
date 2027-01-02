@@ -10,6 +10,7 @@
 // shore is that contour, and the harbor is a quay on the straight meadow coast in the west.
 // None of it changes heightAt, so the airplane's world is the same ground as before.
 
+import { buildingsFor } from './buildings.js';
 import { LANDMARKS } from './landmarks.js';
 
 /** @typedef {import('../../types/contracts.js').WorldQuery} WorldQuery */
@@ -314,4 +315,5 @@ export const HARBOR_SPAWN = {
 export const WORLD = {
   heightAt, runwayAt, halfSize: HALF_SIZE, maxHeight: MAX_HILL,
   isWater, distanceToShore, harborSpawn: HARBOR_SPAWN,
+  buildings: buildingsFor,
 };
