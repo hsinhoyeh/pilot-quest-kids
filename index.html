@@ -101,7 +101,8 @@
     .model-card[aria-pressed="true"] { border-color: #1e8449; }
     .model-operator { font-size: 13px; line-height: 1.3; color: #333; }
     .mode-button { min-width: 200px; min-height: 80px; font-size: 32px; background: #ffeb99; }
-    #passport { padding: 16px; font: 24px sans-serif; }
+    /* The page itself does not scroll, so on a phone the passport is its own scroll box (#254). */
+    #passport { position: fixed; inset: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px; box-sizing: border-box; font: 24px sans-serif; }
     .passport-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; list-style: none; padding: 0; }
     .stamp { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px; border-radius: 12px; background: #fffd; }
     .stamp-picture { width: 64px; height: 64px; }

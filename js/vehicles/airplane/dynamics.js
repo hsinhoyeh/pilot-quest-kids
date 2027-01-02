@@ -4,7 +4,8 @@
 // airborne speed floor with the nose lowering near it), ceiling and world edge. Slice 11: classifyContact
 // turns a landing contact into touchdown{soft} or a bump, and resetAfterBump returns
 // the calm checkpoint state, keyed by the co-pilot's checkpoint (#34). Slice 8: rolling
-// off the runway on the ground is a bump too.
+// off the runway on the ground is a bump too. #271: on the ground the heading eases back to the
+// runway direction by itself, so a slightly crooked landing stays on the runway.
 //
 // Axes: x east, y up, z north (metres). Heading is radians clockwise from north,
 // so heading 0 rolls along +z and heading π/2 along +x. Pitch is radians, + = nose up.
@@ -48,6 +49,8 @@ export const TUNING = Object.freeze({
   ceilingBand: 100,      // m above the ceiling where the nose-up limit reaches -maxPitch
   edgeTurnDeg: 45,       // heading error to the centre that gets full assist bank near the edge
   edgeSpare: 100,        // m the fastest turn back still leaves before the world edge (#51)
+  rolloutTau: 1,         // s, time constant of the heading easing back to the runway direction on the ground (#271)
+  rolloutRateDeg: 10,    // °/s, the fastest that easing turns
 });
 
 /** A tuning table of TUNING's shape, any numbers: TUNING itself, or a model's merged table. */
@@ -166,6 +169,23 @@ export function createPlaneDynamics(tuning) {
   }
 
   /**
+   * The heading on the ground after one step (#271): eased back to the runway direction, whichever
+   * way along the runway is nearer (a landing from the north rolls out south), by at most
+   * `rolloutRateDeg`. The pilot's bank input plays no part. The plane is only ever rolling after a
+   * takeoff start, which faces along the runway already (no turn at all), or a soft touchdown: any
+   * other contact is a bump and a reset.
+   * @param {number} heading
+   * @param {number} dt
+   * @returns {number}
+   */
+  function rolloutHeading(heading, dt) {
+    let off = wrap(heading - HOME_RUNWAY_START.heading);
+    if (Math.abs(off) > Math.PI / 2) off = wrap(off - Math.PI);
+    const most = tuning.rolloutRateDeg * DEG * dt;
+    return wrap(heading - clamp(off * (1 - Math.exp(-dt / tuning.rolloutTau)), -most, most));
+  }
+
+  /**
    * One fixed step. Never mutates its arguments.
    * @param {PlaneState} s
    * @param {ControlInput} input
@@ -194,6 +214,7 @@ export function createPlaneDynamics(tuning) {
         pitch = clamp(pitchIn * tuning.pitchRateDeg * DEG * dt, 0, maxPitch);
       } else {
         pitch = 0;
+        heading = rolloutHeading(heading, dt);
       }
     } else {
       pitch = attitude(s.pitch, pitchIn, tuning.pitchRateDeg * DEG, maxPitch, dt);
