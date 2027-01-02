@@ -6,9 +6,15 @@
 // the isWater shore along the west coast (z -9000..-2000), and every sea sample reachable from
 // the harbor spawn drawn under the water, except within 25 m of the shore, where the ground may
 // break the surface by at most 1.5 m. The plane costs two triangles in either tier.
+// Map look G4 (#236, design decision 4): the water draws the terrain's own ground map (the same
+// texture object, untinted, through UVs from the terrain's formula), so the painted sea gives
+// the water its colour: turquoise shallows to deep blue, and deep sea out to the horizon by
+// clamp-to-edge. Where the seabed is so close under the surface that the depth buffer cannot
+// tell the two apart, both draw the same painted colour, so a pixel either surface wins looks alike.
 // High tier: moving wave crests, a few lines added to the Lambert shader (it keeps three's
-// lighting and fog, so the shared sun and day cycle light the water like the ground). Low
-// tier: a flat tinted plane with the stock material.
+// lighting and fog, so the shared sun and day cycle light the water like the ground); the
+// crests fade out in the shallows (the map's alpha on sea texels), so they do not mark the
+// band where seabed and water meet. Low tier: the stock material with the same map.
 // Sim axes x east, y up, z north are drawn as three.js (x, y, -z), as in scene.js.
 
 import * as THREE from 'three';
@@ -16,8 +22,6 @@ import { WATER_LEVEL } from '../world/terrain.js';
 
 /** @typedef {import('../../types/contracts.js').WorldQuery} WorldQuery */
 
-/** The water's tint: a touch greener than the sea floor so the shallows read as water. */
-export const WATER_COLOR = 0x2f86c8;
 /**
  * The wave pattern repeats every TILE metres in x and z (both wave vectors are whole multiples
  * of 2π / TILE), so the shader can work relative to a camera-following origin snapped to TILE
@@ -30,20 +34,31 @@ const TILE = 160;
  * @property {THREE.Mesh} object the plane, named 'water'
  * @property {(waves: boolean) => void} setWaves high tier on, low tier off (TIERS[tier].waves)
  * @property {(seconds: number, eye: THREE.Vector3) => void} update the wave clock and the camera
+ * @property {(map: THREE.Texture) => void} setMap draws `map` (the terrain's ground map) in both tiers' materials
  */
 
 /**
  * @param {WorldQuery} world
+ * @param {THREE.Texture} map the terrain's ground map (ground-material.js); setMap follows a tier swap
  * @returns {Water}
  */
-export function buildWater(world) {
+export function buildWater(world, map) {
   const size = world.halfSize * 8; // out past the fog, like the old open-sea strips
   const geo = new THREE.PlaneGeometry(size, size);
   geo.rotateX(-Math.PI / 2);
   geo.translate(0, WATER_LEVEL, 0);
-  const flat = new THREE.MeshLambertMaterial({ color: WATER_COLOR });
+  // The terrain's UVs (terrain-mesh.js): u = (x + H) / 2H, v = (H - z3) / 2H. The plane is four
+  // times the world across, so its UVs run from -1.5 to 2.5 and clamp-to-edge carries the map's
+  // deep-sea border out to the plane's edge.
+  const H = world.halfSize;
+  const pos = geo.getAttribute('position');
+  const uv = geo.getAttribute('uv');
+  for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) + H) / (2 * H), (H - pos.getZ(i)) / (2 * H));
+  uv.needsUpdate = true;
+  // White, like the terrain's material: the map alone gives the colour, so seabed and water agree.
+  const flat = new THREE.MeshLambertMaterial({ map });
   flat.userData['waves'] = false;
-  const wavy = new THREE.MeshLambertMaterial({ color: WATER_COLOR });
+  const wavy = new THREE.MeshLambertMaterial({ map });
   wavy.userData['waves'] = true;
   const uniforms = { uTime: { value: 0 }, uOrigin: { value: new THREE.Vector2() } };
   wavy.onBeforeCompile = (shader) => {
@@ -61,7 +76,9 @@ export function buildWater(world) {
         float b = sin(k * dot(vWaterXZ, vec2(-2.0, 5.0)) + uTime * 1.7);
         float crest = smoothstep(0.7, 1.0, a) * (0.6 + 0.4 * b);
         float near = 1.0 - smoothstep(300.0, 2500.0, length(vViewPosition));
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.85, 0.93, 1.0), 0.45 * crest * near);
+        // The map's alpha on sea texels is the shallowness: 1 at the waterline, 0 from 10 m deep.
+        float shallow = texture2D( map, vMapUv ).a;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.85, 0.93, 1.0), 0.45 * crest * near * ( 1.0 - shallow ));
       }`);
   };
   const mesh = new THREE.Mesh(geo, wavy);
@@ -70,6 +87,10 @@ export function buildWater(world) {
     object: mesh,
     setWaves(waves) {
       mesh.material = waves ? wavy : flat;
+    },
+    setMap(next) {
+      flat.map = next;
+      wavy.map = next;
     },
     update(seconds, eye) {
       uniforms.uTime.value = seconds;
