@@ -1,8 +1,11 @@
-// The cockpit panel in a real browser (#245, cockpit dashboard design, test section 5, first
-// cases): it shows in the cockpit view only, in the HUD's place; switching views moves nothing
-// else; it stays inside the bottom quarter and covers no control, the co-pilot bubble sitting
-// just above it. Both vehicles, in the low tier, a screenshot at every step. These cases hold
-// whatever the readings say; the instruments' maths is tested in Node.
+// The cockpit panel in a real browser (cockpit dashboard design, test section 5). It shows in
+// the cockpit view only, in the HUD's place; switching views moves nothing else; it stays inside
+// the bottom quarter and covers no control, the co-pilot bubble sitting just above it (#245).
+// What it shows follows the flight (#247): the radar agrees with the target card's arrow, the
+// dials read the speed and height, an unchanged state redraws nothing, and on final the runway
+// is above the panel. A screenshot at every step. The instruments' maths is tested in Node.
+// Every case flies the low tier: only ground.spec.js may ask for the high one (#267), and the
+// panel is DOM over the canvas, the same in both.
 import { expect, test } from './support/test.js';
 
 test.use({ locale: 'zh-TW' }); // the longest labels: zhuyin beside every character
@@ -39,6 +42,11 @@ async function fly(page, model) {
   const errors = [];
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   page.on('pageerror', (e) => errors.push(e.message));
+  const own = new URL(test.info().project.use.baseURL ?? '').origin;
+  page.on('request', (r) => {
+    const url = new URL(r.url());
+    if (url.protocol.startsWith('http') && url.origin !== own) errors.push(`request to ${url.origin}`);
+  });
   await page.goto(`/?mode=mission&model=${model}&test=1`);
   await page.waitForFunction(() => 'pqk' in window);
   return errors;
@@ -173,3 +181,227 @@ for (const { name, model } of VEHICLES) {
     expect(errors).toEqual([]);
   });
 }
+
+test('every ship model has the same panel: radar, compass and speed, no altimeter', async ({ page }, info) => {
+  for (const model of ['ship', 'ferry', 'container', 'tug', 'tallship']) {
+    const errors = await fly(page, model);
+    await switchTo(page, 'cockpit');
+    const snap = await advance(page, 0);
+    expect(snap.modelId).toBe(model);
+    expect(await instruments(page), model).toEqual(['radar', 'compass', 'speed']);
+    await shoot(page, info, `${model}-bridge`);
+    expect(errors, model).toEqual([]);
+  }
+});
+
+test('zh-TW: every instrument is named with zhuyin, the compass point too', async ({ page }, info) => {
+  const errors = await fly(page, 'airplane');
+  await advance(page, 0);
+  const names = page.locator('#dashboard .dash-label .dash-name');
+  await expect(names).toHaveCount(4);
+  for (const el of [...await names.all(), page.locator('#dashboard .dash-point')]) {
+    expect(await el.locator('.zy').count(), 'zhuyin beside the characters').toBeGreaterThan(0);
+  }
+  // The runway points north.
+  await expect(page.locator('[data-instrument="compass"] .dash-face')).toHaveAttribute('aria-label', '指南針：北，0°');
+  await shoot(page, info, 'zh-tw');
+  expect(errors).toEqual([]);
+});
+
+/** The HUD bar's zone and what the dial says at the same moment. @param {Page} page */
+async function speedDial(page) {
+  const face = page.locator('[data-instrument="speed"] .dash-face');
+  const hud = await page.locator('#hud .gauge-speed').getAttribute('class');
+  return {
+    hudZone: /gauge-(green|yellow|red)/.exec(hud ?? '')?.[1],
+    zone: await face.getAttribute('data-zone'),
+    value: Number(await face.getAttribute('aria-valuenow')),
+    text: await face.getAttribute('aria-valuetext'),
+  };
+}
+
+const ZONE_ZH = { green: '綠色', yellow: '黃色', red: '紅色' };
+
+for (const { model, step, full } of /** @type {const} */ ([
+  { model: 'airplane', step: 5, full: 60 }, // 216 km/h is past the 40 m/s rotate speed
+  { model: 'ship', step: 1, full: 30 },
+])) {
+  test(`the ${model}'s dials read the flight, and an unchanged state redraws nothing`, async ({ page }, info) => {
+    const errors = await fly(page, model);
+    await switchTo(page, 'cockpit');
+
+    /** @param {TestSnapshot} snap @param {'red' | 'green'} zone */
+    const reads = async (snap, zone) => {
+      const dial = await speedDial(page);
+      expect(dial.value, 'km/h, to the dial\'s step').toBe(Math.round((snap.vehicle.speed * 3.6) / step) * step);
+      expect(dial.zone, 'the HUD\'s zone').toBe(dial.hudZone);
+      expect(dial.zone).toBe(zone);
+      expect(dial.text).toBe(`${dial.value} 公里/小時，${ZONE_ZH[zone]}`);
+      if (model === 'airplane') {
+        await expect(page.locator('[data-instrument="altitude"] .dash-face'))
+          .toHaveAttribute('aria-valuenow', String(Math.round(snap.vehicle.pos.y / 10) * 10));
+      }
+    };
+
+    // Standing on the runway the plane is short of flying speed; a ship at rest is in the green.
+    const still = await advance(page, 0);
+    expect(still.vehicle.speed).toBe(0);
+    await reads(still, model === 'airplane' ? 'red' : 'green');
+    await shoot(page, info, `1-${model}-still`);
+
+    const again = await advance(page, 0);
+    expect(again.dashboard?.redraws, 'nothing changed, nothing redrawn').toEqual(still.dashboard?.redraws);
+    expect(still.dashboard?.redraws.speed, 'and the count is a real one').toBeGreaterThan(0);
+
+    await page.evaluate(() => {
+      const hook = /** @type {{ pqk: TestApi }} */ (/** @type {unknown} */ (window)).pqk;
+      hook.setPilot(() => ({ throttle: 1, pitch: 0, bank: 0, flaps: false, gear: true }));
+    });
+    let snap = await advance(page, 3);
+    for (let t = 3; t < full && model === 'airplane' && snap.vehicle.speed < 40; t += 1) snap = await advance(page, 1);
+    expect(snap.vehicle.speed).toBeGreaterThan(model === 'airplane' ? 40 : 1);
+    await reads(snap, 'green');
+    expect(snap.dashboard?.redraws.speed).toBeGreaterThan(still.dashboard?.redraws.speed ?? 0);
+    await shoot(page, info, `2-${model}-under-way`);
+    expect(errors).toEqual([]);
+  });
+}
+
+/** @param {number} deg @returns {number} the same angle in -180..180 */
+const wrapDeg = (deg) => ((((deg + 180) % 360) + 360) % 360) - 180;
+
+/**
+ * Where the radar draws `mark`, as degrees clockwise from the nose, read off the SVG.
+ * @param {Page} page
+ * @param {string} mark
+ */
+async function drawnBearing(page, mark) {
+  const el = page.locator(`#dashboard .dash-mark[data-mark="${mark}"]`);
+  await expect(el).toHaveAttribute('data-highlighted', 'true');
+  // Not toBeVisible(): a bar is a line, and a line lying level or upright has a box of no size.
+  await expect(el).toHaveAttribute('visibility', 'visible');
+  await expect(page.locator('#dashboard .dash-mark[data-highlighted="true"][visibility="visible"]'), 'one highlight').toHaveCount(1);
+  const at = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(await el.getAttribute('transform') ?? '');
+  expect(at, `${mark} is placed`).not.toBeNull();
+  return (Math.atan2(Number(at?.[1]), -Number(at?.[2])) * 180) / Math.PI;
+}
+
+/** The target card arrow's drawn rotation, in degrees. @param {Page} page */
+async function arrowDeg(page) {
+  const style = await page.locator('#target-card .target-arrow').getAttribute('style');
+  return Number(/rotate\(([-\d.]+)deg\)/.exec(style ?? '')?.[1] ?? NaN);
+}
+
+test('the radar agrees with the flight, and on final the runway is above the panel', async ({ page }, info) => {
+  test.setTimeout(360_000); // a whole mission; CI runners render SwiftShader slower
+  const errors = await fly(page, 'airplane');
+  await switchTo(page, 'cockpit');
+  await page.evaluate(async () => {
+    const url = '/test/support/golden-pilot.js';
+    const golden = await import(url);
+    /** @type {{ pqk: TestApi }} */ (/** @type {unknown} */ (window)).pqk.setPilot(golden.missionPilot(1));
+  });
+  const places = await page.evaluate(async () => {
+    const missionUrl = '/js/core/mission.js';
+    const terrainUrl = '/js/world/terrain.js';
+    const approachUrl = '/js/world/approach.js';
+    /** @type {typeof import('../js/core/mission.js')} */
+    const { landmarkById } = await import(missionUrl);
+    /** @type {typeof import('../js/world/terrain.js')} */
+    const { RUNWAY, WORLD } = await import(terrainUrl);
+    /** @type {typeof import('../js/world/approach.js')} */
+    const { APPROACH } = await import(approachUrl);
+    const hook = /** @type {{ pqk: TestApi }} */ (/** @type {unknown} */ (window)).pqk;
+    const target = hook.snapshot().mission?.target;
+    const aimZ = -RUNWAY.length / 2 + APPROACH.aimAlong;
+    return { target: target ?? '', at: target && landmarkById(target)?.pos, aim: { x: 0, y: WORLD.heightAt(0, aimZ), z: aimZ } };
+  });
+  const { target, at, aim } = places;
+  expect(at, 'the mission names a landmark').toBeDefined();
+  if (!at) return;
+
+  // Each `advance` draws one frame, which is what costs time on CI (#348): long steps, and
+  // short ones only where the moment matters.
+  // Out to the landmark: the drawn mark and the card's arrow point the same way (the card turns
+  // in 2° steps), until so near that the radar's own 1/128 steps are coarser than that.
+  let snap = await advance(page, 0);
+  let compared = 0;
+  const bearings = new Set();
+  for (let t = 0; t < 600 && snap.mission?.heading === 'landmark'; t += 10) {
+    const away = Math.hypot(at.x - snap.vehicle.pos.x, at.z - snap.vehicle.pos.z);
+    if (away > 2000) {
+      const arrow = await arrowDeg(page);
+      expect(Math.abs(wrapDeg((await drawnBearing(page, target)) - arrow)), `arrow at ${arrow}°, ${away.toFixed(0)} m out`).toBeLessThanOrEqual(2);
+      bearings.add(Math.round(arrow / 20));
+      if (compared++ === 0) await shoot(page, info, '1-radar-target-highlighted');
+    }
+    snap = await advance(page, 10);
+  }
+  expect(compared, 'compared on the way out').toBeGreaterThan(3);
+  expect(bearings.size, 'in more than one direction').toBeGreaterThan(1);
+
+  // After the fly-by the runway is highlighted, where home really is. (The card's arrow leads to
+  // the approach corridor instead, design decision 3.)
+  expect(snap.mission?.heading).toBe('home');
+  snap = await advance(page, 5);
+  const { pos, heading } = snap.vehicle;
+  const home = (Math.atan2(-pos.x, -pos.z) - heading) * 180 / Math.PI;
+  expect(Math.abs(wrapDeg((await drawnBearing(page, 'home')) - home))).toBeLessThanOrEqual(2);
+  await shoot(page, info, '2-radar-home-highlighted');
+
+  // On final, 1 km before the aim point, in the real camera and the real layout.
+  const toAim = () => aim.z - snap.vehicle.pos.z;
+  for (let t = 0; t < 900 && !(snap.phase === 'landing' && toAim() <= 1000);) {
+    const step = snap.phase === 'landing' && toAim() < 1600 ? 1 : 10;
+    snap = await advance(page, step);
+    t += step;
+  }
+  expect(snap.phase).toBe('landing');
+  expect(toAim()).toBeLessThanOrEqual(1000);
+  expect(toAim(), 'still short of the aim point').toBeGreaterThan(800);
+  const { rendered } = snap;
+  expect(rendered, 'the renderer drew a frame').not.toBeNull();
+  if (!rendered) return;
+  /** @param {readonly number[]} m column-major @param {readonly number[]} v */
+  const mul = (m, v) => [0, 1, 2, 3].map((r) => v.reduce((sum, x, c) => sum + (m[c * 4 + r] ?? 0) * x, 0));
+  const [x = 0, y = 0, , w = 0] = mul(rendered.projection, mul(rendered.worldInverse, [aim.x, aim.y, -aim.z, 1]));
+  const size = page.viewportSize();
+  const panel = await page.locator('#dashboard').boundingBox();
+  if (!size || !panel) throw new Error('no panel');
+  expect(w, 'ahead of the eye').toBeGreaterThan(0);
+  expect(Math.abs(x / w), 'on the screen').toBeLessThanOrEqual(1);
+  const py = ((1 - y / w) / 2) * size.height;
+  expect(py, 'on the screen').toBeGreaterThan(0);
+  expect(py, 'above the panel').toBeLessThan(panel.y);
+  await shoot(page, info, '3-runway-above-panel-on-final');
+  expect(errors).toEqual([]);
+});
+
+test('the bridge radar highlights the target dock where it is', async ({ page }, info) => {
+  const errors = await fly(page, 'ship');
+  await switchTo(page, 'cockpit');
+  await page.evaluate(() => {
+    const hook = /** @type {{ pqk: TestApi }} */ (/** @type {unknown} */ (window)).pqk;
+    hook.setPilot(() => ({ throttle: 1, pitch: 0, bank: 1, flaps: false, gear: false }));
+  });
+  for (const [i, seconds] of [0, 8, 8].entries()) {
+    const snap = await advance(page, seconds);
+    const target = snap.mission?.target ?? '';
+    const dock = await page.evaluate(async (id) => {
+      const url = '/js/world/ship-pads.js';
+      /** @type {typeof import('../js/world/ship-pads.js')} */
+      const { SHIP_PADS } = await import(url);
+      return SHIP_PADS.find((p) => p.landmarkId === id)?.dockPos;
+    }, target);
+    expect(dock, 'the target has a dock').toBeDefined();
+    if (!dock) return;
+    const { pos, heading } = snap.vehicle;
+    const truth = ((Math.atan2(dock.x - pos.x, dock.z - pos.z) - heading) * 180) / Math.PI;
+    // 3°: a dock pinned to the rim or near the centre sits on the radar's 1/128 steps.
+    expect(Math.abs(wrapDeg((await drawnBearing(page, `dock:${target}`)) - truth))).toBeLessThanOrEqual(3);
+    await expect(page.locator('#dashboard .dash-mark[data-mark="harbor"]')).toHaveAttribute('visibility', 'visible');
+    await expect(page.locator('#dashboard .dash-coast'), 'the coastline is drawn').toHaveAttribute('d', /^M/);
+    await shoot(page, info, `${i + 1}-dock-highlighted`);
+  }
+  expect(errors).toEqual([]);
+});

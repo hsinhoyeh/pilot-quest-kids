@@ -278,7 +278,7 @@ Every new test is written red first (the PR shows it failing against the stub, o
 - `the dock stays above the panel on its approach`: for every ship model, the scripted ship child's docking runs at all four pads (seeds 1 to 3) plus the approach lines (both ends of the quay), while the ship's centre is between 250 m and 100 m from the dock: the dock point projects with NDC `y > −0.5` on every one of these states, and with `|x| ≤ 1` on the approach lines and on the docking-run states where the ship has turned towards the dock (heading within 45° of the approach). While it is still turning the dock may be off one side of the screen; every run must have states within the 45°.
 - `the CSS band is 25vh`: reads `index.html` and checks the `--panel-band` expression (a string guard, so CSS and tests cannot drift silently).
 
-### 5. E2E (`e2e/dashboard.spec.js`, Playwright, screenshots at every step, projects `tablet` and `desktop`, tiers `high` and `low`)
+### 5. E2E (`e2e/dashboard.spec.js`, Playwright, screenshots at every step, projects `tablet` and `desktop`; low tier only, as only `ground.spec.js` may ask for the high one (`map-look.md` §6, #267) and the panel is DOM, the same in both)
 
 - `plane cockpit: the panel shows with radar, compass, altimeter and speed; the HUD bars are hidden; switching to chase hides the panel and shows the HUD; no other element moves` (bounding boxes of the target card, view button, sun button, co-pilot bubble and every control equal before and after each switch).
 - `ship bridge: switch to Inside, the panel shows radar, compass and speed, no altimeter; every ship model the same` (the five ship models via `?model=`).
