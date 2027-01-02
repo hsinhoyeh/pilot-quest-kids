@@ -17,4 +17,6 @@ export interface View {
   readPixels(x: number, y: number, w: number, h: number): number[];
   /** Dev only (?test=1 reads it): the ground map's size, whether the detail texture is attached (high tier), and the anisotropy; null before init. */
   ground(): { readonly mapSize: number; readonly detail: boolean; readonly anisotropy: number } | null;
+  /** Dev only (?test=1 reads it; #55): how many landmark photo patches the ground draws; null before init. */
+  patches(): number | null;
 }

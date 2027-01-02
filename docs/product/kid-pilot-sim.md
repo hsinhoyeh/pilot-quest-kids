@@ -105,7 +105,7 @@ As a child, I want a stamp for each place I visit so that I want to fly again.
 ## Out of scope
 
 - Real aerodynamics, real navigation instruments, or instrument training: this is a fun toy, not a flight trainer
-- Real satellite imagery or map data: needs network and API keys, and conflicts with the static, no-tracking approach
+- Real satellite imagery or map data *at runtime*: needs network and API keys, and conflicts with the static, no-tracking approach. Baked imagery is a later-phase item instead: small open-licence photo patches under the landmarks, baked into the repo, no runtime network (#55, docs/product/map-look.md P1)
 - Accounts, cloud saves, multiplayer, leaderboards, ads, or in-app purchases: children's privacy and scope
 - Native apps: web first, same as the sibling projects
 

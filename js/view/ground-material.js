@@ -10,8 +10,16 @@
 // coordinates are relative to an origin snapped to 1680 m around the camera (a whole number of both
 // tiles, so the snap never shows) and stay small on a tablet GPU far from the world origin.
 // Sea texels (below the waterline) get no detail. The low tier switches it off by one uniform.
+// #55 (the P1 seam): the landmark photo patches, one DataArrayTexture of 8 layers of 256² (one per
+// PATCH_SLOTS slot, row 0 south), blended over the painted map before the detail: the shader finds
+// the nearest slot (the larger of the two offsets), weighs it as patchWeight does (1 inside, a
+// 150 m smoothstep fade to the slot's edge, 0 outside; js/world/ground-patches.js) times the
+// slot's on flag, and mixes the patch in; nothing below the waterline, so the coast keeps the
+// map's colour. Both tiers draw the patches; the tier swap only sets their anisotropy.
 
 import * as THREE from 'three';
+import { PATCH_SLOTS } from '../world/ground-layout.js';
+import { PATCH_FADE, PATCH_TEXELS } from '../world/ground-patches.js';
 import { WATER_LEVEL } from '../world/terrain.js';
 import { TIERS } from './quality.js';
 
@@ -47,6 +55,8 @@ const FADE_FAR = 450;
  * @property {(image: GroundImage, tier: Tier) => void} setTier shows `image` (the tier's map) with the tier's detail and anisotropy, disposing the textures it replaces; nothing changes for the tier already shown
  * @property {(eye: THREE.Vector3) => void} update moves the detail origin to the snap cell around the camera (drawn coordinates)
  * @property {() => GroundInfo} info
+ * @property {(layers: readonly (Uint8Array<ArrayBuffer> | null)[]) => void} setPatches draws the patch layers (one per PATCH_SLOTS slot, 256² RGBA, row 0 south; null: no patch there), disposing the patch texture it replaces
+ * @property {() => number} patches how many patch slots draw a patch
  */
 
 /**
@@ -86,20 +96,59 @@ export function buildGroundMaterial(image, detail, tier, maxAnisotropy = Infinit
   let detailTex = null;
   let anisotropy = 1;
   let mapSize = 0;
-  const uniforms = { uDetail: { value: /** @type {THREE.Texture | null} */ (null) }, uDetailOn: { value: 0 }, uDetailOrigin: { value: new THREE.Vector2() } };
+  /** @type {THREE.DataArrayTexture | null} */
+  let patchTex = null;
+  const uniforms = {
+    uDetail: { value: /** @type {THREE.Texture | null} */ (null) }, uDetailOn: { value: 0 }, uDetailOrigin: { value: new THREE.Vector2() },
+    uPatches: { value: /** @type {THREE.DataArrayTexture | null} */ (null) },
+    uPatchOn: { value: new Float32Array(PATCH_SLOTS.length) },
+    uPatchSlot: { value: PATCH_SLOTS.map((s) => new THREE.Vector3(s.x, s.z, s.halfSize)) }, // x, z north, half-size
+  };
+  const slots = PATCH_SLOTS.length;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform vec2 uDetailOrigin;\nvarying vec2 vDetailXZ;\nvarying float vDetailY;')
+      .replace('#include <common>', '#include <common>\nuniform vec2 uDetailOrigin;\nvarying vec2 vDetailXZ;\nvarying float vDetailY;\nvarying vec2 vPatchXZ;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
       {
         vec3 detailWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
         vDetailXZ = detailWorld.xz - uDetailOrigin;
         vDetailY = detailWorld.y;
+        vPatchXZ = vec2(detailWorld.x, -detailWorld.z); // drawn z is south: back to x east, z north
       }`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D uDetail;\nuniform float uDetailOn;\nvarying vec2 vDetailXZ;\nvarying float vDetailY;')
+      .replace('#include <common>', `#include <common>
+uniform sampler2D uDetail;
+uniform float uDetailOn;
+varying vec2 vDetailXZ;
+varying float vDetailY;
+uniform sampler2DArray uPatches;
+uniform float uPatchOn[${slots}];
+uniform vec3 uPatchSlot[${slots}];
+varying vec2 vPatchXZ;`)
       .replace('#include <map_fragment>', `#include <map_fragment>
+      {
+        // The nearest slot, by the larger of the two offsets; slots never touch, so the texture
+        // coordinates only jump where every weight is 0.
+        float patchD = 1e20;
+        float patchW = 0.0;
+        vec2 patchUv = vec2(0.5);
+        float patchLayer = 0.0;
+        for (int i = 0; i < ${slots}; i++) {
+          vec3 s = uPatchSlot[i];
+          vec2 d = vPatchXZ - s.xy;
+          float m = max(abs(d.x), abs(d.y));
+          if (m < patchD) {
+            patchD = m;
+            patchW = uPatchOn[i] * (1.0 - smoothstep(s.z - ${PATCH_FADE.toFixed(1)}, s.z, m));
+            patchUv = clamp((d + s.z) / (2.0 * s.z), 0.0, 1.0);
+            patchLayer = float(i);
+          }
+        }
+        patchW *= smoothstep(${WATER_LEVEL.toFixed(1)}, ${(WATER_LEVEL + 2).toFixed(1)}, vDetailY);
+        vec4 patchColor = texture(uPatches, vec3(patchUv, patchLayer));
+        diffuseColor.rgb = mix(diffuseColor.rgb, patchColor.rgb, patchW);
+      }
       if (uDetailOn > 0.5) {
         float fade = 1.0 - smoothstep(${FADE_NEAR.toFixed(1)}, ${FADE_FAR.toFixed(1)}, length(vViewPosition));
         fade *= smoothstep(${WATER_LEVEL.toFixed(1)}, ${(WATER_LEVEL + 2).toFixed(1)}, vDetailY);
@@ -127,6 +176,10 @@ export function buildGroundMaterial(image, detail, tier, maxAnisotropy = Infinit
     material.map = map;
     detailTex?.dispose();
     detailTex = cfg.groundDetail ? texture(detail, DETAIL_SIZE, anisotropy, THREE.RepeatWrapping) : null;
+    if (patchTex) {
+      patchTex.anisotropy = anisotropy;
+      patchTex.needsUpdate = true;
+    }
     uniforms.uDetail.value = detailTex;
     uniforms.uDetailOn.value = detailTex ? 1 : 0;
     mapSize = img.size;
@@ -141,5 +194,35 @@ export function buildGroundMaterial(image, detail, tier, maxAnisotropy = Infinit
       uniforms.uDetailOrigin.value.set(Math.round(eye.x / SNAP) * SNAP, Math.round(eye.z / SNAP) * SNAP);
     },
     info: () => ({ mapSize, detail: detailTex !== null, anisotropy }),
+    setPatches(layers) {
+      if (layers.length !== slots) throw new Error(`ground material: ${slots} patch layers expected (one per slot), got ${layers.length}`);
+      const bytes = PATCH_TEXELS * PATCH_TEXELS * 4;
+      const data = new Uint8Array(bytes * slots);
+      for (const [i, l] of layers.entries()) {
+        if (!l) continue;
+        if (l.length !== bytes) throw new Error(`ground material: patch layer ${i} has ${l.length} bytes, expected ${bytes} (256² RGBA)`);
+        data.set(l, i * bytes);
+      }
+      patchTex?.dispose();
+      patchTex = null;
+      if (layers.some((l) => l)) {
+        const tex = new THREE.DataArrayTexture(data, PATCH_TEXELS, PATCH_TEXELS, slots);
+        tex.format = THREE.RGBAFormat;
+        tex.type = THREE.UnsignedByteType;
+        tex.generateMipmaps = true;
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        tex.wrapS = THREE.ClampToEdgeWrapping;
+        tex.wrapT = THREE.ClampToEdgeWrapping;
+        tex.anisotropy = anisotropy;
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.flipY = false;
+        tex.needsUpdate = true;
+        patchTex = tex;
+      }
+      uniforms.uPatches.value = patchTex;
+      for (const [i, l] of layers.entries()) uniforms.uPatchOn.value[i] = l ? 1 : 0;
+    },
+    patches: () => uniforms.uPatchOn.value.reduce((n, on) => n + (on > 0 ? 1 : 0), 0),
   };
 }

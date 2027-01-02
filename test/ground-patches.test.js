@@ -23,10 +23,10 @@ test('the design numbers: a 150 m edge fade and 256 texels per patch side', () =
 });
 
 test('blend weight: 1 inside the slot, 0 outside it, fading over the last 150 m to the edge', () => {
-  for (const [dx, dz] of [[0, 0], [500, -300], [-849, 0], [0, 850], [850, -850]]) {
+  for (const [dx, dz] of /** @type {[number, number][]} */ ([[0, 0], [500, -300], [-849, 0], [0, 850], [850, -850]])) {
     assert.equal(patchWeight(SLOT, SLOT.x + dx, SLOT.z + dz), 1, `inside at (${dx}, ${dz})`);
   }
-  for (const [dx, dz] of [[1000, 0], [0, -1000], [1200, 40], [-3000, 2500], [1000, 1000]]) {
+  for (const [dx, dz] of /** @type {[number, number][]} */ ([[1000, 0], [0, -1000], [1200, 40], [-3000, 2500], [1000, 1000]])) {
     assert.equal(patchWeight(SLOT, SLOT.x + dx, SLOT.z + dz), 0, `outside at (${dx}, ${dz})`);
   }
   assert.ok(Math.abs(patchWeight(SLOT, SLOT.x + 925, SLOT.z) - 0.5) < 1e-12, 'half way through the fade');

@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { checkSource, cropBounds, cropRect, sourcesModule } from '../tools/bake-patches.mjs';
+import { checkSource, cropBounds, cropRect, sourcesModule, termsFresh } from '../tools/bake-patches.mjs';
 
 /** @typedef {import('../types/contracts.js').PatchSource} PatchSource */
 
@@ -49,10 +49,19 @@ test('licence gate: refuses any other licence, a wrong credit line, NAIP outside
   refuse({ sceneId: ' ' }, 'eiffel', /sceneId/);
 });
 
+test('terms check: at most 30 days old on the day of the bake, never in the future', () => {
+  const today = new Date(Date.UTC(2027, 0, 20, 15, 0));
+  assert.equal(termsFresh('2027-01-20', today), true, 'checked today');
+  assert.equal(termsFresh('2026-12-21', today), true, '30 days ago');
+  assert.equal(termsFresh('2026-12-20', today), false, '31 days ago');
+  assert.equal(termsFresh('2027-01-21', today), false, 'tomorrow');
+  assert.equal(termsFresh('', today), false, 'no date');
+});
+
 test('crop: a 2 km square round the centre, in degrees (WGS84 degree lengths)', () => {
   const near = (/** @type {number} */ got, /** @type {number} */ want, /** @type {string} */ what) =>
     assert.ok(Math.abs(got - want) / want < 0.002, `${what}: ${got} vs ${want}`);
-  for (const [lat, mLat, mLon] of [[0, 110574, 111320], [45, 111132, 78847], [60, 111412, 55800], [-45, 111132, 78847]]) {
+  for (const [lat, mLat, mLon] of /** @type {[number, number, number][]} */ ([[0, 110574, 111320], [45, 111132, 78847], [60, 111412, 55800], [-45, 111132, 78847]])) {
     const b = cropBounds({ lon: 10, lat }, 1000);
     near(b.north - b.south, 2000 / mLat, `lat span at ${lat}`);
     near(b.east - b.west, 2000 / mLon, `lon span at ${lat}`);

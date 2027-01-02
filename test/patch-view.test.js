@@ -57,7 +57,7 @@ test('patch cache: nothing loads until warm is called; then each patch once, in 
   cache.subscribe((l) => seen.push(l));
   assert.equal(cache.layers(), null);
   await settle();
-  assert.deepEqual(asked, [], 'subscribing loads nothing');
+  assert.equal(asked.length, 0, 'subscribing loads nothing');
   const load = async (/** @type {string} */ src) => { asked.push(src); return layer(src.includes('fuji') ? 200 : 100); };
   cache.warm(patches, load);
   cache.warm(patches, load); // a second call does nothing
@@ -109,7 +109,7 @@ test('material: before any patch, no patch texture and every slot off: the paint
   const ground = buildGroundMaterial(groundImage('high'), paintDetail(256), 'high');
   const sh = compile(ground);
   assert.equal(sh.uniforms['uPatches']?.value, null);
-  assert.deepEqual([...(/** @type {ArrayLike<number>} */ (sh.uniforms['uPatchOn']?.value))], Array(8).fill(0));
+  assert.deepEqual(Array.from(/** @type {ArrayLike<number>} */ (sh.uniforms['uPatchOn']?.value)), Array(8).fill(0));
   assert.equal(ground.patches(), 0);
 });
 
@@ -134,7 +134,7 @@ test('material: setPatches uploads one 256² x 8 RGBA8 array texture (mipmapped,
   assert.equal(tex.wrapT, THREE.ClampToEdgeWrapping);
   assert.equal(tex.colorSpace, THREE.SRGBColorSpace);
   assert.equal(tex.flipY, false, 'row 0 is the south edge, as the patch cache stores it');
-  assert.deepEqual([...(/** @type {ArrayLike<number>} */ (sh.uniforms['uPatchOn']?.value))], layers.map((l) => (l ? 1 : 0)));
+  assert.deepEqual(Array.from(/** @type {ArrayLike<number>} */ (sh.uniforms['uPatchOn']?.value)), layers.map((l) => (l ? 1 : 0)));
   assert.equal(ground.patches(), 6);
 });
 

@@ -63,7 +63,7 @@ test('the blend: the patch inside its slot, the painted map outside, a 150 m fad
     renderer.setPixelRatio(1);
     renderer.setSize(N, N, false);
     const scene = new THREE.Scene();
-    scene.add(new THREE.AmbientLight(0xffffff, 1));
+    scene.add(new THREE.AmbientLight(0xffffff, Math.PI)); // Lambert divides by pi: white then draws white
     const plane = new THREE.Mesh(new THREE.PlaneGeometry(2600, 2600).rotateX(-Math.PI / 2), ground.material);
     scene.add(plane);
     // Straight down on the slot centre, drawn axes (x, y, -z); screen up is north.
@@ -74,7 +74,7 @@ test('the blend: the patch inside its slot, the painted map outside, a 150 m fad
     const gl = renderer.getContext();
     /**
      * Draws the plane at height y with `layer` in the Eiffel slot; the green bytes, top row first.
-     * @param {Uint8Array} layer @param {number} y
+     * @param {Uint8Array<ArrayBuffer>} layer @param {number} y
      */
     const shot = (layer, y) => {
       ground.setPatches(PATCH_SLOTS.map((_, i) => (i === index ? layer : null)));

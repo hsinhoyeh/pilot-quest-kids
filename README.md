@@ -124,3 +124,11 @@ The start screen shows this note at its foot, in both languages:
 > Aircraft names are only labels. The airlines, ferry lines, shipping lines, boat companies and sailing ship companies here are made up. This game is not affiliated with an aircraft maker, an airline, a ferry operator, a shipping line, a boat company or a sailing ship company.
 >
 > 飛機的名字只是標籤。這裡的航空公司、渡輪公司、貨運公司、船公司和帆船公司都是編出來的。這個遊戲和任何飛機廠、航空公司、渡輪公司、貨運公司、船公司或帆船公司都沒有關係。
+
+## Ground photos
+
+Under each of the eight landmarks the ground can blend in a small satellite photo patch (2 km across, 256 x 256 pixels, WebP), fading into the painted map over its last 150 m. The patches are files in this repo (`assets/patches/`), loaded from the site itself once the first screen (the start screen, or the flight on a link that skips it) has been drawn; nothing is requested from another website. Only openly licensed imagery is allowed: Copernicus Sentinel-2, Landsat 8/9, NAIP (for the Statue of Liberty only) and the EOX Sentinel-2 cloudless 2016 mosaic. `tools/bake-patches.mjs` makes the patches from local files and records each source in `js/world/patch-sources.js`; `docs/patches-download-plan.md` lists the imagery proposed for each landmark.
+
+When a real photo is in, its credit line is listed here and shown on the start screen, just above the not-affiliated note (地面照片, "ground photos", in zh-TW).
+
+No real photo is in yet. Every patch is a locally made placeholder (grey with pink stripes and the word PLACEHOLDER): `taipei101`, `eiffel`, `pyramids`, `liberty`, `fuji`, `greatwall`, `sydney`, `bigben`. Placeholders are drawn only in the developer test mode (`?test=1`), are never credited, and a test run on `master` fails while one is left.
