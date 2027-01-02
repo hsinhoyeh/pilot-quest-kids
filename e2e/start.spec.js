@@ -1,5 +1,5 @@
 // Start screen e2e (PRD S1). Every step takes a screenshot (test-results/).
-import { test, expect } from '@playwright/test';
+import { test, expect } from './support/test.js';
 
 test('free fly starts in one tap and shows no target arrow', async ({ page }, info) => {
   await page.goto('/');

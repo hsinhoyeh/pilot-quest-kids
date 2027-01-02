@@ -7,7 +7,7 @@
 // shape. The co-pilot bubble (each step's zh-TW prompt) and the HUD speed gauge are asserted
 // on the page, not only the snapshot (#59: the bubble and the HUD wiring), and the run has no
 // console error and no request to another origin.
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
 /** @typedef {import('../js/app/test-hook.js').TestApi} TestApi */

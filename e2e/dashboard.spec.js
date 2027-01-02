@@ -1,9 +1,9 @@
 // The cockpit panel in a real browser (#245, cockpit dashboard design, test section 5, first
 // cases): it shows in the cockpit view only, in the HUD's place; switching views moves nothing
 // else; it stays inside the bottom quarter and covers no control, the co-pilot bubble sitting
-// just above it. Both vehicles, both quality tiers, a screenshot at every step. These cases hold
+// just above it. Both vehicles, in the low tier, a screenshot at every step. These cases hold
 // whatever the readings say; the instruments' maths is tested in Node.
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test.js';
 
 test.use({ locale: 'zh-TW' }); // the longest labels: zhuyin beside every character
 
@@ -33,14 +33,13 @@ function advance(page, seconds) {
  * A mission with `model`, on the manual clock. Returns the errors seen, filled as they come.
  * @param {Page} page
  * @param {string} model
- * @param {string} tier
  */
-async function fly(page, model, tier) {
+async function fly(page, model) {
   /** @type {string[]} */
   const errors = [];
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(`/?mode=mission&model=${model}&tier=${tier}&test=1`);
+  await page.goto(`/?mode=mission&model=${model}&test=1`);
   await page.waitForFunction(() => 'pqk' in window);
   return errors;
 }
@@ -99,31 +98,29 @@ const VEHICLES = /** @type {const} */ ([
   { name: 'ship bridge', model: 'ship', kinds: ['radar', 'compass', 'speed'] },
 ]);
 
-for (const tier of ['high', 'low']) {
-  for (const { name, model, kinds } of VEHICLES) {
-    test(`${name}, ${tier} tier: the panel takes the HUD's place, and no other element moves`, async ({ page }, info) => {
-      const errors = await fly(page, model, tier);
-      await switchTo(page, 'cockpit');
-      expect((await advance(page, 0)).dashboard?.shown).toBe(true);
-      await expect(page.locator('#dashboard')).toBeVisible();
-      await expect(page.locator('#hud')).toBeHidden();
-      expect(await instruments(page)).toEqual(kinds);
-      await shoot(page, info, `1-${model}-${tier}-cockpit`);
-      const before = anchored(await others(page));
-      for (const [i, view] of ['chase', 'side', 'top-down', 'cockpit'].entries()) {
-        await page.locator('.view-button').click();
-        // The tap alone switches them, before any frame is drawn.
-        await expect(page.locator('#flight')).toHaveAttribute('data-view', view);
-        await expect(page.locator('#dashboard')).toBeVisible({ visible: view === 'cockpit' });
-        await expect(page.locator('#hud')).toBeVisible({ visible: view !== 'cockpit' });
-        const snap = await advance(page, 0);
-        expect(snap.dashboard?.shown).toBe(view === 'cockpit');
-        expect(anchored(await others(page)), `${view}: nothing else moved`).toEqual(before);
-        if (view === 'chase' || view === 'cockpit') await shoot(page, info, `${i + 2}-${model}-${tier}-${view}-after-tap`);
-      }
-      expect(errors).toEqual([]);
-    });
-  }
+for (const { name, model, kinds } of VEHICLES) {
+  test(`${name}, low tier: the panel takes the HUD's place, and no other element moves`, async ({ page }, info) => {
+    const errors = await fly(page, model);
+    await switchTo(page, 'cockpit');
+    expect((await advance(page, 0)).dashboard?.shown).toBe(true);
+    await expect(page.locator('#dashboard')).toBeVisible();
+    await expect(page.locator('#hud')).toBeHidden();
+    expect(await instruments(page)).toEqual(kinds);
+    await shoot(page, info, `1-${model}-cockpit`);
+    const before = anchored(await others(page));
+    for (const [i, view] of ['chase', 'side', 'top-down', 'cockpit'].entries()) {
+      await page.locator('.view-button').click();
+      // The tap alone switches them, before any frame is drawn.
+      await expect(page.locator('#flight')).toHaveAttribute('data-view', view);
+      await expect(page.locator('#dashboard')).toBeVisible({ visible: view === 'cockpit' });
+      await expect(page.locator('#hud')).toBeVisible({ visible: view !== 'cockpit' });
+      const snap = await advance(page, 0);
+      expect(snap.dashboard?.shown).toBe(view === 'cockpit');
+      expect(anchored(await others(page)), `${view}: nothing else moved`).toEqual(before);
+      if (view === 'chase' || view === 'cockpit') await shoot(page, info, `${i + 2}-${model}-${view}-after-tap`);
+    }
+    expect(errors).toEqual([]);
+  });
 }
 
 /**
@@ -161,7 +158,7 @@ async function expectClear(page) {
 
 for (const { name, model } of VEHICLES) {
   test(`the panel fits: ${name}, this screen and a phone on its side and upright`, async ({ page }, info) => {
-    const errors = await fly(page, model, 'low');
+    const errors = await fly(page, model);
     await switchTo(page, 'cockpit');
     const own = page.viewportSize();
     for (const [i, size] of [own, { width: 844, height: 390 }, { width: 390, height: 844 }].entries()) {

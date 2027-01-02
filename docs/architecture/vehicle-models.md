@@ -261,7 +261,7 @@ Every new test is written red first: the PR shows it failing (against the code b
 - `pick the ship and the ferry, dock to a stamp, reload: the ferry is remembered; switching to the airplane shows its own remembered model`.
 - `model cards are ≥ 48 px, have a picture and a label; zhuyin ruby in zh-TW`.
 - `every model in every view keeps its whole mesh in frame` (`?test=1&mode=mission&model=<id>`): cycle the four views and project the bounds' corners (from the literal fixture `test/support/model-bounds.js`) through the real three camera's `rendered` matrices, as `e2e/ship-views.spec.js` does today; every corner inside normalised device coordinates.
-- `no console error and no request to another origin` for each model, in both tiers (`?tier=low`), as `e2e/harbor.spec.js` does for the ship.
+- `no console error and no request to another origin` for each model, in the low tier (the e2e default, #267; `map-look.md` §6), as `e2e/harbor.spec.js` does for the ship.
 
 ### Mocked vs real
 
