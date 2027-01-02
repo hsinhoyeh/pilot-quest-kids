@@ -229,15 +229,32 @@ test('one town per landmark, on its road, 1.8 km or more out and wholly outside 
     const total = /** @type {{ s: number }} */ (along.at(-1)).s;
     const near = along.reduce((a, b) => (Math.hypot(b.x - t.x, b.z - t.z) < Math.hypot(a.x - t.x, a.z - t.z) ? b : a));
     assert.ok(Math.abs(total - near.s - 2000) <= 505, `${t.landmarkId}: ${total - near.s} m before the pad`);
-    // The street grid follows the road: angle clockwise from north, as a heading.
+    // The street grid follows the road: angle in radians from +x (east) towards +z (north), the
+    // direction of travel along the road (Town.angle in types/contracts.d.ts).
     const len = Math.hypot(near.nx, near.nz);
     const dir = /** @type {const} */ ([near.nz / len, -near.nx / len]);
-    assert.ok(Math.abs(Math.sin(t.angle) * dir[1] - Math.cos(t.angle) * dir[0]) < 0.2, `${t.landmarkId}: angle ${t.angle}`);
+    assert.ok(Math.abs(Math.cos(t.angle) * dir[1] - Math.sin(t.angle) * dir[0]) < 0.2, `${t.landmarkId}: angle ${t.angle}`);
+    assert.ok(Math.cos(t.angle) * dir[0] + Math.sin(t.angle) * dir[1] > 0.9, `${t.landmarkId}: angle ${t.angle} points against the road`);
     for (const s of PATCH_SLOTS) {
       const d = Math.hypot(Math.max(0, Math.abs(t.x - s.x) - s.halfSize), Math.max(0, Math.abs(t.z - s.z) - s.halfSize));
       assert.ok(d > t.r, `${t.landmarkId} town reaches the ${s.landmarkId} patch slot`);
     }
   }
+});
+
+test('a town angle is atan2(dz, dx) along its road, worked out by hand for the pyramids town', () => {
+  // The home to pyramids road runs through (3773.6, -1287.14) and then (4440.95, -1568.03) on its
+  // way out, and the pyramids town (x 4348.9) lies between them. dx = 667.35, dz = -280.89, so
+  // the angle is atan2(-280.89, 667.35) = -atan(0.42091) = -0.3984 rad (east and a little south).
+  // The old heading-from-north convention gave atan2(667.35, -280.89) = 1.9692 here.
+  const road = layout.roads.find((r) => r.to === 'pyramids');
+  assert.ok(road);
+  const i = road.points.findIndex((p) => Math.abs(p[0] - 3773.6003) < 0.01);
+  assert.ok(i >= 0 && Math.abs(/** @type {Point} */ (road.points[i + 1])[0] - 4440.9506) < 0.01, 'the road passes through the two points');
+  const town = layout.towns.find((t) => t.landmarkId === 'pyramids');
+  assert.ok(town);
+  assert.ok(town.x > 3773.6 && town.x < 4440.95, 'the town lies between them');
+  assert.ok(Math.abs(town.angle - -0.3984) < 0.001, `angle ${town.angle}`);
 });
 
 test('no town is in a keep-out, on water, over the river or above 60 m of ground', () => {
