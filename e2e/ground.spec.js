@@ -393,11 +393,11 @@ const GROUP = { tarmac: 'tarmac', mownField: 'field', forest: 'forest', road: 'b
 
 /** The colour classes a spot can belong to: a name for the failure message and a test. @type {Record<string, (c: Rgb) => boolean>} */
 const SPOT_CLASS = {
-  tarmac: (c) => c.every(between(30, 135)) && spreadOf(c) <= 30,
+  tarmac: (c) => c.every(between(30, 90)) && spreadOf(c) <= 15,
   mownField: (c) => c[1] >= c[0] + 18 && c[1] >= c[2] + 30 && c[1] >= 110,
-  forest: (c) => c[1] >= c[0] + 15 && c[1] >= c[2] + 20 && c[1] <= 125 && c[0] <= 90,
-  road: (c) => c.every(between(80, 205)) && spreadOf(c) <= 30,
-  town: (c) => c.every(between(110, 240)) && c[0] >= c[2] - 5 && spreadOf(c) <= 45,
+  forest: (c) => c[1] >= c[0] + 15 && c[1] >= c[2] + 15 && c[1] <= 95 && c[0] <= 65,
+  road: (c) => c.every(between(95, 205)) && spreadOf(c) <= 25 && c[2] >= c[0] - 12,
+  town: (c) => c.every(between(110, 240)) && spreadOf(c) <= 25 && c[2] >= c[0] - 12,
   riverBlue: (c) => c[2] >= c[0] + 40 && c[2] >= c[1] + 10 && c[2] >= 120,
   sand: (c) => Math.min(c[0], c[1]) >= 110 && Math.abs(c[0] - c[1]) <= 20 && c[2] <= Math.min(c[0], c[1]) - 15,
   shallowSea: (c) => c[1] >= c[0] + 50 && c[2] >= c[0] + 50 && c[1] >= 110,

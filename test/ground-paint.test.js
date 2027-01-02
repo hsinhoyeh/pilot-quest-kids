@@ -149,6 +149,7 @@ const sha = (/** @type {Uint8Array} */ d) => createHash('sha256').update(d).dige
 const grid = heightGrid(WORLD);
 const M = 24000 / 2048; // metres per texel in the high tier
 const fixture = paintGround(grid, FIXTURE_LAYOUT, 2048);
+const real = paintGround(grid, groundLayout(WORLD), 2048);
 
 // ---- deterministic ----------------------------------------------------------------------------
 
@@ -172,9 +173,28 @@ const REAL_PINNED_2048 = '8b9fb54dd52f17cbf9877d92d47bfa3b1a214936710f4e01548737
 const REAL_PINNED_1024 = '42c213c2fc5cbf470a66788a58334c2c0adcd5a477e701a75b4053fe52a01bc6';
 
 test('deterministic: the real world\'s 2048 paint and its 1024 downsample match their pinned SHA-256', () => {
-  const real = paintGround(grid, groundLayout(WORLD), 2048);
   assert.equal(sha(real.data), REAL_PINNED_2048);
   assert.equal(sha(downsample2x(real).data), REAL_PINNED_1024);
+});
+
+// The places the browser test `known spots render their colour` (e2e/ground.spec.js) flies over,
+// on the real layout at 2048: the painted map has the colours that test expects at each of them
+// (the e2e reads the rendered, lit colours at 1024 with its own looser boxes).
+test('the real world paints the e2e\'s known spots: road, town, river, forest, beach and shallows', () => {
+  const layout = groundLayout(WORLD);
+  const road = /** @type {NonNullable<typeof layout.roads[number]>} */ (layout.roads[0]);
+  const [rx = 0, rz = 0] = /** @type {readonly [number, number]} */ (road.points[Math.floor(road.points.length / 2)]);
+  const town = /** @type {NonNullable<typeof layout.towns[number]>} */ (layout.towns.find((t) => t.landmarkId === 'taipei101'));
+  const [vx = 0, vz = 0] = /** @type {readonly [number, number]} */ (layout.river.points[Math.floor(layout.river.points.length / 2)]);
+  let xw = -HALF_SIZE;
+  while (sampleGrid(grid, xw, -4200) < -1) xw += 1;
+  assertClassNear(real, 'road', rx, rz, 'road 0 midpoint');
+  assertClass(real, 'town', town.x, town.z, 'Taipei 101 town centre');
+  assertClassNear(real, 'river', vx, vz, 'river midpoint');
+  assertClass(real, 'forest', -5443, -1879, 'the forest spot');
+  assert.ok(at(real, -5443, -1879)[3] > 0.7 * 255, 'the forest spot has a forest weight above 0.7');
+  assertClass(real, 'sand', xw + 20, -4200, 'beach');
+  assertClass(real, 'turquoise', xw - 300, -4200, 'shallows');
 });
 
 test('deterministic: paintChunks drained at 2048 gives the same bytes as paintGround', () => {
