@@ -4,6 +4,12 @@ A kid pilot simulator: take off, fly over world landmarks, land safely.
 
 See [PRD](docs/product/kid-pilot-sim.md) and [design](docs/architecture/kid-pilot-sim.md).
 
+## Play online
+
+Play at <https://hsinhoyeh.github.io/pilot-quest-kids/>.
+
+Every push to `master` deploys the game to GitHub Pages ([workflow](.github/workflows/deploy.yml)), but only after the type checks and the unit and browser tests pass. If they fail, the site keeps the last deployed version.
+
 ## Start screen
 
 The game opens on the start screen. It shows:
@@ -76,6 +82,7 @@ Controls are drawn on the flight screen. Every touch target is at least 48 px (t
 - **Pitch**: hold the up button (nose up) or the down button (nose down). Airplane only.
 - **Bank / rudder**: hold the left or right button. On the airplane this banks the plane; on the ship it is the rudder.
 - **Flaps** and **gear**: tap the button to switch it on or off. Airplane only.
+- **Sun** (☀️, top right corner): tap to jump the time of day to the next one of morning, noon, sunset, and then back to morning. The sky and the light change with it. Time also moves on by itself (a full day takes about 6 minutes, and it never gets darker than dusk). Each flight starts in the morning. It has no keyboard key.
 - **View** (🎥, top right, beside the sun): tap to move the camera to the next view: inside (the cockpit or the bridge), behind, from the side, from above, and back inside. It only moves the camera: the flight, the co-pilot, the gauges and the mission carry on as before. The airplane starts inside, the ship behind; each new flight starts there again. The views are made for a landscape screen (a tablet held sideways); on a phone held upright the side view cuts off the nose and the tail.
 
 A held button builds up to full over about 0.3 seconds and drops back to zero when you let go.
@@ -98,6 +105,10 @@ Throttle keys change the throttle gradually (idle to full in about 2 seconds whi
 
 On the airplane, releasing the pitch and bank controls levels the plane by itself. On the ship, releasing the rudder lets it come back to straight.
 
+## The world
+
+The ground is a painted map of the whole world: fields and forests, hills, sandy beaches and shallow turquoise water at the coast. Roads link the home runway to the landmarks, with a town near each landmark on its road, and a river runs down from the northern hills to the east coast. The river is only a picture: the ship cannot sail it. The app draws the whole map itself when it starts, so no map picture is downloaded.
+
 ## Models
 
 Each vehicle comes in more than one model. Pick one on the model cards (see "Start screen"); the game remembers the model you chose for each vehicle. A model changes how the vehicle looks, how its camera sits and how it feels to drive. It never changes the guided steps, the co-pilot's prompts, the gauge zones or what wins a stamp, so every model can finish every mission.
@@ -116,6 +127,26 @@ Each vehicle comes in more than one model. Pick one on the model cards (see "Sta
 | Ship | Tall ship (大帆船) | A 72 m tall sailing ship with three masts of cream square sails, a bowsprit and a jib, sailing for the made-up "Pancake Otter Sailing" (鬆餅水獺帆船). Its hull is a little shorter and narrower than the cruise ship's. The sails are only drawn: there is no wind and no drift: it is steered like the other ships, with the same top speed (16 m/s) and the same turn at full speed as the cruise ship. Next to the cruise ship it is slow and forgiving: it gathers speed and slows down more slowly, its rudder moves more gently, it turns faster when stopped, and it leans more into a turn. |
 
 Every model's name here is a label; the airlines, ferry lines, shipping lines, boat companies and sailing ship companies are made up (see the note below).
+
+## Develop
+
+With Docker (this is what CI runs):
+
+| Command | What it does |
+| --- | --- |
+| `docker compose run --rm check` | Type checks (both `tsc` configs) and the `node --test` unit tests. |
+| `docker compose up serve` | Serves the game at <http://localhost:8000>. |
+| `docker compose run --rm e2e` | The Playwright browser tests, in `e2e/`. It starts `serve` if needed. |
+
+Rebuild the image after `package.json` or `package-lock.json` changes: `docker compose build`.
+
+Without Docker, use Node 26, the version in the image (with Node 22 or 24, `node --test test/` fails):
+
+```sh
+npm ci && npm run check
+```
+
+A `node_modules` folder in your checkout, such as the one `npm ci` creates, shadows the image's packages: the containers mount the checkout, and Node and `tsc` find that folder first. Delete it (`rm -rf node_modules`) before using Docker again.
 
 ## Not affiliated
 

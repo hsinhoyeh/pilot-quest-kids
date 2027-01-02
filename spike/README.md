@@ -22,9 +22,10 @@ tiers, in one table, so one photo of the screen is the evidence.
 
 Vendored library: `vendor/three.module.min.js`, Three.js r170 (`vendor/VERSION`,
 MIT `vendor/LICENSE`). It is the last release that ships a single-file
-`three.module.min.js` (about 171 KB gzipped); newer releases dropped the minified
-module and split it into `three.core`. The design doc says "pinned vendored
-release"; the real slice 1+ vendoring should use this same r170 file.
+`three.module.min.js` (about 171 KB gzipped). From r171 through r185 that file
+still exists but imports `three.core.min.js`, and r186 stopped shipping minified
+builds. The design doc says "pinned vendored release"; the real slice 1+
+vendoring should use this same r170 file.
 
 ## Run it on the tablet
 
