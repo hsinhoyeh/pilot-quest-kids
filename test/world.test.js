@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { HALF_SIZE, PAD_RADIUS, RUNWAY, heightAt, runwayAt } from '../js/world/terrain.js';
+import { HALF_SIZE, PAD_RADIUS, RUNWAY, WORLD, heightAt, runwayAt } from '../js/world/terrain.js';
 import { LANDMARKS } from '../js/world/landmarks.js';
 import {
   DAY_SECONDS, DUSK_FLOOR, SUN_PRESETS, advanceClock, nextSunPreset, sunAt,
@@ -66,6 +66,19 @@ test('terrain: heightAt is deterministic, finite and within [-20, 400] m over a 
   }
   assert.ok(max >= 100, `there are hills (max ${max.toFixed(0)} m)`);
   assert.ok(min < 0, `there is ocean (min ${min.toFixed(0)} m)`);
+});
+
+// A cruise reset clears the ground by staying above maxHeight (#40), so no spot may exceed it.
+// A 25 m grid is far finer than the shortest hill wavelength (about 2.3 km).
+test('terrain: no ground is higher than WORLD.maxHeight (25 m grid over the whole world)', () => {
+  let top = { h: -Infinity, x: 0, z: 0 };
+  for (let x = -HALF_SIZE; x <= HALF_SIZE; x += 25) {
+    for (let z = -HALF_SIZE; z <= HALF_SIZE; z += 25) {
+      const h = WORLD.heightAt(x, z);
+      if (!(h <= top.h)) top = { h, x, z }; // a NaN is kept, so it fails below
+    }
+  }
+  assert.ok(top.h <= WORLD.maxHeight, `${top.h} m at (${top.x}, ${top.z}) is above maxHeight ${WORLD.maxHeight} m`);
 });
 
 test('terrain: ocean at the edges of the world', () => {
