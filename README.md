@@ -61,6 +61,16 @@ The game reads these address flags and no others (`js/app/main.js`):
 
 The language is not a flag: it is the saved one, or the browser default.
 
+## In the cockpit
+
+In the inside view (the plane's cockpit and the ship's bridge) an instrument panel sits along the bottom of the screen. The airplane starts there; on the ship, tap the view button until you are inside. From left to right:
+
+- **Radar**: you are the arrow in the middle, and the picture turns as you turn, so what is ahead of you is at the top. On the airplane it shows the landmarks and the home runway (8 km to the rim); on the ship it shows the docks, the harbor and the coastline (1.5 km to the rim). In a Mission the target is highlighted (the landmark and then the runway; on the ship, its dock). Free fly highlights nothing. A highlighted target that is too far away waits on the rim in its direction, and so does home (the runway or the harbor).
+- **Compass**: which way you are heading.
+- **Dials**: height in metres (airplane only) and speed in km/h, with a needle, a big number and the same green, yellow and red zones as the gauges in the other views.
+
+The other views show no panel; they show the two gauge bars instead. The co-pilot's bubble sits just above the panel's place in every view, so nothing jumps when you switch.
+
 ## Controls
 
 Each vehicle shows only the controls it has.
