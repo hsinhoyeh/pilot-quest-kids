@@ -34,7 +34,7 @@ import { DOCKING_TUNING } from '../vehicles/ship/guidance.js';
  *   readonly lines: readonly CopilotLine[]; readonly bumped: boolean; readonly events: readonly SimEvent[];
  *   readonly crash: { readonly hit: CrashHit; readonly pose: BaseVehicleState } | null;
  * }} `events` are the vehicle's events for this step; on a bump the vehicle is reset to the co-pilot's checkpoint and the held input is let go.
- *   `crash` is the building hit in this step and the last pose clear of it (building-crash.md); null until slice C4 adds the check
+ *   `crash` is the building hit in this step and the last pose clear of it (building-crash.md); STUB until #264: always null
  */
 export function stepFlight(module, state, copilot, input, ctx, mission) {
   const out = module.step(state, input, ctx);

@@ -14,6 +14,7 @@ const built = new Map();
 
 /**
  * The solid buildings a vehicle can hit. Built and frozen on the first call; the same list after.
+ * STUB until #261: every list is empty.
  * @param {VehicleId} vehicle
  * @returns {readonly Building[]}
  */

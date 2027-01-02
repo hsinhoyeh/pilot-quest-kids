@@ -9,6 +9,7 @@ import { createPlaneDynamics } from './dynamics.js';
 
 /**
  * The airplane's crash restart, closed over the model's tuning like its dynamics.
+ * STUB until #263: the pose is the 'none' reset's; the hit and the mission are not read.
  * @param {import('./dynamics.js').PlaneTuning} tuning
  * @returns {NonNullable<PlaneModule['restartAfterCrash']>}
  */

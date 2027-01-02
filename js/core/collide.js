@@ -33,6 +33,7 @@
  * The model's declared mesh box (`cameraOffsets.bounds`: x right, y up, the nose along -z) where
  * the vehicle is. C0: the box is not turned yet; C2 turns it by heading, pitch and bank exactly
  * as the view turns the mesh.
+ * STUB until #262: the axes are always the world's.
  * @param {CameraOffsets['bounds']} bounds
  * @param {BaseVehicleState} state
  * @returns {Body}
@@ -52,7 +53,8 @@ export function bodyOf(bounds, state) {
 
 /**
  * The first building the body touches, the solid of it that was hit, and a point on or in the
- * building next to the vehicle; null when it touches none. C0: always null.
+ * building next to the vehicle; null when it touches none.
+ * STUB until #262: always null.
  * @template {Collidable} B
  * @param {readonly B[]} _buildings
  * @param {Body} _body

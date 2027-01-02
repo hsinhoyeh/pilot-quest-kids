@@ -10,6 +10,7 @@ import { createShipDynamics } from './dynamics.js';
 
 /**
  * The ship's crash restart, closed over the model's tuning like its dynamics, and its docks.
+ * STUB until #263: the pose is the 'none' reset's; the hit, the mission and the docks are not read.
  * @param {import('./dynamics.js').ShipTuning} tuning
  * @param {readonly import('./docking.js').ShipDock[]} _pads
  * @returns {NonNullable<ShipModule['restartAfterCrash']>}

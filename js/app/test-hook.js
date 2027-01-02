@@ -26,7 +26,7 @@
  * @property {{ readonly projection: readonly number[]; readonly worldInverse: readonly number[] } | null} rendered the three camera's matrices after the last render (column-major; three's axes, z = -north)
  * @property {{ readonly mapSize: number; readonly detail: boolean; readonly anisotropy: number } | null} ground the ground map drawn (View.ground): texels per side, whether the detail texture is attached, the anisotropy
  * @property {{ readonly shown: boolean; readonly redraws: Readonly<Partial<Record<import('../../types/contracts.js').InstrumentKind, number>>>; readonly readings: import('../../types/contracts.js').DashboardReadings | null } | null} dashboard the cockpit panel (cockpit dashboard design): whether it is on screen, how often each instrument was redrawn, and the readings drawn (null while it is hidden); null for a vehicle without one
- * @property {{ readonly what: import('../../types/contracts.js').BuildingName; readonly at: import('../../types/contracts.js').Vec3; readonly tick: number; readonly holding: boolean } | null} crash the last building crash (building-crash.md): what was hit, where, on which tick, and whether the cartoon moment is still on screen; null before the first
+ * @property {{ readonly what: import('../../types/contracts.js').BuildingName; readonly at: import('../../types/contracts.js').Vec3; readonly tick: number; readonly holding: boolean } | null} crash the last building crash (building-crash.md): what was hit, where, on which tick, and whether the cartoon moment is still on screen; null before the first. STUB until #265: always null
  */
 
 /**
