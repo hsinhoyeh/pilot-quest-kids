@@ -43,7 +43,34 @@ export type SimEvent =
   | { readonly type: 'touchdown'; readonly soft: true }
   /** A ship came into the berth of a ship pad softly (#70): `at` is the pad's landmark. */
   | { readonly type: 'docked'; readonly at: LandmarkId }
-  | { readonly type: 'bump'; readonly reason: BumpReason };
+  | { readonly type: 'bump'; readonly reason: BumpReason }
+  /** The vehicle hit a solid building (building-crash.md): what it was, and a point on it next to the vehicle. */
+  | { readonly type: 'crash'; readonly what: BuildingName; readonly at: Vec3 };
+
+// ---- building crash (docs/architecture/building-crash.md) ----
+/** What a crash can name: a landmark (inland or on a ship pad) or a harbor building. */
+export type BuildingName = LandmarkId | 'terminal' | 'lighthouse';
+
+/** A convex solid in sim axes (x east, y up, z north), metres, relative to the building's ground centre. */
+export type Solid =
+  | { readonly kind: 'box'; readonly c: Vec3; readonly half: Vec3;
+      readonly rot?: { readonly x: number; readonly y: number; readonly z: number } } // Euler XYZ, radians, sim axes
+  | { readonly kind: 'frustum'; readonly c: Vec3;          // base centre
+      readonly h: number; readonly r0: number; readonly r1: number; // circumradius at base and top; r1 0 = cone
+      readonly sides: number; readonly yaw: number;         // N-gon placed as three's CylinderGeometry places it
+      readonly tilt?: { readonly x: number; readonly z: number } };
+
+export interface Building {
+  readonly id: string;                 // unique: 'taipei101', 'pad-taipei101', 'lighthouse' …
+  readonly name: BuildingName;         // what the "oops" line names
+  readonly crashKey: StringKey;        // crash_taipei101 … crash_lighthouse
+  readonly pos: Vec3;                  // ground centre in the world
+  readonly bound: { readonly r: number; readonly top: number }; // vertical cylinder round every solid
+  readonly solids: readonly Solid[];
+}
+
+/** A vehicle touching a building: the solid it hit, and a point on or in the building next to the vehicle. */
+export interface CrashHit { readonly building: Building; readonly solid: Solid; readonly at: Vec3 }
 
 export interface WorldQuery {
   heightAt(x: number, z: number): number;
@@ -57,6 +84,8 @@ export interface WorldQuery {
   distanceToShore(x: number, z: number): number;
   /** Where a ship starts: afloat at the harbor quay, stopped, facing out to sea (#67). */
   readonly harborSpawn: SpawnPoint;
+  /** The solid buildings a vehicle can hit: exactly what its stage draws. Missing: nothing is solid (test fakes). */
+  buildings?(vehicle: VehicleId): readonly Building[];
 }
 export interface StepContext { readonly world: WorldQuery; readonly dt: number }
 export interface SpawnPoint { readonly pos: Vec3; readonly heading: number; readonly airborne: boolean; readonly speed?: number }
@@ -122,6 +151,12 @@ export interface VehicleModule<S extends BaseVehicleState = BaseVehicleState> {
    * airplane) ignores it.
    */
   resetAfterBump(s: S, checkpoint: Checkpoint, world: WorldQuery, mission?: MissionState | null): S;
+  /**
+   * A calm state after hitting a building (building-crash.md, decision 3): a fixed distance back
+   * from it, facing the mission's current target. Ticks keep counting. Optional: a module without
+   * it (the rocket, later) has no building collision. Every registry module declares it.
+   */
+  restartAfterCrash?(s: S, hit: CrashHit, world: WorldQuery, mission?: MissionState | null): S;
   gauges(s: S, phase: Phase): readonly GaugeReading[];
   readonly guidance: GuidanceScript<S>;
   readonly modelId: string;           // view picks the mesh builder by this id
@@ -236,6 +271,8 @@ export interface FrameModel {
   readonly sky: SkyState; readonly arrow: number | null; readonly glidePath: boolean;
   /** The camera to draw from (#107): the shown pose of the current view (js/core/camera-follow.js). */
   readonly camera: CameraPose;
+  /** The cartoon crash on screen (building-crash.md, decision 4): where, and seconds since the hit. Missing or null: none. */
+  readonly crash?: { readonly at: Vec3; readonly t: number } | null;
 }
 export type Tier = 'high' | 'low';
 

@@ -14,6 +14,7 @@ import { DOCKING_TUNING } from '../vehicles/ship/guidance.js';
 /** @typedef {import('../../types/contracts.js').ControlInput} ControlInput */
 /** @typedef {import('../../types/contracts.js').CopilotLine} CopilotLine */
 /** @typedef {import('../../types/contracts.js').CopilotState} CopilotState */
+/** @typedef {import('../../types/contracts.js').CrashHit} CrashHit */
 /** @typedef {import('../../types/contracts.js').Landmark} Landmark */
 /** @typedef {import('../../types/contracts.js').LandmarkId} LandmarkId */
 /** @typedef {import('../../types/contracts.js').MissionState} MissionState */
@@ -31,13 +32,15 @@ import { DOCKING_TUNING } from '../vehicles/ship/guidance.js';
  * @returns {{
  *   readonly state: BaseVehicleState; readonly copilot: CopilotState; readonly input: ControlInput;
  *   readonly lines: readonly CopilotLine[]; readonly bumped: boolean; readonly events: readonly SimEvent[];
- * }} `events` are the vehicle's events for this step; on a bump the vehicle is reset to the co-pilot's checkpoint and the held input is let go
+ *   readonly crash: { readonly hit: CrashHit; readonly pose: BaseVehicleState } | null;
+ * }} `events` are the vehicle's events for this step; on a bump the vehicle is reset to the co-pilot's checkpoint and the held input is let go.
+ *   `crash` is the building hit in this step and the last pose clear of it (building-crash.md); null until slice C4 adds the check
  */
 export function stepFlight(module, state, copilot, input, ctx, mission) {
   const out = module.step(state, input, ctx);
   const co = copilotStep(copilot, module.guidance, out.state, input, out.events, mission);
   if (!out.events.some((e) => e.type === 'bump')) {
-    return { state: out.state, copilot: co.copilot, input, lines: co.lines, bumped: false, events: out.events };
+    return { state: out.state, copilot: co.copilot, input, lines: co.lines, bumped: false, events: out.events, crash: null };
   }
   const checkpoint = bumpCheckpoint(co.copilot, module.guidance);
   return {
@@ -47,6 +50,7 @@ export function stepFlight(module, state, copilot, input, ctx, mission) {
     lines: co.lines,
     bumped: true,
     events: out.events,
+    crash: null,
   };
 }
 

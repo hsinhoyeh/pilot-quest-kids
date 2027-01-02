@@ -99,6 +99,24 @@ export function copilotStep(cs, script, vehicleState, input, events, mission) {
 }
 
 /**
+ * The co-pilot after the vehicle hit a building: on the same step (a crash is no bump, so there is
+ * no rewind), with its wait and hints started again. `lines` is the step's prompt, or nothing once
+ * the script is finished; the caller puts the building's "oops" line before it.
+ * @template {BaseVehicleState} S
+ * @param {CopilotState} cs
+ * @param {import('../../types/contracts.js').GuidanceScript<S>} script
+ * @param {number} tick the vehicle tick of the crash
+ * @returns {{ readonly copilot: CopilotState; readonly lines: readonly CopilotLine[] }}
+ */
+export function copilotAfterCrash(cs, script, tick) {
+  const current = script[cs.mode][cs.stepIndex];
+  return {
+    copilot: { ...cs, enteredTick: tick, hintLevel: 0, wrongKey: null },
+    lines: current === undefined ? [] : [promptLine(current)],
+  };
+}
+
+/**
  * The checkpoint a bump resets the vehicle to: the checkpoint of the step the machine is on
  * (call it after `copilotStep` has rewound on the bump; the run it rewinds within shares one
  * checkpoint). A finished script, or a step with none, gives 'none'. The composition root
