@@ -38,7 +38,7 @@ export const TUNING = Object.freeze({
   pitchRateDeg: 10,      // °/s of nose movement at full pitch input
   pitchInputMin: 0.1,    // pitch input above this counts as "pulling up" for liftoff
   recoverHeight: 300,    // m above the ground where a bump on a no-checkpoint (cruise) step resumes
-  recoverMargin: 50,     // m above the world's highest ground that the same reset never goes below
+  recoverMargin: 50,     // m above world.maxHeight (no ground is higher) that the same reset never goes below
   recoverSpeed: 46,      // m/s there: slow, but well above the no-stall floor
   runwaySideMargin: 10,  // m past the runway's side edges where a no-checkpoint bump still counts as on the runway (#46)
   bankRateDeg: 45,       // °/s of roll at full bank input
