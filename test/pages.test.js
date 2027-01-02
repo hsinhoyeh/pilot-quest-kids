@@ -14,8 +14,35 @@ test('index.html import map points "three" at a vendored file that exists', () =
   assert.ok(existsSync(new URL('../vendor/three/LICENSE', import.meta.url)));
 });
 
+/** @returns {string[]} what in the page points off its own origin */
+const offOrigin = (/** @type {string} */ html) => {
+  // Attributes, then `from`, `import` and `import()` specifiers in an inline script.
+  /** @type {string[]} */
+  const found = html.match(/(?:src|href)=["']?(?:https?:)?\/\/|\b(?:from|import)\s*\(?\s*["'`](?:https?:)?\/\//gi) ?? [];
+  // Every import-map address, scoped ones too, must be a relative `./` path.
+  const map = JSON.parse(html.match(/<script type="importmap">([\s\S]*?)<\/script>/)?.[1] ?? '{}');
+  for (const table of [map.imports ?? {}, ...Object.values(map.scopes ?? {})]) {
+    found.push(...Object.values(table).map(String).filter((url) => !url.startsWith('./')));
+  }
+  return found;
+};
+
 test('index.html makes no non-same-origin reference', () => {
-  assert.doesNotMatch(read('index.html'), /(?:src|href)=["']?(?:https?:)?\/\//);
+  assert.deepEqual(offOrigin(read('index.html')), []);
+});
+
+test('the off-origin check reports import-map values and inline module imports', () => {
+  const page = (/** @type {string} */ imports, /** @type {string} */ code) =>
+    `<script type="importmap">{ "imports": ${imports} }</script>\n<script type="module">${code}</script>`;
+  const local = '{ "three": "./vendor/three.js" }';
+  for (const url of ['https://cdn.example/x.js', 'HTTP://cdn.example/x.js', '//cdn.example/x.js']) {
+    assert.notDeepEqual(offOrigin(page(`{ "three": "./vendor/three.js", "x": "${url}" }`, '')), [], `map ${url}`);
+    for (const code of [`import x from '${url}';`, `import "${url}";`, `await import(\`${url}\`);`, `export * from '${url}';`]) {
+      assert.notDeepEqual(offOrigin(page(local, code)), [], code);
+    }
+  }
+  assert.notDeepEqual(offOrigin('<script type="importmap">{ "scopes": { "./js/": { "x": "https://cdn.example/x.js" } } }</script>'), []);
+  assert.deepEqual(offOrigin(page(local, "import { main } from './js/app/main.js';")), []);
 });
 
 test('.nojekyll exists', () => {
@@ -27,8 +54,45 @@ test('deploy.yml publishes only on push to master, after the check job, from a w
   assert.match(y, /on:\s*\n\s+push:\s*\n\s+branches: \[master\]/);
   assert.doesNotMatch(y, /pull_request/);
   assert.match(y, /needs: check/);
-  assert.match(y, /cp -r index\.html/);
-  assert.doesNotMatch(y, /cp -r \.\s/);
+  assert.deepEqual(published(y), WHITELIST);
+});
+
+// The whole text of every `run` in the deploy job and what is uploaded, so an added or widened copy fails (#27).
+const WHITELIST = {
+  runs: [[
+    'mkdir _site',
+    'cp -r index.html .nojekyll vendor _site/',
+    'for p in css js assets; do [ -e "$p" ] && cp -r "$p" _site/; done',
+    'true',
+  ].join('\n')],
+  uploads: ['_site'],
+};
+/** @param {string} text */
+function published(text) {
+  /** @type {Yaml[]} */ const steps = parseYaml(text).jobs.deploy.steps;
+  return {
+    runs: steps.filter((s) => 'run' in s).map((s) => String(s.run).trim()),
+    uploads: steps.filter((s) => String(s.uses).startsWith('actions/upload-pages-artifact@')).map((s) => s.with?.path),
+  };
+}
+
+test('the whitelist pin reports a widened, added or replaced copy and another upload path', () => {
+  const real = read('.github/workflows/deploy.yml');
+  const line = 'cp -r index.html .nojekyll vendor _site/';
+  for (const [from, to] of [
+    [line, 'cp -r * _site/'],
+    [line, 'cp -R . _site/'],
+    [line, 'rsync -a ./ _site/'],
+    [line, 'cp -r index.html .nojekyll vendor docs tools test _site/'],
+    [line, `${line}\n          cp -R docs _site/`],
+    ['css js assets;', 'css js assets docs;'],
+    ['      - uses: actions/configure-pages', '      - run: rsync -a ./ _site/\n      - uses: actions/configure-pages'],
+    ['path: _site', 'path: .'],
+  ]) {
+    const mutated = real.replace(String(from), () => String(to));
+    assert.notEqual(mutated, real, to);
+    assert.notDeepEqual(published(mutated), WHITELIST, to);
+  }
 });
 
 test('index.html loads the zhuyin stylesheet, and the file exists', () => {
@@ -218,10 +282,10 @@ test('the YAML reader reads a list item with extra spaces after the dash and a n
 test('a deploy.yml with `-   uses:` steps and if: always() on deploy is caught, not silently half-read', () => {
   const real = read('.github/workflows/deploy.yml');
   const mutated = `${real.replace(/\n$/, '')}\n    if: always()\n`.replace(
-    '      - uses: actions/checkout@v4\n',
-    '      -   uses: actions/checkout@v4\n          with:\n            fetch-depth: 1\n',
+    /      - (uses: actions\/checkout@.*)\n/,
+    '      -   $1\n          with:\n            fetch-depth: 1\n',
   );
-  assert.notEqual(mutated, real);
+  assert.match(mutated, /- {3}uses: actions\/checkout@/);
   const found = (() => {
     try { return deployProblems(mutated); } catch (e) { return [String(e)]; }
   })();
@@ -342,4 +406,31 @@ test('deploy-pages scan, synthetic files: a missing deploy.yml is reported', () 
 
 test('the workflow-file filter takes .yml and .yaml and nothing else', () => {
   assert.deepEqual(['a.yml', 'b.yaml', 'c.YML', 'd.yml.bak', 'e.md', 'yaml'].filter(isWorkflowFile), ['a.yml', 'b.yaml']);
+});
+
+// A tag can be moved to other code; a commit SHA cannot (#29). Every raw line with a `uses` key must be a local `./`
+// path or `owner/repo@<40-hex sha> # vX.Y.Z`, so a form this check does not read (flow mapping, quotes) fails too.
+const PINNED_USES = /^\s*(?:- +)?uses: (?:\.\/\S+|[\w.-]+\/[\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+)\s*$/;
+/** @returns {string[]} the `uses` lines that are not pinned */
+const unpinnedUses = (/** @type {string} */ text) =>
+  text.split('\n').filter((l) => !l.trim().startsWith('#') && /\buses["']?\s*:/.test(l) && !PINNED_USES.test(l)).map((l) => l.trim());
+
+test('every action in every workflow is pinned to a commit SHA with its version in a comment', () => {
+  for (const [file, text] of Object.entries(workflowFiles())) assert.deepEqual(unpinnedUses(text), [], file);
+});
+
+test('the pin check reports tags, branches, short SHAs, a missing version and forms it does not read', () => {
+  const sha = 'a'.repeat(40);
+  const bad = [
+    'uses: a/b@v4',
+    '- uses: a/b@main',
+    `-   uses: a/b@${sha.slice(0, 7)} # v1.0.0`,
+    `uses: a/b@${sha}`,
+    `uses: a/b@${sha} # v4`,
+    `- { uses: a/b@${sha} } # v1.0.0`,
+    `uses: "a/b@v4"`,
+    'uses:',
+  ];
+  assert.deepEqual(unpinnedUses(bad.join('\n')), bad);
+  assert.deepEqual(unpinnedUses(`- uses: a/b/c@${sha} # v1.2.3\n    uses: ./.github/workflows/test.yml\n# uses: a/b@v4\n`), []);
 });

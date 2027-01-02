@@ -1,5 +1,5 @@
-// Harbor world (#69, ship slice 3): water at the water level with waves (flat and tinted in the
-// low tier), the harbor quay and berths, the cruise-ship mesh picked by the vehicle's modelId,
+// Harbor world (#69, ship slice 3): water at the water level with waves (flat in the low tier;
+// since map look G4 #236 both tiers draw the terrain's ground map), the harbor quay and berths, the cruise-ship mesh picked by the vehicle's modelId,
 // and the four ship pads' landmark models. Built with the real vendored Three.js in Node, as
 // in view-budget.test.js: no DOM and no WebGL are needed to count triangles or read geometry.
 import { test } from 'node:test';
@@ -15,6 +15,8 @@ const { VEHICLE_MODELS, vehicleModel } = await import('../js/view/vehicle-models
 const { COCKPIT_EYE } = await import('../js/view/aircraft-mesh.js');
 const { BRIDGE_EYE, buildShipMesh } = await import('../js/view/ship-mesh.js');
 const { buildWater } = await import('../js/view/water.js');
+/** A one-texel stand-in for the ground map the stage hands the water (map look G4). */
+const MAP = new THREE.DataTexture(new Uint8Array([40, 130, 200, 0]), 1, 1);
 const { buildHarbor } = await import('../js/view/harbor.js');
 const { buildShipPadLandmarks } = await import('../js/view/landmark-models.js');
 const { buildTerrainMesh } = await import('../js/view/terrain-mesh.js');
@@ -158,7 +160,7 @@ test('bridge eye: above the decks and forward of amidships, looking over the bow
 // ---- water ------------------------------------------------------------------------
 
 test('water: one flat plane at WATER_LEVEL covering the world and the sea beyond it', () => {
-  const water = buildWater(WORLD);
+  const water = buildWater(WORLD, MAP);
   const mesh = water.object;
   mesh.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(mesh);
@@ -167,10 +169,10 @@ test('water: one flat plane at WATER_LEVEL covering the world and the sea beyond
   for (const v of [box.max.x, box.max.z]) assert.ok(v >= 2 * WORLD.halfSize, `${v}`);
 });
 
-test('water: waves in the high tier, a flat tinted plane in the low tier; both tiers set from TIERS', () => {
+test('water: waves in the high tier, a flat plane drawing the ground map in the low tier; both tiers set from TIERS', () => {
   assert.equal(TIERS.high.waves, true);
   assert.equal(TIERS.low.waves, false);
-  const water = buildWater(WORLD);
+  const water = buildWater(WORLD, MAP);
   /** @type {() => import('three').Material} */
   const material = () => {
     const m = water.object.material;
@@ -185,7 +187,7 @@ test('water: waves in the high tier, a flat tinted plane in the low tier; both t
   assert.notEqual(flat, wavy);
   assert.equal(flat.userData.waves, false);
   assert.equal(flat.onBeforeCompile, THREE.Material.prototype.onBeforeCompile, 'the flat plane has no custom shader');
-  assert.ok(flat instanceof THREE.MeshLambertMaterial && flat.color.getHex() !== 0xffffff, 'tinted');
+  assert.ok(flat instanceof THREE.MeshLambertMaterial && flat.map === MAP, 'draws the ground map it was given');
   // update runs without a renderer and moves the wave clock
   water.setWaves(true);
   water.update(12.5, new THREE.Vector3(-10200, 10, 5500));
