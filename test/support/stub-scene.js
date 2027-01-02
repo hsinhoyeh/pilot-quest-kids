@@ -11,6 +11,7 @@ export function createView() {
     renderedCamera: () => null,
     readPixels: () => [],
     ground: () => null,
+    patches: () => null,
     setTier() {},
     dispose() {},
   };

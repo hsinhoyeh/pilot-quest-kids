@@ -47,8 +47,8 @@ export const KEEP_OUTS = Object.freeze([
 ]);
 
 /**
- * The P1 seam (#55, not built): one axis-aligned 2 km square (half-size 1,000 m) centred on
- * each landmark, where a real photo patch will go.
+ * The P1 seam (#55): one axis-aligned 2 km square (half-size 1,000 m) centred on each landmark,
+ * where a photo patch goes (js/world/ground-patches.js, js/world/patch-sources.js).
  * @type {readonly PatchSlot[]}
  */
 export const PATCH_SLOTS = Object.freeze(LANDMARKS.map((l) => ({ landmarkId: l.id, x: l.pos.x, z: l.pos.z, halfSize: 1000 })));

@@ -10,9 +10,22 @@
 // coordinates are relative to an origin snapped to 1680 m around the camera (a whole number of both
 // tiles, so the snap never shows) and stay small on a tablet GPU far from the world origin.
 // Sea texels (below the waterline) get no detail. The low tier switches it off by one uniform.
+// #55 (the P1 seam): the landmark photo patches, one DataArrayTexture of 8 layers of 256² (one per
+// PATCH_SLOTS slot, row 0 south), blended over the painted map before the detail: the shader finds
+// the nearest slot (the larger of the two offsets), weighs it as patchWeight does (1 inside, a
+// 150 m smoothstep fade to the slot's edge, 0 outside; js/world/ground-patches.js) times the
+// slot's on flag, and mixes the patch in; nothing below the waterline, so the coast keeps the
+// map's colour. Both tiers draw the patches. The low tier uploads each layer at 128² (the 2 x 2 box
+// average, downsample2x: the 256² layer's first mip, as its map is the high map's first mip); the
+// 256² layers are kept, so the swap back to high uploads them again.
+// The vertex shader marks vertices within PATCH_NEAR of a switched-on slot; everywhere else the
+// fragment shader skips the slot loop and the patch fetch.
 
 import * as THREE from 'three';
+import { PATCH_SLOTS } from '../world/ground-layout.js';
+import { PATCH_FADE, PATCH_TEXELS } from '../world/ground-patches.js';
 import { WATER_LEVEL } from '../world/terrain.js';
+import { downsample2x } from './ground-paint.js';
 import { TIERS } from './quality.js';
 
 /** @typedef {import('../../types/contracts.js').GroundImage} GroundImage */
@@ -31,6 +44,14 @@ const COARSE = 7 * FINE;
  * one snap step moves both sets of texture coordinates by whole tiles.
  */
 const SNAP = 5 * COARSE;
+/**
+ * Metres round a patch slot within which a vertex is marked as near it (#55, B5): the fragment
+ * shader does the patch work only where the interpolated mark is above 0. At least the diagonal of
+ * the largest terrain triangle's cell (24 km / 128 x sqrt 2 = 265 m), so every triangle that
+ * reaches into a slot has all three corners marked and draws exactly as without the gate.
+ */
+export const PATCH_NEAR = 300;
+
 /** The blend fades out between these view distances (metres). */
 const FADE_NEAR = 120;
 const FADE_FAR = 450;
@@ -47,6 +68,8 @@ const FADE_FAR = 450;
  * @property {(image: GroundImage, tier: Tier) => void} setTier shows `image` (the tier's map) with the tier's detail and anisotropy, disposing the textures it replaces; nothing changes for the tier already shown
  * @property {(eye: THREE.Vector3) => void} update moves the detail origin to the snap cell around the camera (drawn coordinates)
  * @property {() => GroundInfo} info
+ * @property {(layers: readonly (Uint8Array<ArrayBuffer> | null)[]) => void} setPatches draws the patch layers (one per PATCH_SLOTS slot, 256² RGBA, row 0 south; null: no patch there), disposing the patch texture it replaces
+ * @property {() => number} patches how many patch slots draw a patch
  */
 
 /**
@@ -86,20 +109,77 @@ export function buildGroundMaterial(image, detail, tier, maxAnisotropy = Infinit
   let detailTex = null;
   let anisotropy = 1;
   let mapSize = 0;
-  const uniforms = { uDetail: { value: /** @type {THREE.Texture | null} */ (null) }, uDetailOn: { value: 0 }, uDetailOrigin: { value: new THREE.Vector2() } };
+  /** @type {THREE.DataArrayTexture | null} */
+  let patchTex = null;
+  /** @type {readonly (Uint8Array<ArrayBuffer> | null)[]} the 256² layers as given, one per slot */
+  let patchLayers = [];
+  const uniforms = {
+    uDetail: { value: /** @type {THREE.Texture | null} */ (null) }, uDetailOn: { value: 0 }, uDetailOrigin: { value: new THREE.Vector2() },
+    uPatches: { value: /** @type {THREE.DataArrayTexture | null} */ (null) },
+    uPatchOn: { value: new Float32Array(PATCH_SLOTS.length) },
+    uPatchSlot: { value: PATCH_SLOTS.map((s) => new THREE.Vector3(s.x, s.z, s.halfSize)) }, // x, z north, half-size
+  };
+  const slots = PATCH_SLOTS.length;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform vec2 uDetailOrigin;\nvarying vec2 vDetailXZ;\nvarying float vDetailY;')
+      .replace('#include <common>', `#include <common>
+uniform vec2 uDetailOrigin;
+varying vec2 vDetailXZ;
+varying float vDetailY;
+varying vec2 vPatchXZ;
+uniform float uPatchOn[${slots}];
+uniform vec3 uPatchSlot[${slots}];
+varying float vPatchNear;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
       {
         vec3 detailWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
         vDetailXZ = detailWorld.xz - uDetailOrigin;
         vDetailY = detailWorld.y;
+        vPatchXZ = vec2(detailWorld.x, -detailWorld.z); // drawn z is south: back to x east, z north
+        vPatchNear = 0.0;
+        for (int i = 0; i < ${slots}; i++) {
+          vec3 s = uPatchSlot[i];
+          vec2 d = vPatchXZ - s.xy;
+          if (uPatchOn[i] > 0.5 && max(abs(d.x), abs(d.y)) <= s.z + ${PATCH_NEAR.toFixed(1)}) vPatchNear = 1.0;
+        }
       }`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D uDetail;\nuniform float uDetailOn;\nvarying vec2 vDetailXZ;\nvarying float vDetailY;')
+      .replace('#include <common>', `#include <common>
+uniform sampler2D uDetail;
+uniform float uDetailOn;
+varying vec2 vDetailXZ;
+varying float vDetailY;
+uniform sampler2DArray uPatches;
+uniform float uPatchOn[${slots}];
+uniform vec3 uPatchSlot[${slots}];
+varying vec2 vPatchXZ;
+varying float vPatchNear;`)
       .replace('#include <map_fragment>', `#include <map_fragment>
+      if (vPatchNear > 0.0) {
+        // Only triangles with a corner within PATCH_NEAR of a switched-on slot get here; the rest
+        // of the ground skips the loop and the fetch (their patch weight is 0 everywhere).
+        // The nearest slot, by the larger of the two offsets; slots never touch, so the texture
+        // coordinates only jump where every weight is 0.
+        float patchD = 1e20;
+        float patchW = 0.0;
+        vec2 patchUv = vec2(0.5);
+        float patchLayer = 0.0;
+        for (int i = 0; i < ${slots}; i++) {
+          vec3 s = uPatchSlot[i];
+          vec2 d = vPatchXZ - s.xy;
+          float m = max(abs(d.x), abs(d.y));
+          if (m < patchD) {
+            patchD = m;
+            patchW = uPatchOn[i] * (1.0 - smoothstep(s.z - ${PATCH_FADE.toFixed(1)}, s.z, m));
+            patchUv = clamp((d + s.z) / (2.0 * s.z), 0.0, 1.0);
+            patchLayer = float(i);
+          }
+        }
+        patchW *= smoothstep(${WATER_LEVEL.toFixed(1)}, ${(WATER_LEVEL + 2).toFixed(1)}, vDetailY);
+        vec4 patchColor = texture(uPatches, vec3(patchUv, patchLayer));
+        diffuseColor.rgb = mix(diffuseColor.rgb, patchColor.rgb, patchW);
+      }
       if (uDetailOn > 0.5) {
         float fade = 1.0 - smoothstep(${FADE_NEAR.toFixed(1)}, ${FADE_FAR.toFixed(1)}, length(vViewPosition));
         fade *= smoothstep(${WATER_LEVEL.toFixed(1)}, ${(WATER_LEVEL + 2).toFixed(1)}, vDetailY);
@@ -113,6 +193,39 @@ export function buildGroundMaterial(image, detail, tier, maxAnisotropy = Infinit
           diffuseColor.rgb *= 1.0 + 0.35 * (d - 0.5) * fade;
         }
       }`);
+  };
+
+  /**
+   * (Re)builds the patch texture from patchLayers at the shown tier's size: 256² in the high tier,
+   * halved with the map (downsample2x) in the low tier. Disposes the texture it replaces.
+   */
+  const uploadPatches = () => {
+    patchTex?.dispose();
+    patchTex = null;
+    if (patchLayers.some((l) => l) && shown) {
+      const n = (PATCH_TEXELS * TIERS[shown].groundMap) / TIERS.high.groundMap;
+      const bytes = n * n * 4;
+      const data = new Uint8Array(bytes * slots);
+      for (const [i, l] of patchLayers.entries()) {
+        if (!l) continue;
+        data.set(n === PATCH_TEXELS ? l : downsample2x({ size: PATCH_TEXELS, metresPerTexel: 1, data: l }).data, i * bytes);
+      }
+      const tex = new THREE.DataArrayTexture(data, n, n, slots);
+      tex.format = THREE.RGBAFormat;
+      tex.type = THREE.UnsignedByteType;
+      tex.generateMipmaps = true;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.wrapS = THREE.ClampToEdgeWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.anisotropy = anisotropy;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.flipY = false;
+      tex.needsUpdate = true;
+      patchTex = tex;
+    }
+    uniforms.uPatches.value = patchTex;
+    for (let i = 0; i < slots; i++) uniforms.uPatchOn.value[i] = patchLayers[i] ? 1 : 0;
   };
 
   /** @type {GroundMaterial['setTier']} */
@@ -131,6 +244,7 @@ export function buildGroundMaterial(image, detail, tier, maxAnisotropy = Infinit
     uniforms.uDetailOn.value = detailTex ? 1 : 0;
     mapSize = img.size;
     shown = t;
+    uploadPatches();
   };
   setTier(image, tier);
   return {
@@ -141,5 +255,15 @@ export function buildGroundMaterial(image, detail, tier, maxAnisotropy = Infinit
       uniforms.uDetailOrigin.value.set(Math.round(eye.x / SNAP) * SNAP, Math.round(eye.z / SNAP) * SNAP);
     },
     info: () => ({ mapSize, detail: detailTex !== null, anisotropy }),
+    setPatches(layers) {
+      if (layers.length !== slots) throw new Error(`ground material: ${slots} patch layers expected (one per slot), got ${layers.length}`);
+      const bytes = PATCH_TEXELS * PATCH_TEXELS * 4;
+      for (const [i, l] of layers.entries()) {
+        if (l && l.length !== bytes) throw new Error(`ground material: patch layer ${i} has ${l.length} bytes, expected ${bytes} (256² RGBA)`);
+      }
+      patchLayers = [...layers];
+      uploadPatches();
+    },
+    patches: () => uniforms.uPatchOn.value.reduce((n, on) => n + (on > 0 ? 1 : 0), 0),
   };
 }

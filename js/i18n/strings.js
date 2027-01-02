@@ -38,6 +38,7 @@ export const EN = /** @type {const} */ ({
   lang_toggle: '🌐 中文',
   nav_back: '⬅️ Back',
   about_notAffiliated: 'Aircraft names are only labels. The airlines, ferry lines, shipping lines, boat companies and sailing ship companies here are made up. This game is not affiliated with an aircraft maker, an airline, a ferry operator, a shipping line, a boat company or a sailing ship company.',
+  credits_groundPhotos: '🛰️ Ground photos: {credits}',
   bump_tryAgain: '💥 Bump! Try again.',
   // building crash (docs/architecture/building-crash.md, decision 4): one "oops" per building name
   crash_taipei101: 'Oops! We hit Taipei 101!',
@@ -229,6 +230,7 @@ export const ZH_TW = {
   lang_toggle: '🌐 English',
   nav_back: '⬅️ 回去',
   about_notAffiliated: '飛機的名字只是標籤。這裡的航空公司、渡輪公司、貨運公司、船公司和帆船公司都是編出來的。這個遊戲和任何飛機廠、航空公司、渡輪公司、貨運公司、船公司或帆船公司都沒有關係。',
+  credits_groundPhotos: '🛰️ 地面照片：{credits}',
   bump_tryAgain: '💥 碰！再試試看。',
   crash_taipei101: '哎呀！撞到台北101了！',
   crash_eiffel: '哎呀！撞到艾菲爾鐵塔了！',

@@ -9,6 +9,9 @@
 // #245: in the cockpit view the instrument panel (ui/dashboard.js) takes the HUD's place; CSS
 // shows one or the other by #flight[data-view].
 // Map look G1 (#233): the start screen prewarms the painted ground map (ground-cache.js).
+// #55: the landmark photo patches load after the start screen (or, on a link that skips it, the
+// flight) has been drawn; the dev mode (?test=1) loads the placeholder patches too. The start
+// screen carries the real patches' credits line.
 
 import { defaultView } from '../core/camera.js';
 import { followCamera, nextView } from '../core/camera-follow.js';
@@ -19,6 +22,9 @@ import { attachTouch } from '../input/touch.js';
 import { attachSunButton } from '../ui/sun-button.js';
 import { attachViewButton } from '../ui/view-button.js';
 import { warmGround } from '../view/ground-cache.js';
+import { PATCHES, loadPatch } from '../view/patch-cache.js';
+import { creditLine, groundPatches } from '../world/ground-patches.js';
+import { PATCH_SOURCES } from '../world/patch-sources.js';
 import { tierFlag } from '../view/quality.js';
 import { createCopilot } from '../core/copilot.js';
 import { createInstruments } from '../core/instruments.js';
@@ -43,6 +49,21 @@ import { ORDER } from '../world/landmarks.js';
 import { HARBOR_SPAWN, HOME_RUNWAY_START, WORLD, shoreSegments } from '../world/terrain.js';
 import { inApproachCorridor } from '../world/approach.js';
 import { SUN_PRESETS, advanceClock, nextSunPreset, sunAt } from '../world/sun.js';
+
+/**
+ * Starts loading the landmark photo patches once the current screen has been drawn: after the next
+ * animation frame and then a task, so the first paint never waits for them. Real patches always;
+ * the placeholders only in the dev mode (?test=1). Same-origin requests only (loadPatch).
+ * @param {Window} win
+ * @param {URLSearchParams} params
+ * @returns {void}
+ */
+function warmPatchesAfterPaint(win, params) {
+  const patches = groundPatches(PATCH_SOURCES, testHookWanted(params));
+  win.requestAnimationFrame(() => {
+    win.setTimeout(() => PATCHES.warm(patches, (src) => loadPatch(src, win)), 0);
+  });
+}
 
 /** Seconds the "bump, try again" line stays up before the repeated prompt replaces it. */
 const BUMP_SHOW_S = 1.5;
@@ -99,7 +120,7 @@ export function main(doc) {
     startFlight(doc, mode, vehicle, model, registry, createI18n(lang), port, (id) => openPassport(id));
   };
   const flags = startFlags(params, registry);
-  if (flags) { begin(flags.mode, flags.vehicle, flags.model); return; }
+  if (flags) { begin(flags.mode, flags.vehicle, flags.model); warmPatchesAfterPaint(win, params); return; }
   /** @type {VehicleId | undefined} the card the child picked, kept across a language toggle */
   let chosen = loadVehicle(port, registry);
   /** @type {Partial<Record<VehicleId, ModelId>>} each vehicle's remembered model, kept across a language toggle */
@@ -114,7 +135,7 @@ export function main(doc) {
     const i18n = createI18n(lang);
     doc.documentElement.lang = lang === 'en' ? 'en' : 'zh-Hant-TW';
     renderStart(startRoot, {
-      registry, i18n, chosenModels, ...(chosen ? { selected: chosen } : {}),
+      registry, i18n, chosenModels, credits: creditLine(PATCH_SOURCES), ...(chosen ? { selected: chosen } : {}),
       onSelect: (vehicle) => { chosen = vehicle; rememberVehicle(port, vehicle); },
       onSelectModel: (vehicle, model) => { chosenModels[vehicle] = model; rememberModel(port, vehicle, model); },
       onStart: (mode, vehicle, model) => { chosen = vehicle; rememberVehicle(port, vehicle); begin(mode, vehicle, model); },
@@ -127,6 +148,7 @@ export function main(doc) {
   // Paint the ground map while the child chooses (map look design, decision 1): the flight
   // start then finds it ready, or finishes the rows left.
   warmGround((fn) => { win.setTimeout(fn, 0); });
+  warmPatchesAfterPaint(win, params);
 }
 
 /**
@@ -287,7 +309,7 @@ function startFlight(doc, mode, vehicle, modelId, registry, i18n, port, onLanded
       snapshot() {
         const dashboard = panel ? { shown: view === 'cockpit', redraws: panel.ui.stats(), readings } : null;
         // STUB until #265: `crash` is always null; the real value is the last building crash.
-        return { vehicle: state, modelId: module.modelId, stepId: stepId(), phase: phase(), mission, seconds: ticks * DT, view, camera: shownPose, rendered: scene.renderedCamera(), ground: scene.ground(), dashboard, crash: null };
+        return { vehicle: state, modelId: module.modelId, stepId: stepId(), phase: phase(), mission, seconds: ticks * DT, view, camera: shownPose, rendered: scene.renderedCamera(), ground: scene.ground(), patches: scene.patches(), dashboard, crash: null };
       },
       setPilot(fn) { pilot = fn; },
       readPixels(x, y, w, h) { return scene.readPixels(x, y, w, h); },

@@ -105,6 +105,10 @@ Throttle keys change the throttle gradually (idle to full in about 2 seconds whi
 
 On the airplane, releasing the pitch and bank controls levels the plane by itself. On the ship, releasing the rudder lets it come back to straight.
 
+## The world
+
+The ground is a painted map of the whole world: fields and forests, hills, sandy beaches and shallow turquoise water at the coast. Roads link the home runway to the landmarks, with a town near each landmark on its road, and a river runs down from the northern hills to the east coast. The river is only a picture: the ship cannot sail it. The app draws the whole map itself when it starts, so the map is not downloaded; the only pictures of the ground that are downloaded are the eight small photo patches under the landmarks (see "Ground photos"), from this site, after the first screen is up.
+
 ## Models
 
 Each vehicle comes in more than one model. Pick one on the model cards (see "Start screen"); the game remembers the model you chose for each vehicle. A model changes how the vehicle looks, how its camera sits and how it feels to drive. It never changes the guided steps, the co-pilot's prompts, the gauge zones or what wins a stamp, so every model can finish every mission.
@@ -151,3 +155,22 @@ The start screen shows this note at its foot, in both languages:
 > Aircraft names are only labels. The airlines, ferry lines, shipping lines, boat companies and sailing ship companies here are made up. This game is not affiliated with an aircraft maker, an airline, a ferry operator, a shipping line, a boat company or a sailing ship company.
 >
 > 飛機的名字只是標籤。這裡的航空公司、渡輪公司、貨運公司、船公司和帆船公司都是編出來的。這個遊戲和任何飛機廠、航空公司、渡輪公司、貨運公司、船公司或帆船公司都沒有關係。
+
+## Ground photos
+
+Under each of the eight landmarks the ground blends in a small satellite photo patch (2 km across, 256 x 256 pixels, WebP), fading into the painted map over its last 150 m. The patches are files in this repo (`assets/patches/`), loaded from the site itself once the first screen (the start screen, or the flight on a link that skips it) has been drawn; nothing is requested from another website. Only openly licensed imagery is allowed: Copernicus Sentinel-2, Landsat 8/9, NAIP (for the Statue of Liberty only) and the EOX Sentinel-2 cloudless 2016 mosaic. `tools/bake-patches.mjs` makes the patches from local files and records each source in `js/world/patch-sources.js`; `docs/patches-download-plan.md` says how the imagery was fetched.
+
+The start screen shows the credit line just above the not-affiliated note (地面照片, "ground photos", in zh-TW).
+
+All eight patches are Copernicus Sentinel-2 L2A true-colour scenes (10 m per pixel), from the Earth Search catalogue of the AWS Open Data bucket `sentinel-cogs`, under the Legal Notice on the use of Copernicus Sentinel Data and Service Information:
+
+| Landmark | Scene | Acquired | Credit line |
+|----------|-------|----------|-------------|
+| `taipei101` | `S2A_51RUH_20250114_0_L2A` | 2025-01-14 | Contains modified Copernicus Sentinel data 2025 |
+| `eiffel` | `S2B_31UDQ_20260812_0_L2A` | 2026-08-12 | Contains modified Copernicus Sentinel data 2026 |
+| `pyramids` | `S2C_36RUU_20260904_0_L2A` | 2026-09-04 | Contains modified Copernicus Sentinel data 2026 |
+| `liberty` | `S2C_18TWL_20261006_0_L2A` | 2026-10-06 | Contains modified Copernicus Sentinel data 2026 |
+| `fuji` | `S2B_54STE_20251107_0_L2A` | 2025-11-07 | Contains modified Copernicus Sentinel data 2025 |
+| `greatwall` | `S2C_50TMK_20261008_0_L2A` | 2026-10-08 | Contains modified Copernicus Sentinel data 2026 |
+| `sydney` | `S2B_56HLH_20260920_0_L2A` | 2026-09-20 | Contains modified Copernicus Sentinel data 2026 |
+| `bigben` | `S2C_30UXC_20260525_0_L2A` | 2026-05-25 | Contains modified Copernicus Sentinel data 2026 |

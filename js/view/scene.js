@@ -165,6 +165,10 @@ export function createView() {
       return stage?.ground() ?? null;
     },
 
+    patches() {
+      return stage?.patches() ?? null;
+    },
+
     setTier(t) {
       tierLocked = true; // an explicit tier (the ?tier= flag) wins over measuring
       applyTier(t);
