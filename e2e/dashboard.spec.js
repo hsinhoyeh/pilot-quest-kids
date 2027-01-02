@@ -320,12 +320,14 @@ test('the radar agrees with the flight, and on final the runway is above the pan
   expect(at, 'the mission names a landmark').toBeDefined();
   if (!at) return;
 
+  // Each `advance` draws one frame, which is what costs time on CI (#348): long steps, and
+  // short ones only where the moment matters.
   // Out to the landmark: the drawn mark and the card's arrow point the same way (the card turns
   // in 2° steps), until so near that the radar's own 1/128 steps are coarser than that.
   let snap = await advance(page, 0);
   let compared = 0;
   const bearings = new Set();
-  for (let t = 0; t < 600 && snap.mission?.heading === 'landmark'; t += 5) {
+  for (let t = 0; t < 600 && snap.mission?.heading === 'landmark'; t += 10) {
     const away = Math.hypot(at.x - snap.vehicle.pos.x, at.z - snap.vehicle.pos.z);
     if (away > 2000) {
       const arrow = await arrowDeg(page);
@@ -333,7 +335,7 @@ test('the radar agrees with the flight, and on final the runway is above the pan
       bearings.add(Math.round(arrow / 20));
       if (compared++ === 0) await shoot(page, info, '1-radar-target-highlighted');
     }
-    snap = await advance(page, 5);
+    snap = await advance(page, 10);
   }
   expect(compared, 'compared on the way out').toBeGreaterThan(3);
   expect(bearings.size, 'in more than one direction').toBeGreaterThan(1);
@@ -349,7 +351,11 @@ test('the radar agrees with the flight, and on final the runway is above the pan
 
   // On final, 1 km before the aim point, in the real camera and the real layout.
   const toAim = () => aim.z - snap.vehicle.pos.z;
-  for (let t = 0; t < 900 && !(snap.phase === 'landing' && toAim() <= 1000); t += 1) snap = await advance(page, 1);
+  for (let t = 0; t < 900 && !(snap.phase === 'landing' && toAim() <= 1000);) {
+    const step = snap.phase === 'landing' && toAim() < 1600 ? 1 : 10;
+    snap = await advance(page, step);
+    t += step;
+  }
   expect(snap.phase).toBe('landing');
   expect(toAim()).toBeLessThanOrEqual(1000);
   expect(toAim(), 'still short of the aim point').toBeGreaterThan(800);
