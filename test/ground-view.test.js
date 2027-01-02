@@ -3,6 +3,9 @@
 // shared height grid. Real three.js in Node (no WebGL): the textures are checked as objects.
 // Oracles: the texture bytes are compared with G0's paintGround and downsample2x run here
 // directly on a fresh heightGrid; the filter settings and sizes are literals from the design.
+// Slice G4 (#236) adds the steady-ground wiring: the runway decals' polygon offsets and the water
+// drawing the same map as the terrain, with the wave crests fading in the shallows (by the sea
+// mask since #333).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
@@ -12,6 +15,7 @@ register('./support/three-hook.js', import.meta.url);
 const THREE = await import('three');
 const { buildStage } = await import('../js/view/stage.js');
 const { buildGroundMaterial } = await import('../js/view/ground-material.js');
+const { buildWater } = await import('../js/view/water.js');
 const { groundGrid, groundImage, warmGround } = await import('../js/view/ground-cache.js');
 const { downsample2x, paintChunks, paintGround } = await import('../js/view/ground-paint.js');
 const { paintDetail } = await import('../js/view/ground-detail.js');
@@ -301,6 +305,122 @@ test('buildStage on a world whose grid is already kept builds no grid: the mesh 
   const before = calls();
   buildStage(world, 'ship');
   assert.ok(calls() - before < 263169, `${calls() - before} calls`);
+});
+
+// ---- steady ground (slice G4 #236; design decision 4) --------------------------------------
+// Oracles: the polygon offsets, the UV formula (H = 12,000 m) and the crest fade are literals
+// from the design, not read from the code. Texture identity is asserted with ===, so a failure
+// does not print a 16 MB texture.
+
+/**
+ * @param {import('three').Object3D} root
+ * @returns {import('three').Material[]}
+ */
+function materialsUnder(root) {
+  /** @type {import('three').Material[]} */
+  const out = [];
+  root.traverse((o) => {
+    if (o instanceof THREE.Mesh) out.push(...(Array.isArray(o.material) ? o.material : [o.material]));
+  });
+  return out;
+}
+
+/**
+ * @param {import('../js/view/stage.js').Stage} stage
+ * @returns {import('three').MeshLambertMaterial}
+ */
+function waterMaterial(stage) {
+  const m = stage.water.object.material;
+  assert.ok(m instanceof THREE.MeshLambertMaterial, 'the water is Lambert');
+  return m;
+}
+
+test('decals are polygon-offset: every material under runway and runway-outline, strip factor -1 units -2, marks and outline -2 / -4', () => {
+  const stage = buildStage(WORLD, 'airplane');
+  const runway = stage.objects.find((o) => o.name === 'runway');
+  const outline = stage.objects.find((o) => o.name === 'runway-outline');
+  assert.ok(runway && outline, 'the stage has the runway and its outline');
+  const all = [...materialsUnder(runway), ...materialsUnder(outline)];
+  assert.ok(all.length >= 3, `${all.length} decal materials`);
+  for (const m of all) {
+    assert.equal(m.polygonOffset, true, `${m.type} is polygon-offset`);
+    assert.ok(m.polygonOffsetFactor < 0 && m.polygonOffsetUnits < 0, `${m.type} is pulled toward the camera`);
+  }
+  const strip = runway.children.find((c) => c instanceof THREE.Mesh && !(c instanceof THREE.InstancedMesh));
+  const marks = runway.children.find((c) => c instanceof THREE.InstancedMesh);
+  assert.ok(strip instanceof THREE.Mesh && marks instanceof THREE.InstancedMesh, 'the strip and the marks');
+  const s = /** @type {import('three').Material} */ (strip.material);
+  assert.deepEqual([s.polygonOffsetFactor, s.polygonOffsetUnits], [-1, -2], 'the strip');
+  for (const m of [/** @type {import('three').Material} */ (marks.material), ...materialsUnder(outline)]) {
+    assert.deepEqual([m.polygonOffsetFactor, m.polygonOffsetUnits], [-2, -4], 'the marks, the outline and the aim blocks');
+  }
+  assert.ok(Math.abs(s.polygonOffsetFactor) < Math.abs(/** @type {import('three').Material} */ (marks.material).polygonOffsetFactor), "the strip's offset is smaller than the marks'");
+});
+
+test('the terrain and the water share one map texture in both tiers, and the water is not tinted (the same colour as the seabed under it)', () => {
+  const stage = buildStage(WORLD, 'airplane');
+  const terrain = terrainMaterial(stage);
+  assert.ok(terrain.map, 'the terrain has a map');
+  assert.ok(waterMaterial(stage).map === terrain.map, 'high tier: the same texture object');
+  assert.equal(waterMaterial(stage).color.getHex(), terrain.color.getHex(), 'high tier: the same material colour');
+  stage.setTier('low');
+  assert.equal(dataTexture(terrain.map).image.width, 1024);
+  assert.ok(waterMaterial(stage).map === terrain.map, 'low tier: the same (1024) texture object');
+  assert.equal(waterMaterial(stage).color.getHex(), terrain.color.getHex(), 'low tier: the same material colour');
+  stage.setTier('high');
+  assert.equal(dataTexture(terrain.map).image.width, 2048);
+  assert.ok(waterMaterial(stage).map === terrain.map, 'back to high: the 2048 texture again');
+});
+
+test('both water materials (waves on and off) draw the map they are given, and setMap swaps it on both', () => {
+  const a = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+  const b = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+  const water = buildWater(WORLD, a);
+  const mat = () => /** @type {import('three').MeshLambertMaterial} */ (water.object.material);
+  water.setWaves(true);
+  assert.ok(mat().map === a, 'the map given');
+  water.setWaves(false);
+  assert.ok(mat().map === a, 'the map given');
+  water.setMap(b);
+  assert.ok(mat().map === b, 'the map set');
+  water.setWaves(true);
+  assert.ok(mat().map === b, 'the map set');
+});
+
+test("the water plane's UVs follow the terrain's formula: u = (x + H) / 2H, v = (H - z3) / 2H, H = 12,000 m", () => {
+  assert.equal(WORLD.halfSize, 12000);
+  const H = 12000;
+  const water = buildWater(WORLD, new THREE.DataTexture(new Uint8Array(4), 1, 1));
+  water.object.updateMatrixWorld(true);
+  const geo = water.object.geometry;
+  const pos = geo.getAttribute('position');
+  const uv = geo.getAttribute('uv');
+  assert.ok(uv, 'the plane has UVs');
+  const v = new THREE.Vector3();
+  // The plane's four vertices: UVs are interpolated linearly between them, and the formula is linear too.
+  const probes = [];
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i).applyMatrix4(water.object.matrixWorld);
+    probes.push({ x: v.x, z3: v.z, u: uv.getX(i), w: uv.getY(i) });
+  }
+  assert.equal(probes.length, 4, 'four corners');
+  for (const p of probes) {
+    assert.ok(Math.abs(p.u - (p.x + H) / (2 * H)) < 1e-6, `u at (${p.x}, ${p.z3})`);
+    assert.ok(Math.abs(p.w - (H - p.z3) / (2 * H)) < 1e-6, `v at (${p.x}, ${p.z3})`);
+  }
+});
+
+test('the wave crests fade in the shallows: the injected crest term is multiplied by the sea mask (#333; its values are checked in test/water-crest.test.js)', () => {
+  const water = buildWater(WORLD, new THREE.DataTexture(new Uint8Array(4), 1, 1));
+  water.setWaves(true);
+  const wavy = /** @type {import('three').MeshLambertMaterial} */ (water.object.material);
+  const shader = {
+    uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader,
+  };
+  wavy.onBeforeCompile(/** @type {any} */ (shader), /** @type {any} */ (null));
+  const frag = shader.fragmentShader;
+  assert.match(frag, /float sea = texture2D\( uSeaMask, vSeaUv \)\.r;/, 'the weight is the sea mask, not the map alpha');
+  assert.match(frag, /0\.45 \* crest \* near \* sea\b/, 'the crest term fades with it');
 });
 
 // Map look G5 (#237): the detail blend in the ground shader. No WebGL here: the injected shader

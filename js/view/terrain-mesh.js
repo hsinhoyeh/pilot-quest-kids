@@ -171,6 +171,17 @@ export function buildTerrainMesh(world, grid = heightGrid(world), material = new
 }
 
 /**
+ * Depth offsets for the runway decals (map look design, decision 4): the strip lies 5 cm above
+ * the ground and the marks 10 cm (the outline and aim blocks in landing-aids.js 12 cm), less
+ * than one depth-buffer step from about 500 m out at near 0.3 m / far 30 km. Polygon offset
+ * counts in depth-buffer steps, not metres, so it keeps them in front at every distance, in
+ * layers: the strip over the ground, the marks over the strip.
+ */
+export const DECAL_STRIP = Object.freeze({ polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+/** The marks', the outline's and the aim blocks' layer: in front of the strip (see DECAL_STRIP). */
+export const DECAL_MARK = Object.freeze({ polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+
+/**
  * The home runway: asphalt strip plus centreline dashes and threshold bars.
  * @param {{ readonly length: number; readonly width: number }} runway
  * @returns {THREE.Group}
@@ -180,13 +191,13 @@ export function buildRunwayMesh(runway) {
   group.name = 'runway';
   const strip = new THREE.Mesh(
     new THREE.PlaneGeometry(runway.width, runway.length),
-    new THREE.MeshLambertMaterial({ color: 0x4a4e57 }),
+    new THREE.MeshLambertMaterial({ color: 0x4a4e57, ...DECAL_STRIP }),
   );
   strip.rotation.x = -Math.PI / 2;
   strip.position.y = 0.05;
   group.add(strip);
 
-  const paint = new THREE.MeshLambertMaterial({ color: 0xf5f5f5 });
+  const paint = new THREE.MeshLambertMaterial({ color: 0xf5f5f5, ...DECAL_MARK });
   const dash = new THREE.PlaneGeometry(1, 1);
   const marks = [];
   for (let along = 60; along < runway.length - 60; along += 50) marks.push({ x: 0, along, w: 1, l: 20 });

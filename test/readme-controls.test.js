@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 
 import { KEYS, NEUTRAL_MAP, VIEW_KEYS, mapInput, viewKeyDown } from '../js/core/input-map.js';
+import { SUN_PRESETS, nextSunPreset } from '../js/world/sun.js';
 
 const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
 /**
@@ -141,6 +142,18 @@ test('README controls: the section ends at the next ## heading', () => {
   assert.ok(!got.includes('`Z`'), 'a later section is not part of Controls');
   assert.ok(!got.includes('## Later'));
   assert.ok(section.includes('### Keyboard'), 'the real README Controls section has the Keyboard table');
+});
+
+test('README controls: the Touch list names the sun button and its presets in tap order', () => {
+  const bullet = section.split('\n').find((l) => l.startsWith('- **Sun** (☀️')) ?? '';
+  assert.ok(bullet, 'a Sun bullet in the Controls section');
+  /** @type {string[]} */
+  const order = [];
+  for (let h = 0, i = 0; i < Object.keys(SUN_PRESETS).length; i++) {
+    h = nextSunPreset(h);
+    order.push(Object.entries(SUN_PRESETS).find(([, v]) => v === h)?.[0] ?? '');
+  }
+  assert.match(bullet, new RegExp(order.join(', ')));
 });
 
 /**
