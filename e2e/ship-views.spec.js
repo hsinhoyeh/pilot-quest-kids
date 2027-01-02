@@ -7,7 +7,7 @@
 //
 // The thresholds below are written out here, in metres and fractions of the picture, and do
 // not import the camera offsets or the hull size from the app: a wrong offset must fail.
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
 /** @typedef {import('../js/app/test-hook.js').TestApi} TestApi */

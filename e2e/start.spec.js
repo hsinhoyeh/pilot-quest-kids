@@ -1,5 +1,5 @@
 // Start screen e2e (PRD S1). Every step takes a screenshot (test-results/).
-import { test, expect } from '@playwright/test';
+import { test, expect } from './support/test.js';
 
 test('free fly starts in one tap and shows no target arrow', async ({ page }, info) => {
   await page.goto('/');
@@ -384,6 +384,45 @@ for (const [width, height] of PHONES) {
           await expect.poll(async () => (await boxesOf(page, '#start .start-title'))[0]?.top, { message: 'back to the title' }).toBeGreaterThanOrEqual(0);
         });
       }
+    }
+  });
+}
+
+// ---- the passport on phones (#254) ---------------------------------------------------------
+
+for (const [width, height] of PHONES) {
+  test.describe(`the passport on a ${width}x${height} phone`, () => {
+    test.use({ viewport: { width, height }, hasTouch: true });
+    for (const lang of /** @type {const} */ (['en', 'zh-tw'])) {
+      test(`in ${lang}, swiping reaches every stamp and comes back to the back button`, async ({ page }, info) => {
+        await page.goto('/');
+        await page.evaluate((language) => { localStorage.clear(); localStorage.setItem('pqk_save', JSON.stringify({ v: 1, lang: language, stamps: ['taipei101', 'eiffel', 'fuji'] })); }, lang);
+        await page.reload();
+        await page.locator('.passport-button').click();
+        await expect(page.locator('#passport .stamp-got')).toHaveCount(3);
+
+        const stamps = await boxesOf(page, '#passport .stamp');
+        for (const b of stamps) {
+          expect(b.left, `${b.name} left`).toBeGreaterThanOrEqual(0);
+          expect(b.right, `${b.name} right`).toBeLessThanOrEqual(width);
+        }
+        expectNoOverlap(stamps);
+        expect(stamps.at(-1)?.bottom, 'the last stamp starts below the fold').toBeGreaterThan(height);
+
+        // The scroll moves every stamp by the same amount and no stamp is taller than the screen,
+        // so the first one on screen at the top and the last one at the end means all are reachable.
+        for (const b of stamps) expect(b.bottom - b.top, `${b.name} height`).toBeLessThanOrEqual(height);
+        expect(stamps[0]?.top, 'the first stamp is not above the screen').toBeGreaterThanOrEqual(0);
+
+        await swipe(page, 'up');
+        await expect.poll(async () => (await boxesOf(page, '#passport .stamp')).at(-1)?.bottom, { message: 'the end of the last stamp' }).toBeLessThanOrEqual(height);
+        await page.screenshot({ path: info.outputPath(`phone-passport-${lang}-bottom.png`) });
+
+        await swipe(page, 'down');
+        await expect.poll(async () => (await boxesOf(page, '#passport .back-button'))[0]?.top, { message: 'back to the back button' }).toBeGreaterThanOrEqual(0);
+        await page.locator('#passport .back-button').click();
+        await expect(page.locator('#start')).toBeVisible();
+      });
     }
   });
 }

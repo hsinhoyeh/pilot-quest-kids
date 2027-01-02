@@ -25,7 +25,7 @@
  * @property {import('../../types/contracts.js').CameraPose | null} camera the pose last drawn, null before the first frame
  * @property {{ readonly projection: readonly number[]; readonly worldInverse: readonly number[] } | null} rendered the three camera's matrices after the last render (column-major; three's axes, z = -north)
  * @property {{ readonly mapSize: number; readonly detail: boolean; readonly anisotropy: number } | null} ground the ground map drawn (View.ground): texels per side, whether the detail texture is attached, the anisotropy
- * @property {{ readonly shown: boolean; readonly redraws: Readonly<Partial<Record<import('../../types/contracts.js').InstrumentKind, number>>>; readonly readings: import('../../types/contracts.js').DashboardReadings | null } | null} dashboard the cockpit panel (cockpit dashboard design); null until #245 (cockpit D2)
+ * @property {{ readonly shown: boolean; readonly redraws: Readonly<Partial<Record<import('../../types/contracts.js').InstrumentKind, number>>>; readonly readings: import('../../types/contracts.js').DashboardReadings | null } | null} dashboard the cockpit panel (cockpit dashboard design): whether it is on screen, how often each instrument was redrawn, and the readings drawn (null while it is hidden); null for a vehicle without one
  */
 
 /**

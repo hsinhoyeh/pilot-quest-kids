@@ -100,7 +100,8 @@ test('resetAfterBump none: a world with no runway keeps the cruise reset, even a
 });
 
 /**
- * A seeded rollout after a landing: the plane rolls crabbed (4 to 8° off the runway line) from
+ * A seeded rollout after a landing: the plane rolls badly crabbed (50 to 70° off the runway line,
+ * too far for the turn back to the runway direction, #271, to keep it on) from
  * somewhere on the runway's southern half, with a seeded throttle and no pitch (it never lifts
  * off), until it rolls off the side edge. Runs the composition root's step (`stepFlight`, then
  * `stepMission`), so the reset is keyed by the co-pilot exactly as in the app.
@@ -109,9 +110,10 @@ test('resetAfterBump none: a world with no runway keeps the cruise reset, even a
  * @param {MissionState | null} mission
  */
 function rolloutUntilBump(seed, copilot, mission) {
-  const r = rng(seed);
+  // Spread the seeds: the first draws of seeds 1..12 are all near 0, which would pick one side.
+  const r = rng(seed * 7919);
   const side = r() < 0.5 ? -1 : 1;
-  const heading = side * (4 + 4 * r()) * DEG;
+  const heading = side * (50 + 20 * r()) * DEG;
   /** @type {PlaneState} */
   let s = { ...rolling(side * 5 * r(), -500 + 200 * r(), heading, 15 + 20 * r()), tick: 600 };
   const input = { ...NEUTRAL_INPUT, throttle: 0.2 + 0.4 * r(), flaps: true };
@@ -177,6 +179,12 @@ for (let seed = 1; seed <= 12; seed++) {
   });
 }
 
+test('the seeded side-edge rollouts leave by both the east and the west edge', () => {
+  const edges = new Set();
+  for (let seed = 1; seed <= 12; seed++) edges.add(Math.sign(rolloutUntilBump(seed, FREE_DONE, null).before.pos.x));
+  assert.deepEqual([...edges].sort(), [-1, 1], 'east is +x, west is -x');
+});
+
 // The exception to "a mission in progress goes on": the stamp can be won while the co-pilot is
 // still on headHome (a soft landing after the fly-by from outside the approach corridor, here
 // from the north end heading south). A side-edge bump on the rollout then resets the plane to
@@ -189,7 +197,7 @@ test('stamp won on headHome, then a side-edge bump: reset to the runway start at
   let m = { target: 'sydney', flownBy: true, heading: 'home', awarded: null };
   /** @type {CopilotState} */
   let cs = { ...createCopilot('mission', 0), stepIndex: HEAD_HOME };
-  const heading = Math.PI + 6 * DEG; // south, crabbed 6° toward the west edge
+  const heading = Math.PI + 30 * DEG; // south, crabbed 30° toward the west edge: too far to ease back in time (#271)
   /** @type {PlaneState} */
   let s = { pos: { x: 0, y: 0.5, z: 450 }, heading, pitch: -Math.asin(1 / 45), bank: 0, speed: 45, onGround: false, tick: 900, vs: -1, throttle: 0.3, flaps: true, gear: true };
   /** @type {string[]} */

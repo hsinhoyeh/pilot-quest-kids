@@ -93,6 +93,12 @@ export interface GuidanceStep<S extends BaseVehicleState> {
    * in the same script is ignored, so the hook can never move the machine forward or fail it.
    */
   back?(s: S, input: ControlInput): string | null;
+  /**
+   * Bump hook (#64), called on the tick of a bump with the state at the contact: the id of the
+   * step whose checkpoint run the machine goes to instead of this one's, or null for the usual
+   * rewind. It may be a later step. An id that is not in the script is ignored.
+   */
+  onBump?(s: S, events: readonly SimEvent[]): string | null;
   readonly checkpoint: Checkpoint;
 }
 export interface GuidanceScript<S extends BaseVehicleState> {

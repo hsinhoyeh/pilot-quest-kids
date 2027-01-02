@@ -4,7 +4,7 @@
 // real controls while switching views matches the same mission with no switching, step by step:
 // the flight, the co-pilot bubble, the HUD, the target card, the mission and the throttle. Runs
 // on the ?test=1 manual clock, with no console error.
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
 /** @typedef {import('../js/app/test-hook.js').TestApi} TestApi */

@@ -6,6 +6,8 @@
 // target stamps too, and the flight ends once the ship has stopped in the berth (flightOver).
 // #107: the view button and the V key cycle the camera views; each frame draws from the shown
 // camera (followCamera). The view is a camera setting only: the fixed steps never read it.
+// #245: in the cockpit view the instrument panel (ui/dashboard.js) takes the HUD's place; CSS
+// shows one or the other by #flight[data-view].
 // Map look G1 (#233): the start screen prewarms the painted ground map (ground-cache.js).
 
 import { defaultView } from '../core/camera.js';
@@ -19,6 +21,7 @@ import { attachViewButton } from '../ui/view-button.js';
 import { warmGround } from '../view/ground-cache.js';
 import { tierFlag } from '../view/quality.js';
 import { createCopilot } from '../core/copilot.js';
+import { createInstruments } from '../core/instruments.js';
 import { createMission, landmarkById, missionArrow, pickTarget } from '../core/mission.js';
 import { flightOver, stepFlight, stepMission } from './flight.js';
 import { saveStamp } from './stamp.js';
@@ -27,6 +30,7 @@ import { createStorage, loadModel, loadSave, loadVehicle, rememberModel, remembe
 import { installTestHook, testHookWanted, testRegistry } from './test-hook.js';
 import { createI18n, pickLang } from '../i18n/i18n.js';
 import { renderCopilot } from '../ui/copilot-bubble.js';
+import { attachDashboard } from '../ui/dashboard.js';
 import { renderHud } from '../ui/hud.js';
 import { clearFlyby, FLYBY_SHOW_S, showFlyby } from '../ui/flyby.js';
 import { renderPassport } from '../ui/passport.js';
@@ -36,7 +40,7 @@ import { createView } from '../view/scene.js';
 import { REGISTRY, spawnVehicle } from '../vehicles/registry.js';
 import { SHIP_ORDER, shipArrowTarget } from '../vehicles/ship/index.js';
 import { ORDER } from '../world/landmarks.js';
-import { HARBOR_SPAWN, HOME_RUNWAY_START, WORLD } from '../world/terrain.js';
+import { HARBOR_SPAWN, HOME_RUNWAY_START, WORLD, shoreSegments } from '../world/terrain.js';
 import { inApproachCorridor } from '../world/approach.js';
 import { SUN_PRESETS, advanceClock, nextSunPreset, sunAt } from '../world/sun.js';
 
@@ -167,9 +171,12 @@ function startFlight(doc, mode, vehicle, modelId, registry, i18n, port, onLanded
   let shownPose = null;
   let viewKeyHeld = false;
   const viewButton = attachViewButton(doc.getElementById('flight') ?? doc.body, view, () => cycleView(), i18n);
+  doc.getElementById('flight')?.setAttribute('data-view', view);
   const cycleView = () => {
     view = nextView(view);
     follow = null;
+    drawPanel(); // before it shows, so it is never a stale picture
+    doc.getElementById('flight')?.setAttribute('data-view', view);
     viewButton.show(view);
   };
   const controlsRoot = doc.getElementById('controls');
@@ -201,6 +208,22 @@ function startFlight(doc, mode, vehicle, modelId, registry, i18n, port, onLanded
   let landed = false; // the plane stopped after the stamp: the flight is over
   /** @type {TestPilot | null} the test hook's pilot; null means the controls fly */
   let pilot = null;
+  const phase = () => module.guidance[copilot.mode][copilot.stepIndex]?.phase ?? 'done';
+
+  // The cockpit panel. A vehicle without a spec has none, and keeps the HUD in every view.
+  const panelRoot = doc.getElementById('dashboard');
+  const spec = module.dashboard;
+  const panel = panelRoot && spec ? {
+    ui: attachDashboard(panelRoot, spec, i18n),
+    instruments: createInstruments(spec, module.gauges),
+    shore: spec.coast ? shoreSegments() : null, // already sampled by the ship's spawn
+  } : null;
+  /** @type {import('../../types/contracts.js').DashboardReadings | null} the readings on the panel, null while it is hidden */
+  let readings = null;
+  const drawPanel = () => {
+    readings = panel && view === 'cockpit' ? panel.instruments.read(state, phase(), mission, panel.shore) : null;
+    if (readings) panel?.ui.render(readings);
+  };
   const stepId = () => module.guidance[copilot.mode][copilot.stepIndex]?.id ?? 'end';
 
   /** @param {number} steps fixed steps to run (main loop steps 1 to 5) */
@@ -240,8 +263,8 @@ function startFlight(doc, mode, vehicle, modelId, registry, i18n, port, onLanded
   const draw = (steps, seconds) => {
     touch?.sync(controls.input);
     const arrow = missionArrow(mission, state, arrowTargetOf);
-    const phase = module.guidance[copilot.mode][copilot.stepIndex]?.phase ?? 'done';
-    if (hud) renderHud(hud, module.gauges(state, phase), arrow);
+    if (hud) renderHud(hud, module.gauges(state, phase()), arrow); // kept current behind the panel too
+    drawPanel();
     if (celebration && flybyLeft > 0 && (flybyLeft -= steps * DT) <= 0) clearFlyby(celebration);
     if (card) renderTargetCard(card, mission === null ? null : landmarkById(mission.target), arrow, mission?.heading === 'home', i18n, vehicle);
     const alpha = acc / DT;
@@ -262,8 +285,8 @@ function startFlight(doc, mode, vehicle, modelId, registry, i18n, port, onLanded
         draw(steps, steps * DT);
       },
       snapshot() {
-        const phase = module.guidance[copilot.mode][copilot.stepIndex]?.phase ?? 'done';
-        return { vehicle: state, modelId: module.modelId, stepId: stepId(), phase, mission, seconds: ticks * DT, view, camera: shownPose, rendered: scene.renderedCamera(), ground: scene.ground(), dashboard: null }; // STUB until #245 (cockpit D2): dashboard
+        const dashboard = panel ? { shown: view === 'cockpit', redraws: panel.ui.stats(), readings } : null;
+        return { vehicle: state, modelId: module.modelId, stepId: stepId(), phase: phase(), mission, seconds: ticks * DT, view, camera: shownPose, rendered: scene.renderedCamera(), ground: scene.ground(), dashboard };
       },
       setPilot(fn) { pilot = fn; },
       readPixels(x, y, w, h) { return scene.readPixels(x, y, w, h); },

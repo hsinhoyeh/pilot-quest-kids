@@ -181,7 +181,7 @@ Today's bottom of the flight screen: the HUD gauges at the bottom left, the co-p
 | Phone landscape 844 × 390 | 97 (25 %) | 89 | 77 | 338 | 480 |
 | Phone portrait 390 × 844 | see below | | | | |
 
-- **Portrait phones.** The gap between the throttle and the pad is 26 px, so in portrait (`(orientation: portrait)`) the panel moves up to sit just above the pad (`bottom: 252px`) and its instruments shrink to fit the width (about 60 px each). The in-frame promise is made and tested for landscape screens only, as the views already are ("made for a landscape screen", `kid-pilot-sim.md` component 9).
+- **Portrait phones.** The gap between the throttle and the pad is 26 px, so in portrait (`(orientation: portrait)`) the panel moves up to sit just above the pad (`bottom: 252px`) and its instruments shrink to fit the width (about 60 px each, without printed labels below 600 px of width, where they would be cut off). The in-frame promise is made and tested for landscape screens only, as the views already are ("made for a landscape screen", `kid-pilot-sim.md` component 9).
 - **HUD gauges.** Hidden in the cockpit view (`#flight[data-view="cockpit"] #hud { display: none }`), shown unchanged in every other view. The dials replace them there, with the same zones.
 - **Target card, view button, sun button, toggles.** All at the top; untouched.
 - **Co-pilot bubble.** Today it sits at the bottom centre, where the panel goes. To keep "nothing else on screen moves" when switching views, its position is fixed once for every view: `bottom: calc(var(--panel-band) + 8px)`, just above the band. This is the one visible change outside the cockpit view (see the owner question).
@@ -193,7 +193,7 @@ Today's bottom of the flight screen: the HUD gauges at the bottom left, the co-p
 The view already lives in the composition root (`let view` in `startFlight`, changed only by `cycleView`). The design adds:
 
 - `main.js` sets `#flight[data-view]` to the view at flight start and in `cycleView`. CSS alone shows and hides the panel and the HUD, so the switch is one attribute write in the same task as the tap or the `V` key, and nothing else reflows (the panel is `position: fixed` and `contain: strict`).
-- `draw()` computes readings and calls `dashboard.render(readings)` only when `view === 'cockpit'` and the module has a `dashboard` spec; `renderHud` runs only in the other views. In `cycleView`, when the new view is the cockpit, the panel is rendered once synchronously before the attribute flips, so it never shows a stale picture for a frame.
+- `draw()` computes readings and calls `dashboard.render(readings)` only when `view === 'cockpit'` and the module has a `dashboard` spec. `renderHud` keeps running in every view: CSS hides the HUD in the cockpit, and the existing e2e specs read its zones there (#245; an unchanged HUD costs no DOM work). In `cycleView`, when the new view is the cockpit, the panel is rendered once synchronously before the attribute flips, so it never shows a stale picture for a frame.
 - "Inside view" is the `'cockpit'` camera view for both vehicles: for the ship it is the bridge eye (`SHIP_CAMERA.cockpit`). The ship starts in chase (#108), so the child sees the panel after tapping the view button to "Inside".
 - The test hook's `snapshot()` gains `dashboard: { shown: boolean; redraws: Readonly<Partial<Record<InstrumentKind, number>>>; readings: DashboardReadings | null }`.
 

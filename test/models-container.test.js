@@ -14,11 +14,16 @@ import { register } from 'node:module';
 
 import { EN, ZH_TW } from '../js/i18n/strings.js';
 import { REGISTRY, findModel, spawnVehicle } from '../js/vehicles/registry.js';
-import { SHIP } from '../js/vehicles/ship/index.js';
+import { SHIP, shipArrowTarget } from '../js/vehicles/ship/index.js';
 import { waveAt } from '../js/vehicles/ship/dynamics.js';
 import { HARBOR_SPAWN, WATER_LEVEL, WORLD } from '../js/world/terrain.js';
+import { SHIP_PADS } from '../js/world/ship-pads.js';
+import { flightOver, stepFlight, stepMission } from '../js/app/flight.js';
 import { DT } from '../js/core/clock.js';
+import { createCopilot } from '../js/core/copilot.js';
 import { NEUTRAL_INPUT } from '../js/core/input-map.js';
+import { createMission, missionArrow } from '../js/core/mission.js';
+import { scriptedChild } from './support/ship-child.js';
 
 register('./support/three-hook.js', import.meta.url);
 const THREE = await import('three');
@@ -152,7 +157,7 @@ test('slow: from full speed with the throttle closed it loses way more slowly th
 test('steady: at full speed and full rudder it turns more slowly than the cruise ship (wider circles)', () => {
   const mine = turnRate(containerModule(), 1, 180);
   const theirs = turnRate(cruise, 1, 180);
-  assert.ok(Math.abs(mine - 5) < 0.01 && Math.abs(theirs - 6) < 0.01, `5 against 6 °/s: ${mine.toFixed(3)} and ${theirs.toFixed(3)}`);
+  assert.ok(Math.abs(mine - 5.6) < 0.01 && Math.abs(theirs - 6) < 0.01, `5.6 against 6 °/s: ${mine.toFixed(3)} and ${theirs.toFixed(3)}`);
   assert.ok(mine < theirs - 0.3, `${mine.toFixed(2)} against ${theirs.toFixed(2)} °/s`);
 });
 
@@ -168,10 +173,10 @@ test('steady: at full speed and full rudder it heels less than the cruise ship',
   assert.ok(mine < theirs - 0.5, `${mine.toFixed(2)}° against the cruise ship's ${theirs.toFixed(2)}°`);
 });
 
-test('stopped, its bow thruster turns it a little faster than the cruise ship\'s (1.6 against 1.5 °/s)', () => {
+test('stopped, its bow thruster turns it a little faster than the cruise ship\'s (1.62 against 1.5 °/s)', () => {
   const mine = turnRate(containerModule(), 0, 0);
   const theirs = turnRate(cruise, 0, 0);
-  assert.ok(Math.abs(mine - 1.6) < 0.001 && Math.abs(theirs - 1.5) < 0.001, `1.6 against 1.5 °/s: ${mine.toFixed(4)} and ${theirs.toFixed(4)}`);
+  assert.ok(Math.abs(mine - 1.624) < 0.001 && Math.abs(theirs - 1.5) < 0.001, `1.624 against 1.5 °/s: ${mine.toFixed(4)} and ${theirs.toFixed(4)}`);
   assert.ok(mine > theirs + 0.05, `${mine.toFixed(3)} against ${theirs.toFixed(3)} °/s`);
 });
 
@@ -190,6 +195,54 @@ test('the world edge turns it back: from 3 km inside, full ahead straight out, i
   }
   assert.equal(WORLD.halfSize, 12000);
 });
+
+// ---- never harder to dock: more seeds than the shared guard ----------------------------------
+
+// Seeds 1 to 40 at every dock, as the cruise ship manages (#227). At 5 °/s the turn back to the
+// quay at liberty and bigben was too wide for the sea there: 17 of the 40 seeds met the shore.
+
+/**
+ * A mission to SHIP_PADS[k] with the scripted child, in the composition root's order; the same
+ * loop as test/models-golden.test.js.
+ * @param {number} k
+ * @param {number} seed
+ */
+function dockingMission(k, seed) {
+  const mod = containerModule();
+  const child = scriptedChild(seed);
+  const pad = /** @type {(typeof SHIP_PADS)[number]} */ (SHIP_PADS[k]);
+  const ctx = { world: WORLD, dt: DT };
+  let s = /** @type {import('../types/contracts.js').BaseVehicleState} */ (mod.spawn(HARBOR_SPAWN));
+  /** @type {import('../types/contracts.js').MissionState | null} */
+  let mission = createMission(pad.landmarkId);
+  let copilot = createCopilot('mission', s.tick);
+  /** @type {import('../types/contracts.js').SimEvent[]} */
+  const events = [];
+  /** @type {string[]} */
+  const awards = [];
+  for (let i = 0; i < 600 / DT; i++) {
+    const stepId = mod.guidance.mission[copilot.stepIndex]?.id ?? 'end';
+    const flight = stepFlight(mod, s, copilot, child(stepId, missionArrow(mission, s, shipArrowTarget)), ctx, mission);
+    s = flight.state;
+    copilot = flight.copilot;
+    events.push(...flight.events);
+    const m = stepMission(mission, s, flight.events);
+    mission = m.mission;
+    if (m.award !== null) awards.push(m.award);
+    if (awards.length > 0 && flightOver(mod, s)) break;
+  }
+  return { events, awards };
+}
+
+for (const [k, pad] of SHIP_PADS.entries()) {
+  test(`the scripted child also docks the container ship softly at ${pad.landmarkId} for seeds 4 to 40, no bump, within 10 simulated minutes (the shared guard runs seeds 1 to 3)`, () => {
+    for (let seed = 4; seed <= 40; seed++) {
+      const run = dockingMission(k, seed);
+      assert.deepEqual(run.events, [{ type: 'docked', at: pad.landmarkId }], `seed ${seed}: one soft dock, no bump`);
+      assert.deepEqual(run.awards, [pad.landmarkId], `seed ${seed}: the stamp`);
+    }
+  });
+}
 
 // ---- the mesh ------------------------------------------------------------------------------------
 
