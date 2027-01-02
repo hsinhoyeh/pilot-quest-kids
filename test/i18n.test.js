@@ -146,3 +146,12 @@ test('vehicle wording: the passport line is vehicle-neutral and the ship card ne
   }
   assert.doesNotMatch(en('mission_sailTo'), /fly/i);
 });
+
+test('dashboard strings: the spoken values read as sentences in both languages', () => {
+  const e = createI18n('en');
+  const z = createI18n('zh-tw');
+  assert.equal(e.t('dash_radar_value', { name: e.t('lm_taipei101_name'), km: '5', dir: e.t('rel_aheadRight') }), 'Taipei 101, 5 km, ahead right');
+  assert.equal(z.t('dash_radar_value', { name: z.t('lm_taipei101_name'), km: '5', dir: z.t('rel_aheadRight') }), '台北101，5 公里，右前方');
+  assert.equal(e.t('dash_dial_value', { value: '120', unit: e.t('unit_kmh'), zone: e.t('zone_green') }), '120 km/h, green');
+  assert.equal(z.t('dash_dial_value', { value: '120', unit: z.t('unit_kmh'), zone: z.t('zone_green') }), '120 公里/小時，綠色');
+});

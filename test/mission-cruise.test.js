@@ -163,6 +163,51 @@ test('cruise → landing: once headHome is done, a hard landing in a mission res
   assert.equal(flight.state.onGround, false);
 });
 
+// #64: a hard landing on the runway while still on headHome (for example from the north, the wrong
+// way) goes back to the start of the approach, like the other hard landings on the way home.
+const HARD_ON_HOME = [
+  { name: 'diving in from the north', x: 0, z: 300, heading: 180 * DEG, gear: true, pitch: -15 * DEG, speed: 70, reason: 'hard-landing' },
+  { name: 'gear up from the north', x: 0, z: 300, heading: 180 * DEG, gear: false, pitch: -2 * DEG, speed: 45, reason: 'gear-up' },
+  { name: 'diving across the runway', x: 5, z: 0, heading: 90 * DEG, gear: true, pitch: -15 * DEG, speed: 70, reason: 'hard-landing' },
+  { name: 'just beside the runway, inside the side margin', x: 30, z: 0, heading: 180 * DEG, gear: true, pitch: -15 * DEG, speed: 70, reason: 'hard-landing' },
+];
+/** @param {{ x: number; z: number; heading: number; gear: boolean; pitch: number; speed: number }} c */
+const touching = (c) => ({ ...air({ x: c.x, z: c.z, agl: 0.01, facing: c.heading }), pitch: c.pitch, speed: c.speed, gear: c.gear });
+/** @param {PlaneState} s @param {CopilotState} cs */
+const flyStep = (s, cs) => stepFlight(AIRPLANE, s, cs, { ...NEUTRAL_INPUT, throttle: 0.5, gear: s.gear }, CTX, HOMEBOUND);
+
+for (const c of HARD_ON_HOME) {
+  test(`headHome: a ${c.reason} on the runway (${c.name}) restarts the approach`, () => {
+    const flight = flyStep(touching(c), copilotAt('headHome'));
+    assert.deepEqual(flight.events, [{ type: 'bump', reason: c.reason }], 'the bump this case is about');
+    assert.equal(stepId(flight.copilot), 'slowDown');
+    assert.deepEqual(flight.lines, [{ key: 'cp_slowDown', kind: 'prompt' }]);
+    assert.deepEqual(flight.state.pos, approachStart(WORLD).pos, 'at the approach start, not lifted in place');
+    assert.equal(flight.state.heading, APPROACH.heading, 'lined up with the runway');
+    assert.equal(flight.state.onGround, false);
+  });
+}
+
+const STAYS_ON_HOME = [
+  { name: 'a hard landing in the hills', x: 3000, z: 4000, heading: 1.2, gear: true, pitch: -15 * DEG, speed: 70 },
+  { name: 'a hard landing past the north end of the runway', x: 0, z: 700, heading: 180 * DEG, gear: true, pitch: -15 * DEG, speed: 70 },
+];
+for (const c of STAYS_ON_HOME) {
+  test(`headHome: ${c.name} keeps the step and resets in place`, () => {
+    const flight = flyStep(touching(c), copilotAt('headHome'));
+    assert.equal(flight.bumped, true);
+    assert.equal(stepId(flight.copilot), 'headHome');
+    assert.equal(bumpCheckpoint(flight.copilot, SCRIPT), 'none');
+    assert.ok(Math.abs(flight.state.pos.z - c.z) < 5, 'where it hit, not at the approach start');
+  });
+}
+
+test('a cruise step before headHome keeps its step on a hard landing on the runway', () => {
+  const flight = flyStep(touching({ x: 0, z: 300, heading: Math.PI, gear: true, pitch: -15 * DEG, speed: 70 }), copilotAt('flyToTarget'));
+  assert.equal(flight.bumped, true);
+  assert.equal(stepId(flight.copilot), 'flyToTarget');
+});
+
 test('cruise → landing: the landing phase begins on the tick the glide path marker first shows', () => {
   // Flying south of the runway, eastward and across the extended centreline, then turning in:
   // the marker shows (inApproachCorridor) on exactly the tick the co-pilot enters slowDown.

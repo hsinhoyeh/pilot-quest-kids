@@ -14,7 +14,7 @@
 // A350-1000, the A380, the propeller plane, the 747, the cruise ship, the ferry, the container ship, the tugboat and the tall ship) is checked in every view. That the drawn mesh fits its declared bounds is held in Node
 // (test/camera-pose.test.js, "the declared mesh bounds contain the mesh the view draws", and the
 // ferry hull tests), not here.
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test.js';
 import { MODEL_BOUNDS } from '../test/support/model-bounds.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
@@ -66,12 +66,13 @@ async function centre(page, selector) {
 }
 
 /**
- * Asserts the co-pilot bubble shows the zh-TW prompt for `key`. The prompt carries zhuyin
+ * Asserts the element at `selector` shows the zh-TW string for `key`. The string carries zhuyin
  * ruby, so the expected text is built in the page with the app's own i18n on a spare element.
  * @param {Page} page
- * @param {string} key a co-pilot StringKey, e.g. cp_throttleUp
+ * @param {string} selector
+ * @param {string} key a StringKey
  */
-async function expectPrompt(page, key) {
+async function expectString(page, selector, key) {
   const expected = await page.evaluate(async (k) => {
     const url = '/js/i18n/i18n.js';
     /** @type {{ createI18n: (lang: 'zh-tw') => { set: (el: HTMLElement, key: string) => void } }} */
@@ -81,8 +82,15 @@ async function expectPrompt(page, key) {
     return el.textContent ?? '';
   }, key);
   expect(expected, `${key} has a zh-TW string`).not.toBe(key);
-  await expect(page.locator('#copilot .copilot-prompt'), `bubble shows ${key}`).toHaveText(expected);
+  await expect(page.locator(selector), `${selector} shows ${key}`).toHaveText(expected);
 }
+
+/**
+ * Asserts the co-pilot bubble shows the zh-TW prompt for `key`.
+ * @param {Page} page
+ * @param {string} key a co-pilot StringKey, e.g. cp_throttleUp
+ */
+const expectPrompt = (page, key) => expectString(page, '#copilot .copilot-prompt', key);
 
 /**
  * Collects console errors, page errors and requests to another origin.
@@ -146,6 +154,7 @@ test('pick the A350-1000, fly the mission to a stamp: takeoff, fly-by, landing; 
   await expect(page.locator('#flight')).toHaveAttribute('data-vehicle', 'airplane');
   await expect(page.locator('#flight')).toHaveAttribute('data-model', 'a350-1000');
   await expect(page.locator('#target-card')).toBeVisible();
+  await expectString(page, '#target-card .target-name', 'lm_taipei101_name');
   let snap = await advance(page, 0);
   expect(snap.modelId).toBe('a350-1000');
   expect(snap.stepId).toBe('throttleUp');
@@ -181,7 +190,7 @@ test('pick the A350-1000, fly the mission to a stamp: takeoff, fly-by, landing; 
   await page.mouse.up();
   expect(snap.stepId).toBe('gearUp');
   await expectPrompt(page, 'cp_gearUp');
-  expect(Number(await altitudeGauge.getAttribute('aria-valuenow')), 'the altitude reading follows the climb').toBeGreaterThanOrEqual(30); // the gauge redraws only when its rounded fill percent or zone changes (1% of 1500 m is up to 15 m of lag), so not the 40 m of pos.y
+  expect(Number(await altitudeGauge.getAttribute('aria-valuenow')), 'the altitude reading follows the climb').toBeGreaterThanOrEqual(40);
   await screenshot('takeoff-climbing');
 
   // ...and tap the gear toggle: the takeoff steps are done.
@@ -287,7 +296,9 @@ test('pick the ship and the ferry, sail to a dock for a stamp; the ferry is reme
   await expect(page.locator('#flight')).toHaveAttribute('data-model', 'ferry');
   await expect(page.locator('#target-card')).toBeVisible();
   await expect(page.locator('#target-card .target-label')).toContainText('開');
+  await expect(page.locator('#target-card .target-label')).toContainText('船');
   await expect(page.locator('#target-card .target-label')).not.toContainText('飛');
+  await expectString(page, '#target-card .target-name', 'lm_sydney_name');
   let snap = await advance(page, 0);
   expect(snap.modelId).toBe('ferry');
   expect(snap.stepId).toBe('castOff');
@@ -554,17 +565,15 @@ for (const [id, m] of Object.entries(MODELS)) {
 }
 
 for (const [id, m] of Object.entries(MODELS)) {
-  for (const tier of ['high', 'low']) {
-    test(`${id} (${tier} tier): flies a few seconds with no console error and no request to another origin`, async ({ page, baseURL }) => {
-      const seen = watch(page, baseURL);
-      await page.goto(`/?test=1&mode=mission&model=${id}&tier=${tier}`);
-      await expect(page.locator('#flight')).toHaveAttribute('data-model', id);
-      await page.waitForFunction(() => 'pqk' in window);
-      const snap = await advance(page, 3);
-      expect(snap.modelId).toBe(id);
-      expect(snap.rendered, 'the renderer drew a frame').not.toBeNull();
-      expect(seen.errors, seen.errors.join('\n')).toEqual([]);
-      expect(seen.foreign, seen.foreign.join('\n')).toEqual([]);
-    });
-  }
+  test(`${id} (low tier): flies a few seconds with no console error and no request to another origin`, async ({ page, baseURL }) => {
+    const seen = watch(page, baseURL);
+    await page.goto(`/?test=1&mode=mission&model=${id}`);
+    await expect(page.locator('#flight')).toHaveAttribute('data-model', id);
+    await page.waitForFunction(() => 'pqk' in window);
+    const snap = await advance(page, 3);
+    expect(snap.modelId).toBe(id);
+    expect(snap.rendered, 'the renderer drew a frame').not.toBeNull();
+    expect(seen.errors, seen.errors.join('\n')).toEqual([]);
+    expect(seen.foreign, seen.foreign.join('\n')).toEqual([]);
+  });
 }

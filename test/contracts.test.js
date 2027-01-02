@@ -9,7 +9,11 @@ import { DT } from '../js/core/clock.js';
 import { NEUTRAL_INPUT } from '../js/core/input-map.js';
 import { createMission } from '../js/core/mission.js';
 import { VIEWS, cameraPose } from '../js/core/camera.js';
+import { PANEL_BAND_FRACTION, createInstruments } from '../js/core/instruments.js';
 import { EN, ZH_TW } from '../js/i18n/strings.js';
+import { AIRPLANE_DASHBOARD } from '../js/vehicles/airplane/dashboard.js';
+import { SHIP_DASHBOARD } from '../js/vehicles/ship/dashboard.js';
+import { LANDMARKS } from '../js/world/landmarks.js';
 import {
   coreFiles, dtsAny, escapeHatches, importSpecifiers, listDts, listJs, purityViolations, read,
 } from './support/scan.js';
@@ -126,6 +130,129 @@ test('every registry vehicle with a module satisfies the VehicleModule contract'
   }
 });
 
+// ---- cockpit dashboard (docs/architecture/cockpit-dashboard.md, Contracts) ----
+
+/** Every model of every registry vehicle that has a module, with its vehicle's home. */
+const MODELS = REGISTRY.flatMap((e) => (e.models ?? []).map((m) => ({ id: e.id, modelId: m.spec.id, mod: m.module })));
+
+/** Every mission a flight can be on: each landmark, on the way out and on the way home. */
+const MISSIONS = LANDMARKS.flatMap((l) => {
+  const out = createMission(l.id);
+  return [out, { ...out, flownBy: true, heading: /** @type {const} */ ('home') }];
+});
+
+test("dashboard: every airplane and ship model carries its vehicle's one spec", () => {
+  assert.ok(MODELS.some((m) => m.id === 'airplane') && MODELS.some((m) => m.id === 'ship'));
+  for (const { id, modelId, mod } of MODELS) {
+    assert.equal(mod.dashboard, id === 'ship' ? SHIP_DASHBOARD : AIRPLANE_DASHBOARD, modelId);
+  }
+});
+
+test('dashboard: every spec is consistent: mark ids, highlights, ranges, names and dials', () => {
+  for (const { id, modelId, mod } of MODELS) {
+    const spec = mod.dashboard;
+    assert.ok(spec, modelId);
+    const ids = spec.marks.map((m) => m.id);
+    assert.equal(new Set(ids).size, ids.length, `${modelId}: mark ids are unique`);
+    for (const a of spec.always) assert.ok(ids.includes(a), `${modelId}: always '${a}' is a mark`);
+    assert.equal(spec.highlight(null), null, `${modelId}: free fly highlights nothing`);
+    for (const mission of MISSIONS) {
+      const h = spec.highlight(mission);
+      assert.ok(h === null || ids.includes(h), `${modelId}: highlight '${h}' is a mark`);
+    }
+    assert.ok(spec.rangeM > spec.ringM && spec.ringM > 0, `${modelId}: rangeM > ringM > 0`);
+    for (const [path, n] of numbers(spec, 'dashboard')) assert.ok(Number.isFinite(n), `${modelId}: ${path} is finite`);
+    for (const m of spec.marks) {
+      assert.ok(Object.hasOwn(EN, m.nameKey) && Object.hasOwn(ZH_TW, m.nameKey), `${modelId}: '${m.nameKey}' has strings`);
+      if (m.kind === 'runway' || m.kind === 'dock') {
+        assert.ok(m.headingRad !== undefined && (m.lengthM ?? 0) > 0, `${modelId}: ${m.id} is a bar`);
+      }
+    }
+    const gauges = mod.gauges(mod.spawn(HOME[id]), 'takeoff').map((g) => g.kind);
+    for (const d of spec.dials) {
+      assert.ok(gauges.includes(d.kind), `${modelId}: the module has a ${d.kind} gauge`);
+      assert.ok(d.numberStep > 0 && d.tickStep > 0, `${modelId}: ${d.kind} steps`);
+    }
+  }
+});
+
+test('dashboard: the plane has an altimeter and a speed dial, the ship a speed dial and the coast', () => {
+  assert.deepEqual(AIRPLANE_DASHBOARD.dials, [
+    { kind: 'altitude', unit: 'm', numberStep: 10, tickStep: 500 },
+    { kind: 'speed', unit: 'km/h', numberStep: 5, tickStep: 50 },
+  ]);
+  assert.deepEqual(SHIP_DASHBOARD.dials, [{ kind: 'speed', unit: 'km/h', numberStep: 1, tickStep: 10 }]);
+  assert.deepEqual([AIRPLANE_DASHBOARD.rangeM, AIRPLANE_DASHBOARD.ringM, AIRPLANE_DASHBOARD.coast], [8000, 4000, false]);
+  assert.deepEqual([SHIP_DASHBOARD.rangeM, SHIP_DASHBOARD.ringM, SHIP_DASHBOARD.coast], [1500, 750, true]);
+});
+
+test('dashboard: the plane marks the 8 landmarks and the home runway, the ship its 4 docks and the harbor', () => {
+  assert.deepEqual(AIRPLANE_DASHBOARD.marks.map((m) => [m.id, m.kind, m.pos.x, m.pos.z]), [
+    ['taipei101', 'landmark', 3000, 4000], ['eiffel', 'landmark', -4500, 3500],
+    ['pyramids', 'landmark', 6500, -2500], ['liberty', 'landmark', -6000, -3000],
+    ['fuji', 'landmark', 1500, -7000], ['greatwall', 'landmark', -2000, 8000],
+    ['sydney', 'landmark', 8000, 5500], ['bigben', 'landmark', -8500, 1500],
+    ['home', 'runway', 0, 0],
+  ]);
+  const home = AIRPLANE_DASHBOARD.marks.at(-1);
+  assert.deepEqual([home?.headingRad, home?.lengthM], [0, 1200]);
+  assert.deepEqual(AIRPLANE_DASHBOARD.always, ['home']);
+  assert.deepEqual(SHIP_DASHBOARD.marks.map((m) => [m.id, m.kind, m.pos.x, m.pos.z]), [
+    ['dock:sydney', 'dock', -10073.5, -6300], ['dock:liberty', 'dock', -10073.5, -5900],
+    ['dock:bigben', 'dock', -10073.5, -5100], ['dock:taipei101', 'dock', -10073.5, -4750],
+    ['harbor', 'harbor', -10048.5, -5500],
+  ]);
+  assert.deepEqual(SHIP_DASHBOARD.always, ['harbor']);
+  assert.deepEqual(SHIP_DASHBOARD.marks.map((m) => m.nameKey),
+    ['lm_sydney_name', 'lm_liberty_name', 'lm_bigben_name', 'lm_taipei101_name', 'dash_harbor'], 'a dock is spoken by its landmark');
+});
+
+test('dashboard: the plane highlights the landmark, then home; the ship its dock, or nothing inland', () => {
+  const coastal = ['taipei101', 'liberty', 'sydney', 'bigben'];
+  for (const mission of MISSIONS) {
+    assert.equal(AIRPLANE_DASHBOARD.highlight(mission), mission.heading === 'home' ? 'home' : mission.target);
+    assert.equal(SHIP_DASHBOARD.highlight(mission), coastal.includes(mission.target) ? `dock:${mission.target}` : null);
+  }
+});
+
+test("dashboard: every model's readings have the spec's dials, in order, and a key per instrument it has", () => {
+  for (const { id, modelId, mod } of MODELS) {
+    const spec = mod.dashboard;
+    assert.ok(spec, modelId);
+    const readings = createInstruments(spec, mod.gauges).read(mod.spawn(HOME[id]), 'takeoff', null, null);
+    assert.deepEqual(readings.dials.map((d) => [d.kind, d.unit]), spec.dials.map((d) => [d.kind, d.unit]), modelId);
+    assert.deepEqual(Object.keys(readings.keys).sort(), ['compass', 'radar', ...spec.dials.map((d) => d.kind)].sort(), modelId);
+    for (const [path, n] of numbers(readings, 'readings')) assert.ok(Number.isFinite(n), `${modelId}: ${path} is finite`);
+  }
+});
+
+/** The dial maxima the design fixes, in shown units: 90 m/s is 324 km/h, 100 is 360, 16 is 57.6, 18 is 64.8. */
+const DIAL_MAX = /** @type {const} */ ([
+  ['airplane', 'speed', 90, 350], ['airplane', 'speed', 100, 400], ['airplane', 'altitude', 1500, 1500],
+  ['ship', 'speed', 16, 60], ['ship', 'speed', 18, 70],
+]);
+for (const [id, kind, gaugeMax, max] of DIAL_MAX) {
+  test(`dashboard: a ${id} ${kind} gauge up to ${gaugeMax} is a dial up to ${max}`, () => {
+    const spec = id === 'ship' ? SHIP_DASHBOARD : AIRPLANE_DASHBOARD;
+    const gauges = () => spec.dials.map((d) => ({ kind: d.kind, value: 0, max: d.kind === kind ? gaugeMax : 1, zone: /** @type {const} */ ('green') }));
+    const mod = REGISTRY.find((e) => e.id === id)?.module;
+    assert.ok(mod);
+    const readings = createInstruments(spec, gauges).read(mod.spawn(HOME[id]), 'takeoff', null, null);
+    assert.equal(readings.dials.find((d) => d.kind === kind)?.max, max);
+  });
+}
+
+test('dashboard: the panel band is a quarter of the screen height', () => {
+  assert.equal(PANEL_BAND_FRACTION, 0.25);
+});
+
+test('dashboard: no file under js/view imports the instruments or a dashboard, so the 3D scene pays nothing', () => {
+  const files = listJs('js/view');
+  assert.ok(files.length > 0, 'found the view files');
+  const bad = files.flatMap((f) => importSpecifiers(read(f)).filter((s) => /\/(instruments|dashboard)\.js$/.test(s)).map((s) => `${f}: ${s}`));
+  assert.deepEqual(bad, []);
+});
+
 test('core purity: no file under js/core, js/vehicles, js/world, nor the pure painters in js/view, imports three, DOM or a path outside the core', () => {
   const files = coreFiles();
   assert.ok(files.length >= 10, `found the core files (${files.length})`);
@@ -178,12 +305,32 @@ const HATCH_CASES = [
   { name: 'non-exported local any', src: '/** @type {any} */\nconst a = 1;', bad: false },
   { name: 'exported typed declaration', src: '/** @type {number} */\nexport const a = 1;', bad: false },
   { name: 'word "any" in prose', src: '/** Returns any landmark id. @returns {string} */\nexport function f() {}', bad: false },
+  // #184: only a doc comment's own text counts, never the values and strings after it.
+  { name: 'English "any" after an inline @type {const}', src: "export const EN = /** @type {const} */ ({\n  a: 'Fly any plane',\n});\n/** @type {number} */\nexport const b = 1;", bad: false },
+  { name: 'inline any cast in a value, before a later doc comment', src: 'const a = /** @type {any} */ (b);\n/** @type {number} */\nexport const c = 1;', bad: false },
+  { name: 'doc comment quoted inside a string', src: "const a = '/** @type {any} */ export';", bad: false },
+  { name: 'exported any after an inline @type {const}', src: "const a = /** @type {const} */ ({ b: 'c' });\n/** @type {any} */\nexport const d = 1;", bad: true },
+  { name: 'exported any after a string that opens a comment', src: "const a = 'image/*';\n/** @type {any} */\nexport const b = 1;", bad: true },
+  { name: 'exported any with a line comment before export', src: '/** @type {any} */\n// note\nexport const a = 1;', bad: true },
+  { name: 'exported any with a block comment before export', src: '/** @type {any} */\n/* note */\nexport const a = 1;', bad: true },
+  { name: 'comment opener inside a line comment does not reach a later export', src: '/** @type {any} */\n// see /*\nconst a = 1; /* end */\nexport const b = 2;', bad: false },
+  // A typedef or callback is exported wherever its comment sits.
+  { name: '@typedef with any', src: '/** @typedef {{ a: any }} Foo */\nconst b = 1;', bad: true },
+  { name: '@callback with an any param', src: '/**\n * @callback Cb\n * @param {any} x\n */\nconst b = 1;', bad: true },
+  { name: 'typed @typedef', src: '/** @typedef {{ a: number }} Foo */\nconst b = 1;', bad: false },
 ];
 for (const c of HATCH_CASES) {
   test(`escape-hatch scanner: ${c.name} → ${c.bad ? 'flagged' : 'clean'}`, () => {
     assert.equal(escapeHatches('js/x.js', c.src).length > 0, c.bad);
   });
 }
+
+test('escape-hatch scanner: the word "any" in a real EN string is not a type (#184)', () => {
+  const src = read('js/i18n/strings.js');
+  const withAny = src.replace("'Pilot Quest Kids'", "'Fly any plane'");
+  assert.notEqual(withAny, src, 'the fixture string was found');
+  assert.deepEqual(escapeHatches('js/i18n/strings.js', withAny), []);
+});
 
 test('escape-hatch scanner: any in a .d.ts is flagged, in a comment it is not', () => {
   assert.equal(dtsAny('t.d.ts', 'export type X = any;').length, 1);

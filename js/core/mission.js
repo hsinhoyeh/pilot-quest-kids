@@ -18,8 +18,10 @@ export const HOME_POS = /** @type {const} */ ({ x: 0, y: 0, z: 0 });
 
 /**
  * The far end of the approach corridor: on the extended centreline, `corridorLength` before
- * the aim point. Home, the arrow points here until the plane is in the corridor (#60), so a
- * child who follows it joins the one-way approach from the south.
+ * the aim point. Home, the arrow points here until the plane is on the approach (#60): in the
+ * corridor, or above or on the runway strip from the aim point to the north end (see
+ * `onApproach`). So it leads a child coming in from a fly-by to the corridor first, to join
+ * the one-way approach from the south.
  */
 export const APPROACH_FAR_END = Object.freeze({
   x: 0,

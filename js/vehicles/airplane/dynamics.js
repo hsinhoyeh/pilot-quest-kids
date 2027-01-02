@@ -4,7 +4,8 @@
 // airborne speed floor with the nose lowering near it), ceiling and world edge. Slice 11: classifyContact
 // turns a landing contact into touchdown{soft} or a bump, and resetAfterBump returns
 // the calm checkpoint state, keyed by the co-pilot's checkpoint (#34). Slice 8: rolling
-// off the runway on the ground is a bump too.
+// off the runway on the ground is a bump too. #271: on the ground the heading eases back to the
+// runway direction by itself, so a slightly crooked landing stays on the runway.
 //
 // Axes: x east, y up, z north (metres). Heading is radians clockwise from north,
 // so heading 0 rolls along +z and heading π/2 along +x. Pitch is radians, + = nose up.
@@ -48,6 +49,8 @@ export const TUNING = Object.freeze({
   ceilingBand: 100,      // m above the ceiling where the nose-up limit reaches -maxPitch
   edgeTurnDeg: 45,       // heading error to the centre that gets full assist bank near the edge
   edgeSpare: 100,        // m the fastest turn back still leaves before the world edge (#51)
+  rolloutTau: 1,         // s, time constant of the heading easing back to the runway direction on the ground (#271)
+  rolloutRateDeg: 10,    // °/s, the fastest that easing turns
 });
 
 /** A tuning table of TUNING's shape, any numbers: TUNING itself, or a model's merged table. */
@@ -140,7 +143,7 @@ export function createPlaneDynamics(tuning) {
    * then right behind, and the half circle back carries the plane (1 + √½)·R further out
    * along one axis. Add the straight run while the bank rolls in (a full roll over, from the
    * opposite bank, at bankRate) and `edgeSpare`. Never less than `edgeMargin`, so at cruise
-   * and below (up to about 90 m/s) the zone is the fixed 1 km it always was.
+   * and below (up to about 88 m/s) the zone is the fixed 1 km it always was.
    * @param {number} speed m/s
    * @returns {number} metres in from the edge
    */
@@ -163,6 +166,23 @@ export function createPlaneDynamics(tuning) {
     if (Math.max(Math.abs(x), Math.abs(z)) <= world.halfSize - edgeZone(s.speed)) return null;
     const err = wrap(Math.atan2(-x, -z) - s.heading);
     return clamp(err / (tuning.edgeTurnDeg * DEG), -1, 1);
+  }
+
+  /**
+   * The heading on the ground after one step (#271): eased back to the runway direction, whichever
+   * way along the runway is nearer (a landing from the north rolls out south), by at most
+   * `rolloutRateDeg`. The pilot's bank input plays no part. The plane is only ever rolling after a
+   * takeoff start, which faces along the runway already (no turn at all), or a soft touchdown: any
+   * other contact is a bump and a reset.
+   * @param {number} heading
+   * @param {number} dt
+   * @returns {number}
+   */
+  function rolloutHeading(heading, dt) {
+    let off = wrap(heading - HOME_RUNWAY_START.heading);
+    if (Math.abs(off) > Math.PI / 2) off = wrap(off - Math.PI);
+    const most = tuning.rolloutRateDeg * DEG * dt;
+    return wrap(heading - clamp(off * (1 - Math.exp(-dt / tuning.rolloutTau)), -most, most));
   }
 
   /**
@@ -194,6 +214,7 @@ export function createPlaneDynamics(tuning) {
         pitch = clamp(pitchIn * tuning.pitchRateDeg * DEG * dt, 0, maxPitch);
       } else {
         pitch = 0;
+        heading = rolloutHeading(heading, dt);
       }
     } else {
       pitch = attitude(s.pitch, pitchIn, tuning.pitchRateDeg * DEG, maxPitch, dt);
@@ -305,7 +326,9 @@ export function createPlaneDynamics(tuning) {
    * - 'none' (cruise steps, or a finished script): the co-pilot stays on its step. On or beside the
    *   runway (within its length and `runwaySideMargin` of its side edges: rolling off the side edge
    *   after a landing, or a hard landing on it) the plane is back on the runway start, stopped, as
-   *   for 'runway-start'; it is never lifted into the air from there (#46). Anywhere else the plane
+   *   for 'runway-start'; it is never lifted into the air from there (#46). (A hard or gear-up
+   *   landing there on headHome does not come here: the co-pilot has moved to the landing steps,
+   *   #64.) Anywhere else the plane
    *   stays where it was, facing the same way, airborne again `recoverHeight` above the ground, and
    *   never below `maxHeight + recoverMargin` so a ridge ahead cannot catch it again (#40)
    * Ticks keep counting.
@@ -331,7 +354,7 @@ export function createPlaneDynamics(tuning) {
     return { ...spawnPlane(at), tick: s.tick };
   }
 
-  return { step: stepPlane, edgeZone, classifyContact, resetAfterBump };
+  return { step: stepPlane, edgeZone, classifyContact, atRunway, resetAfterBump };
 }
 
-export const { step: stepPlane, edgeZone, classifyContact, resetAfterBump } = createPlaneDynamics(TUNING);
+export const { step: stepPlane, edgeZone, classifyContact, atRunway, resetAfterBump } = createPlaneDynamics(TUNING);

@@ -165,6 +165,23 @@ for (const seed of [1, 2, 3]) {
   });
 }
 
+// #193: the landing pilot fed its steering straight into the bank rate and weaved ±14 m and ±19°
+// down the approach. The plane has no steering on the ground, so a touchdown on the wrong half of
+// the weave rolled off the side of the runway.
+for (const { x, headingDeg } of [{ x: 25, headingDeg: 8 }, { x: -25, headingDeg: -8 }]) {
+  test(`golden pilot settles on the centreline without weaving: ${x} m off, ${headingDeg}° heading (#193)`, () => {
+    const start = plane({ toAim: 2000, x, heading: (headingDeg * Math.PI) / 180 });
+    let touchdownErrDeg = Infinity;
+    const run = fly(start, copilotAt('descend'), (s, id) => {
+      if (!s.onGround) touchdownErrDeg = Math.abs(approachFrame(s.pos, s.heading).headingErr) * 180 / Math.PI;
+      return landingPilot(s, id);
+    }, 180 / DT);
+    assert.deepEqual(run.events, [{ type: 'touchdown', soft: true }], 'one soft touchdown, no bump');
+    assert.ok(touchdownErrDeg < 1.5, `heading error at touchdown ${touchdownErrDeg.toFixed(1)}°`);
+    assert.ok(WORLD.runwayAt(run.s.pos.x, run.s.pos.z), `stopped on the runway (x=${run.s.pos.x.toFixed(1)})`);
+  });
+}
+
 test('golden pilot: the same seed flies the same landing, bit for bit', () => {
   const a = fly(spawnOnApproach(2), copilotAt('slowDown'), landingPilot, 180 / DT);
   const b = fly(spawnOnApproach(2), copilotAt('slowDown'), landingPilot, 180 / DT);

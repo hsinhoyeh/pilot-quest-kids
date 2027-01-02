@@ -1,5 +1,5 @@
 // Start screen e2e (PRD S1). Every step takes a screenshot (test-results/).
-import { test, expect } from '@playwright/test';
+import { test, expect } from './support/test.js';
 
 test('free fly starts in one tap and shows no target arrow', async ({ page }, info) => {
   await page.goto('/');
@@ -308,4 +308,121 @@ for (const [width, height] of TABLETS) {
       });
     }
   }
+}
+
+// ---- phones (#183) -------------------------------------------------------------------------
+
+/** @typedef {{ name: string; top: number; bottom: number; left: number; right: number }} Box */
+
+/** @param {import('@playwright/test').Page} page @param {string} selector @returns {Promise<Box[]>} viewport boxes, page order */
+const boxesOf = (page, selector) => page.locator(selector).evaluateAll((els) => els.map((e) => {
+  const r = e.getBoundingClientRect();
+  return { name: `${e.className} ${e.getAttribute('data-vehicle') ?? e.getAttribute('data-model') ?? ''}`, top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+}));
+
+/** @param {Box[]} boxes no two of them share any area (half a pixel of rounding allowed) */
+function expectNoOverlap(boxes) {
+  boxes.forEach((a, i) => {
+    for (const b of boxes.slice(i + 1)) {
+      const across = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+      const down = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+      expect(across > 0.5 && down > 0.5, `${a.name} overlaps ${b.name}`).toBe(false);
+    }
+  });
+}
+
+/**
+ * Finger swipes, as the browser sees them: unlike setting scrollTop from a script, they do not
+ * move a box that the user cannot scroll. Each one drags most of the screen's height; a few in a
+ * row reach the end of a screen this size. The finger runs down the left edge, on the background.
+ * @param {import('@playwright/test').Page} page
+ * @param {'up' | 'down'} way the way the finger moves: up shows what is further down
+ */
+async function swipe(page, way) {
+  const height = page.viewportSize()?.height ?? 0;
+  const [from, to] = way === 'up' ? [0.9, 0.1] : [0.1, 0.9];
+  const cdp = await page.context().newCDPSession(page);
+  const at = (/** @type {number} */ part) => [{ x: 8, y: Math.round(height * (from + (to - from) * part)) }];
+  for (let flick = 0; flick < 3; flick++) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) });
+    for (let step = 1; step <= 20; step++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(step / 20) });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
+  await cdp.detach();
+}
+
+/** @type {ReadonlyArray<readonly [number, number]>} */
+const PHONES = [[375, 667], [667, 375]];
+for (const [width, height] of PHONES) {
+  test.describe(`on a ${width}x${height} phone`, () => {
+    test.use({ viewport: { width, height }, hasTouch: true });
+    for (const lang of /** @type {const} */ (['en', 'zh-tw'])) {
+      for (const vehicle of /** @type {const} */ (['airplane', 'ship'])) {
+        test(`the ${vehicle} start screen in ${lang} scrolls from the title to the not-affiliated note, nothing cut off or overlapping`, async ({ page }, info) => {
+          await page.goto('/');
+          await page.evaluate((language) => { localStorage.clear(); localStorage.setItem('pqk_save', JSON.stringify({ v: 1, lang: language, stamps: [] })); }, lang);
+          await page.reload();
+          await expect(page.locator('html')).toHaveAttribute('lang', lang === 'en' ? 'en' : 'zh-Hant-TW');
+          await page.locator(`.vehicle-card[data-vehicle="${vehicle}"]`).click();
+          await page.locator('#start').evaluate((e) => { e.scrollTop = 0; });
+
+          const parts = await boxesOf(page, '#start > *');
+          expect(parts[0]?.top, 'the title starts on the screen').toBeGreaterThanOrEqual(0);
+          for (const b of [...parts, ...await boxesOf(page, '#start button')]) {
+            expect(b.left, `${b.name} left`).toBeGreaterThanOrEqual(0);
+            expect(b.right, `${b.name} right`).toBeLessThanOrEqual(width);
+          }
+          expectNoOverlap(parts);
+          expectNoOverlap(await boxesOf(page, '#start button'));
+          await page.screenshot({ path: info.outputPath(`phone-${vehicle}-${lang}-top.png`) });
+
+          await swipe(page, 'up');
+          await expect.poll(async () => (await boxesOf(page, '#start .start-about'))[0]?.bottom, { message: 'the end of the note' }).toBeLessThanOrEqual(height);
+          await page.screenshot({ path: info.outputPath(`phone-${vehicle}-${lang}-bottom.png`) });
+
+          await swipe(page, 'down');
+          await expect.poll(async () => (await boxesOf(page, '#start .start-title'))[0]?.top, { message: 'back to the title' }).toBeGreaterThanOrEqual(0);
+        });
+      }
+    }
+  });
+}
+
+// ---- the passport on phones (#254) ---------------------------------------------------------
+
+for (const [width, height] of PHONES) {
+  test.describe(`the passport on a ${width}x${height} phone`, () => {
+    test.use({ viewport: { width, height }, hasTouch: true });
+    for (const lang of /** @type {const} */ (['en', 'zh-tw'])) {
+      test(`in ${lang}, swiping reaches every stamp and comes back to the back button`, async ({ page }, info) => {
+        await page.goto('/');
+        await page.evaluate((language) => { localStorage.clear(); localStorage.setItem('pqk_save', JSON.stringify({ v: 1, lang: language, stamps: ['taipei101', 'eiffel', 'fuji'] })); }, lang);
+        await page.reload();
+        await page.locator('.passport-button').click();
+        await expect(page.locator('#passport .stamp-got')).toHaveCount(3);
+
+        const stamps = await boxesOf(page, '#passport .stamp');
+        for (const b of stamps) {
+          expect(b.left, `${b.name} left`).toBeGreaterThanOrEqual(0);
+          expect(b.right, `${b.name} right`).toBeLessThanOrEqual(width);
+        }
+        expectNoOverlap(stamps);
+        expect(stamps.at(-1)?.bottom, 'the last stamp starts below the fold').toBeGreaterThan(height);
+
+        // The scroll moves every stamp by the same amount and no stamp is taller than the screen,
+        // so the first one on screen at the top and the last one at the end means all are reachable.
+        for (const b of stamps) expect(b.bottom - b.top, `${b.name} height`).toBeLessThanOrEqual(height);
+        expect(stamps[0]?.top, 'the first stamp is not above the screen').toBeGreaterThanOrEqual(0);
+
+        await swipe(page, 'up');
+        await expect.poll(async () => (await boxesOf(page, '#passport .stamp')).at(-1)?.bottom, { message: 'the end of the last stamp' }).toBeLessThanOrEqual(height);
+        await page.screenshot({ path: info.outputPath(`phone-passport-${lang}-bottom.png`) });
+
+        await swipe(page, 'down');
+        await expect.poll(async () => (await boxesOf(page, '#passport .back-button'))[0]?.top, { message: 'back to the back button' }).toBeGreaterThanOrEqual(0);
+        await page.locator('#passport .back-button').click();
+        await expect(page.locator('#start')).toBeVisible();
+      });
+    }
+  });
 }
