@@ -49,7 +49,7 @@ export interface WorldQuery {
   heightAt(x: number, z: number): number;
   runwayAt(x: number, z: number): { readonly along: number; readonly across: number } | null;
   readonly halfSize: number;
-  /** The highest ground anywhere in the world, in metres. Lets a reset clear every hill, not just the one under the plane. */
+  /** No ground is higher than this, in metres: a safe upper bound, not the real maximum. Lets a reset clear every hill, not just the one under the plane. */
   readonly maxHeight: number;
   /** True where the ground lies below the water surface: open sea a ship can sail on (#67). */
   isWater(x: number, z: number): boolean;
