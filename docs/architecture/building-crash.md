@@ -175,7 +175,7 @@ The new `SimEvent` member is `{ readonly type: 'crash'; readonly what: BuildingN
 
 *Airplane* (`js/vehicles/airplane/crash.js`, closed over the model's tuning like the dynamics):
 - position: `C + b · (bound.r + 500 m)`, so 528 m from Taipei 101's axis and 862 m from the Pyramids' centre: always outside the 400 m fly-by ring;
-- height: `max(heightAt + recoverHeight, maxHeight + recoverMargin)`, today's cruise-reset rule (#40): at least 430 m, 118 m above the tallest building (312 m) and 50 m above the highest hill, so a level plane cannot hit anything whichever way it turns;
+- height: `max(heightAt + recoverHeight, maxHeight + recoverMargin)`, today's cruise-reset rule (#40): at least 430 m, 118 m above the tallest building (312 m) and at least 50 m above any hill, so a level plane cannot hit anything whichever way it turns;
 - speed and attitude: `recoverSpeed` (46 m/s), level, gear down, as the cruise reset;
 - heading: toward the target card's arrow target, `arrowTarget(mission, state)` (the landmark, the far end of the approach corridor, or the runway); in free fly, away from the building (`b`);
 - world edge: the point must lie at least `edgeZone(recoverSpeed) + 200 m` (1.2 km) inside the edge, so the edge assist does not bank at once; if it does not, `b` is turned toward the world centre in 15° steps, alternating sides, and the first point that passes is taken. Every building stands within 8.6 km of the centre, so some candidate always passes (tested).
