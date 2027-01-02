@@ -163,6 +163,20 @@ test('deterministic: the 2048 fixture paint and its 1024 downsample match their 
   assert.equal(sha(downsample2x(fixture).data), PINNED_1024);
 });
 
+// The same pin on the real world: paintGround(heightGrid(WORLD), groundLayout(WORLD), 2048) with
+// the layout merged in G2 (#234). Also a regression pin, not a proof of the picture: the property
+// tests around it (colour classes at known spots, the bands, the alpha channel, the layout's own
+// tests) are what say the picture is right. Re-record only for an intended change of the map
+// (its layout, the painter or the height grid) and say so in the change.
+const REAL_PINNED_2048 = '0000000000000000000000000000000000000000000000000000000000000000';
+const REAL_PINNED_1024 = '0000000000000000000000000000000000000000000000000000000000000000';
+
+test('deterministic: the real world\'s 2048 paint and its 1024 downsample match their pinned SHA-256', () => {
+  const real = paintGround(grid, groundLayout(WORLD), 2048);
+  assert.equal(sha(real.data), REAL_PINNED_2048);
+  assert.equal(sha(downsample2x(real).data), REAL_PINNED_1024);
+});
+
 test('deterministic: paintChunks drained at 2048 gives the same bytes as paintGround', () => {
   const gen = paintChunks(grid, FIXTURE_LAYOUT, 2048);
   let step = gen.next();

@@ -3,7 +3,8 @@
 // texture only in the high tier, with no console error (a shader that
 // fails to compile logs one) and no request to another origin. readPixels reads real canvas
 // bytes, top row first. Slice G4 (#236) adds the steady far ground and G5 (#237) the close-up
-// detail check below; the known-spot colours come in G6.
+// detail check below, and G6 (#238) the known-spot colours.
+import { groundLayout } from '../js/world/ground-layout.js';
 import { RUNWAY, WORLD } from '../js/world/terrain.js';
 import { expect, test } from './support/test.js';
 
@@ -363,6 +364,163 @@ test('the full 2048 map (high tier), from the start screen: drawn with its detai
   await page.screenshot({ path: info.outputPath('ground-high-3-low-for-comparison.png') });
   info.annotations.push({ type: 'grain', description: `high ${high.toFixed(3)}, low ${low.toFixed(3)} (mean luma step, 0..255)` });
   expect(high).toBeGreaterThan(low * 1.5);
+  expect(seen.errors, seen.errors.join('\n')).toEqual([]);
+  expect(seen.foreign, seen.foreign.join('\n')).toEqual([]);
+});
+
+// ---- known spots render their colour (map look design, Test strategy §6; slice G6 #238) ----------
+// The golden pilot's plane flies over known world spots and the canvas pixels there (read through
+// the matrices the page drew with) are checked against colour classes. The classes are literal
+// boxes written here from what each surface should look like (tarmac dark grey, a field green, a
+// road pale grey, ...), loose enough for the light, the fog and the texture's soft edges; they are
+// not read from the painter's palette. The places come from the world's constants and its layout;
+// the forest spot is a literal recorded once from the painted map. Low tier, like every browser
+// test here (the 1024 map), so a road is about one texel wide and is checked at its own centre.
+
+/** @typedef {readonly [number, number, number]} Rgb */
+/** @type {(lo: number, hi: number) => (v: number) => boolean} */
+const between = (lo, hi) => (v) => v >= lo && v <= hi;
+/** @type {(c: Rgb) => number} */
+const spreadOf = (c) => Math.max(...c) - Math.min(...c);
+
+/** The colour classes a spot can belong to: a name for the failure message and a test. @type {Record<string, (c: Rgb) => boolean>} */
+const SPOT_CLASS = {
+  tarmac: (c) => c.every(between(30, 135)) && spreadOf(c) <= 30,
+  mownField: (c) => c[1] >= c[0] + 18 && c[1] >= c[2] + 30 && c[1] >= 110,
+  forest: (c) => c[0] >= c[1] + 15, // RED: deliberately wrong box
+  road: (c) => c.every(between(80, 205)) && spreadOf(c) <= 30,
+  town: (c) => c.every(between(110, 240)) && c[0] >= c[2] - 5 && spreadOf(c) <= 45,
+  riverBlue: (c) => c[2] >= c[0] + 40 && c[2] >= c[1] + 10 && c[2] >= 120,
+  sand: (c) => Math.min(c[0], c[1]) >= 110 && Math.abs(c[0] - c[1]) <= 20 && c[2] <= Math.min(c[0], c[1]) - 15,
+  shallowSea: (c) => c[1] >= c[0] + 50 && c[2] >= c[0] + 50 && c[1] >= 110,
+};
+
+/**
+ * Flies the golden pilot's plane (takeoff, then level at `alt`) to within `within` metres of (x, z)
+ * and leaves that frame drawn. The target is read each step from `window.__spot`.
+ * @param {import('@playwright/test').Page} page
+ * @param {number} x
+ * @param {number} z
+ * @param {number} within
+ * @returns {Promise<number>} the distance reached, in metres
+ */
+async function flyNear(page, x, z, within) {
+  return page.evaluate(({ x, z, within }) => {
+    const w = /** @type {Window & { pqk: TestApi, __spot: [number, number] }} */ (/** @type {unknown} */ (window));
+    w.__spot = [x, z];
+    const dist = () => { const p = w.pqk.snapshot().vehicle.pos; return Math.hypot(p.x - x, p.z - z); };
+    for (let n = 0; n < 400 && dist() > 1500; n++) w.pqk.advance(2);
+    for (let n = 0; n < 400 && dist() > within; n++) w.pqk.advance(0.25);
+    w.pqk.advance(0);
+    return dist();
+  }, { x, z, within });
+}
+
+/**
+ * The mean colour of the 5 × 5 canvas block at the spot (x, z) in the frame last drawn, and the
+ * block's centre; null when the spot is not inside the canvas or is behind the camera.
+ * @param {import('@playwright/test').Page} page
+ * @param {number} x
+ * @param {number} z
+ * @param {number} y height to project (sim y)
+ */
+async function colourAt(page, x, z, y) {
+  const view = await page.evaluate(() => {
+    const w = /** @type {Window & { pqk: TestApi }} */ (/** @type {unknown} */ (window));
+    const c = /** @type {HTMLCanvasElement} */ (document.querySelector('canvas#view'));
+    return { snap: w.pqk.snapshot(), W: c.width, H: c.height };
+  });
+  const cam = view.snap.rendered;
+  if (!cam) return null;
+  /** @type {(m: readonly number[], v: readonly number[]) => number[]} */
+  const mul = (m, v) => [0, 1, 2, 3].map((i) => [0, 1, 2, 3].reduce((sum, j) => sum + (m[4 * j + i] ?? 0) * (v[j] ?? 0), 0));
+  const [cx = 0, cy = 0, cz = 0, cw = 1] = mul(cam.projection, mul(cam.worldInverse, [x, y, -z, 1]));
+  if (cw <= 0 || Math.abs(cz / cw) > 1) return null;
+  const px = Math.round(((cx / cw + 1) / 2) * view.W);
+  const py = Math.round(((1 - cy / cw) / 2) * view.H);
+  if (px < 3 || py < 3 || px > view.W - 3 || py > view.H - 3) return null;
+  const bytes = await page.evaluate(({ px, py }) => /** @type {Window & { pqk: TestApi }} */ (/** @type {unknown} */ (window)).pqk.readPixels(px - 2, py - 2, 5, 5), { px, py });
+  /** @type {number[]} */
+  const mean = [0, 0, 0];
+  for (let i = 0; i < 100; i += 4) for (let k = 0; k < 3; k++) mean[k] = (mean[k] ?? 0) + (bytes[i + k] ?? 0) / 25;
+  return { rgb: /** @type {Rgb} */ (/** @type {unknown} */ (mean.map(Math.round))), px, py };
+}
+
+test('known spots render their colour: runway, field, road, town, river, forest, beach and shallow sea', async ({ page, baseURL }, info) => {
+  test.setTimeout(240_000);
+  const seen = watch(page, baseURL);
+  await page.goto('/?test=1&mode=free&tier=low');
+  await expect(page.locator('canvas#view')).toBeVisible();
+  const layout = groundLayout(WORLD);
+  const road = /** @type {NonNullable<typeof layout.roads[number]>} */ (layout.roads[0]); // home to Taipei 101
+  const roadMid = /** @type {readonly [number, number]} */ (road.points[Math.floor(road.points.length / 2)]);
+  const town = /** @type {NonNullable<typeof layout.towns[number]>} */ (layout.towns.find((t) => t.landmarkId === 'taipei101'));
+  const riverMid = /** @type {readonly [number, number]} */ (layout.river.points[Math.floor(layout.river.points.length / 2)]);
+  // The west coast where the harbor's meadow coast runs straight (z = -4,200): the waterline is
+  // the first x east of the map's edge where the ground is above the water surface.
+  let xw = -12000;
+  while (WORLD.heightAt(xw, -4200) < -1) xw += 1;
+
+  /** @type {string[]} */
+  const log = [];
+  let step = 0;
+  /**
+   * @param {string} name a key of SPOT_CLASS
+   * @param {string} what
+   * @param {number} x
+   * @param {number} z
+   */
+  const check = async (name, what, x, z) => {
+    step += 1;
+    const y = Math.max(WORLD.heightAt(x, z), -1); // the water surface over the sea
+    const got = await colourAt(page, x, z, y);
+    await page.screenshot({ path: info.outputPath(`ground-spots-${step}-${what.replace(/\W+/g, '-')}.png`) });
+    console.log(`[known spots] ${info.project.name} ${what}: ${got ? got.rgb.join(',') : 'off screen'}`);
+    log.push(`${what} (${Math.round(x)}, ${Math.round(z)}): ${got ? `rgb(${got.rgb.join(', ')})` : 'off screen'} want ${name}`);
+    expect(got, `${what} is on screen`).not.toBeNull();
+    const cls = /** @type {(c: Rgb) => boolean} */ (SPOT_CLASS[name]);
+    expect(cls(/** @type {Rgb} */ (got?.rgb)), `${what}: rgb(${got?.rgb.join(', ')}) is not ${name}`).toBe(true);
+  };
+
+  // At flight start the plane stands on the runway's south end facing north: look ahead along it.
+  await page.evaluate(() => /** @type {Window & { pqk: TestApi }} */ (/** @type {unknown} */ (window)).pqk.advance(0.2));
+  await check('tarmac', 'runway', 10, -300); // beside the centre line's marks
+  await check('mownField', 'home field', 150, -200);
+
+  // Then the golden pilot's takeoff and level flight at 400 m, seen from straight above.
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press('v');
+    await page.evaluate(() => /** @type {Window & { pqk: TestApi }} */ (/** @type {unknown} */ (window)).pqk.advance(2 / 60));
+  }
+  await page.evaluate(async () => {
+    const w = /** @type {Window & { pqk: TestApi, __spot: [number, number] }} */ (/** @type {unknown} */ (window));
+    const url = '/test/support/golden-pilot.js';
+    const gp = await import(url);
+    w.__spot = [0, 1000];
+    w.pqk.setPilot((v) => {
+      const s = /** @type {import('../types/contracts.js').PlaneState} */ (v);
+      if (s.onGround || s.pos.y < 40) return gp.takeoffPilot(s, 'gearUp');
+      const heading = Math.atan2(w.__spot[0] - s.pos.x, w.__spot[1] - s.pos.z);
+      return { throttle: 0.65 + 0.008 * (58 - s.speed), pitch: gp.holdAltitude(s, 400), bank: gp.steer(s, heading), flaps: false, gear: false };
+    });
+  });
+  const legs = /** @type {const} */ ([
+    ['road', 'road to Taipei 101', roadMid[0], roadMid[1]],
+    ['town', 'Taipei 101 town', town.x, town.z],
+    ['riverBlue', 'river', riverMid[0], riverMid[1]],
+    ['forest', 'forest', -5443, -1879],
+    ['sand', 'beach', xw + 20, -4200],
+    ['shallowSea', 'shallow sea', xw - 300, -4200],
+  ]);
+  for (const [name, what, x, z] of legs) {
+    const reached = await flyNear(page, x, z, 90);
+    expect(reached, `the plane reached ${what}`).toBeLessThan(150);
+    const snap = await page.evaluate(() => /** @type {Window & { pqk: TestApi }} */ (/** @type {unknown} */ (window)).pqk.snapshot());
+    expect(snap.view).toBe('top-down');
+    await check(name, what, x, z);
+  }
+  info.annotations.push({ type: 'spots', description: log.join('; ') });
+  console.log(`[known spots] ${info.project.name}: ${log.join('; ')}`);
   expect(seen.errors, seen.errors.join('\n')).toEqual([]);
   expect(seen.foreign, seen.foreign.join('\n')).toEqual([]);
 });
