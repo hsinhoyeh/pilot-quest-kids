@@ -1,7 +1,7 @@
 # Design: sound effects
 
 **Date:** 2027-01-02
-**Status:** proposed
+**Status:** accepted (owner, 2027-01-02)
 **PRD:** [`sound-effects.md`](../product/sound-effects.md) (accepted by the owner 2027-01-01)
 **Builds on:** [`building-crash.md`](building-crash.md), decision 4 (the `crash` event and `js/app/flight-events.js`)
 **Stack:** the existing static site: JavaScript ES2022 + JSDoc, Web Audio, no new dependency, no asset file
