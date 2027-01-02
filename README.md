@@ -107,7 +107,7 @@ On the airplane, releasing the pitch and bank controls levels the plane by itsel
 
 ## The world
 
-The ground is a painted map of the whole world: fields and forests, hills, sandy beaches and shallow turquoise water at the coast. Roads link the home runway to the landmarks, with a town near each landmark on its road, and a river runs down from the northern hills to the east coast. The river is only a picture: the ship cannot sail it. The app draws the whole map itself when it starts, so no map picture is downloaded.
+The ground is a painted map of the whole world: fields and forests, hills, sandy beaches and shallow turquoise water at the coast. Roads link the home runway to the landmarks, with a town near each landmark on its road, and a river runs down from the northern hills to the east coast. The river is only a picture: the ship cannot sail it. The app draws the whole map itself when it starts, so the map is not downloaded; the only pictures of the ground that are downloaded are the eight small photo patches under the landmarks (see "Ground photos"), from this site, after the first screen is up.
 
 ## Models
 
