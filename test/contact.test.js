@@ -282,6 +282,15 @@ test('cruise bump at the foot of a ridge: the reset plane clears the ridge, no s
   assert.deepEqual(events, [], 'no second bump');
 });
 
+// The other half of the same max (#44): over ground higher than maxHeight + recoverMargin -
+// recoverHeight, the reset resumes recoverHeight above the ground. Literal numbers: ground 200 m,
+// so the plane resumes at 500 m (the highest-ground floor alone would put it at 250 m).
+test('cruise bump on high ground: the reset resumes 300 m above the ground, not at the highest-ground floor', () => {
+  const plateau = { ...WORLD, heightAt: () => 200, runwayAt: () => null, maxHeight: 200 };
+  const wreck = { ...descending({ x: 5000, z: 5000, sink: 9, speed: 70 }), onGround: true };
+  assert.equal(AIRPLANE.resetAfterBump(wreck, 'none', plateau).pos.y, 500);
+});
+
 // Over the sea the contact is at the drawn water plane (-1 m, WATER_LEVEL), not the -12 m sea
 // floor under it (#82). The numbers are literal: the real sea at (-11500, 0) is 12 m deep.
 test('over the sea a nose-down plane bumps at the drawn water (-1 m), never below it', () => {
