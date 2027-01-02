@@ -54,8 +54,45 @@ test('deploy.yml publishes only on push to master, after the check job, from a w
   assert.match(y, /on:\s*\n\s+push:\s*\n\s+branches: \[master\]/);
   assert.doesNotMatch(y, /pull_request/);
   assert.match(y, /needs: check/);
-  assert.match(y, /cp -r index\.html/);
-  assert.doesNotMatch(y, /cp -r \.\s/);
+  assert.deepEqual(published(y), WHITELIST);
+});
+
+// The whole text of every `run` in the deploy job and what is uploaded, so an added or widened copy fails (#27).
+const WHITELIST = {
+  runs: [[
+    'mkdir _site',
+    'cp -r index.html .nojekyll vendor _site/',
+    'for p in css js assets; do [ -e "$p" ] && cp -r "$p" _site/; done',
+    'true',
+  ].join('\n')],
+  uploads: ['_site'],
+};
+/** @param {string} text */
+function published(text) {
+  /** @type {Yaml[]} */ const steps = parseYaml(text).jobs.deploy.steps;
+  return {
+    runs: steps.filter((s) => 'run' in s).map((s) => String(s.run).trim()),
+    uploads: steps.filter((s) => String(s.uses).startsWith('actions/upload-pages-artifact@')).map((s) => s.with?.path),
+  };
+}
+
+test('the whitelist pin reports a widened, added or replaced copy and another upload path', () => {
+  const real = read('.github/workflows/deploy.yml');
+  const line = 'cp -r index.html .nojekyll vendor _site/';
+  for (const [from, to] of [
+    [line, 'cp -r * _site/'],
+    [line, 'cp -R . _site/'],
+    [line, 'rsync -a ./ _site/'],
+    [line, 'cp -r index.html .nojekyll vendor docs tools test _site/'],
+    [line, `${line}\n          cp -R docs _site/`],
+    ['css js assets;', 'css js assets docs;'],
+    ['      - uses: actions/configure-pages', '      - run: rsync -a ./ _site/\n      - uses: actions/configure-pages'],
+    ['path: _site', 'path: .'],
+  ]) {
+    const mutated = real.replace(String(from), () => String(to));
+    assert.notEqual(mutated, real, to);
+    assert.notDeepEqual(published(mutated), WHITELIST, to);
+  }
 });
 
 test('index.html loads the zhuyin stylesheet, and the file exists', () => {
