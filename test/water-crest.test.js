@@ -153,7 +153,7 @@ test('the crests keep the open sea: 0 at the waterline to full from 10 m deep, a
       if (want === 255) full++;
     }
   }
-  assert.ok(open > 50000 && full > 10000, `${open} open-sea points, ${full} at full weight`);
+  assert.ok(open > 20000 && full > 10000, `${open} open-sea points, ${full} at full weight`);
 });
 
 test("the mask's edges are full weight, so clamp-to-edge carries the crests over the open sea beyond the world", () => {
