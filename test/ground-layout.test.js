@@ -186,6 +186,9 @@ test('the river is a picture: on land it is not water, and it reaches the sea on
   const wet = heights.findIndex((h) => h < WATER_LEVEL);
   assert.ok(wet > 0);
   assert.ok(heights.slice(wet).every((h) => h < WATER_LEVEL), 'once in the sea it stays there');
+  for (const p of sample(layout.river.points).slice(0, wet)) {
+    assert.equal(isWater(p.x, p.z), false, `river on land is water at (${p.x}, ${p.z})`);
+  }
 });
 
 test('the river is at least 2.3 km from every landmark and clear of the keep-outs and patch slots', () => {
