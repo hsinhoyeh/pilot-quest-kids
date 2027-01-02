@@ -36,12 +36,13 @@ test('manifest: each record maps its image onto its landmark\'s 2 km slot, north
   }
 });
 
-test('manifest: a real patch names its provider, product, scene, date, an allowed licence with its credit line, URLs and its crop', () => {
+test('manifest: a real patch names its provider, product, scene, date, cloud cover, an allowed licence with its credit line, URLs and its crop', () => {
   for (const r of PATCH_SOURCES.filter((p) => !p.placeholder)) {
     const s = r.source;
     assert.ok(s, `${r.landmarkId}: a real patch has a source`);
     for (const k of /** @type {const} */ (['provider', 'product', 'sceneId'])) assert.ok(s[k].trim().length > 0, `${r.landmarkId}: ${k}`);
     assert.match(s.date, /^\d{4}-\d{2}-\d{2}$/, `${r.landmarkId}: acquisition date`);
+    assert.ok(typeof s.cloudCover === 'number' && s.cloudCover >= 0 && s.cloudCover <= 100, `${r.landmarkId}: cloud cover is a percentage`);
     assert.match(s.termsCheckedOn, /^\d{4}-\d{2}-\d{2}$/, `${r.landmarkId}: terms checked on`);
     assert.match(s.url, /^https:\/\//, `${r.landmarkId}: url`);
     assert.match(s.termsUrl, /^https:\/\//, `${r.landmarkId}: terms url`);

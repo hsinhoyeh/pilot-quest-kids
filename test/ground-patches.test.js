@@ -61,7 +61,7 @@ function record(id, placeholder, attribution = 'Contains modified Copernicus Sen
   return {
     landmarkId: id, src: `assets/patches/${id}.webp`, placeholder, world,
     source: {
-      provider: 'Copernicus Sentinel-2 (ESA)', product: 'sentinel-2-l2a', sceneId: 'S2A_TEST', date: '2024-06-01',
+      provider: 'Copernicus Sentinel-2 (ESA)', product: 'sentinel-2-l2a', sceneId: 'S2A_TEST', date: '2024-06-01', cloudCover: 0.1,
       licence: 'copernicus-sentinel', attribution, url: 'https://example.test/scene', termsUrl: 'https://example.test/terms',
       termsCheckedOn: '2027-01-02', bounds: { west: 0, south: 0, east: 0.02, north: 0.02 },
     },

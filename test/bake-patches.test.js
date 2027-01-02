@@ -15,7 +15,7 @@ import { checkSource, cropBounds, cropRect, sourcesModule, termsFresh } from '..
 function sentinel() {
   return {
     provider: 'Copernicus Sentinel-2 (ESA), via Earth Search on AWS Open Data', product: 'sentinel-2-l2a', sceneId: 'S2B_31UDQ_20240612_0_L2A',
-    date: '2024-06-12', licence: 'copernicus-sentinel', attribution: 'Contains modified Copernicus Sentinel data 2024',
+    date: '2024-06-12', cloudCover: 0.4, licence: 'copernicus-sentinel', attribution: 'Contains modified Copernicus Sentinel data 2024',
     url: 'https://example.test/TCI.tif', termsUrl: 'https://example.test/terms', termsCheckedOn: '2027-01-05',
     bounds: { west: 2.28, south: 48.85, east: 2.31, north: 48.87 },
   };
@@ -47,6 +47,8 @@ test('licence gate: refuses any other licence, a wrong credit line, NAIP outside
   refuse({ termsCheckedOn: '' }, 'eiffel', /terms/);
   refuse({ date: '12/06/2024' }, 'eiffel', /date/);
   refuse({ sceneId: ' ' }, 'eiffel', /sceneId/);
+  refuse({ cloudCover: 120 }, 'eiffel', /cloud cover/);
+  refuse({ cloudCover: undefined }, 'eiffel', /cloud cover/);
 });
 
 test('terms check: at most 30 days old on the day of the bake, never in the future', () => {
