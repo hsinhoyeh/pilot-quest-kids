@@ -117,9 +117,78 @@ export function purityViolations(file, src, allowed) {
   return out;
 }
 
+/** JSDoc tags whose `{…}` is a type; `{@link …}` and braces in prose are not. */
+const TYPE_TAG = /@(?:param|arg|argument|returns?|type|typedef|property|prop|template|yields|throws|this|satisfies|callback|enum|extends|augments|implements)\s*\{/g;
+
+/**
+ * The type expressions of a doc comment: the balanced `{…}` after each type tag, with the
+ * comment's line gutter removed (so its `*` is not read as a type) and strings blanked.
+ * @param {string} doc the text between `/**` and its end
+ * @returns {string[]}
+ */
+function typeExpressions(doc) {
+  const text = doc.replace(/^[ \t]*\*/gm, '');
+  /** @type {string[]} */
+  const out = [];
+  for (const m of text.matchAll(TYPE_TAG)) {
+    const start = m.index + m[0].length;
+    let depth = 1;
+    let i = start;
+    for (; i < text.length && depth > 0; i += 1) {
+      if (text[i] === '{') depth += 1;
+      else if (text[i] === '}') depth -= 1;
+    }
+    out.push(blankStrings(text.slice(start, depth === 0 ? i - 1 : i)));
+  }
+  return out;
+}
+
+/**
+ * Whether a type expression says nothing about its value: `any`, `*`, a lone `?` (not the
+ * nullable `?T` or an optional `a?:`), `Object` or `Array` without type arguments, `Function`.
+ * @param {string} type
+ * @returns {boolean}
+ */
+function isLoose(type) {
+  return /\bany\b|\*|(?:^|[<(,|:{[])\s*\?\s*(?=$|[>),|\]}=[])|(?<![\w$.])(?:Function\b|(?:Object|Array)\b(?!\s*\.?<))/.test(type);
+}
+
+/**
+ * Where the doc comments that annotate a parameter of an exported function start: directly
+ * after the `(` or a `,` of its parameter list, so casts in default values and bodies don't count.
+ * @param {string} code source with strings blanked
+ * @returns {Set<number>}
+ */
+function exportedParamDocs(code) {
+  // Same length as `code`, so positions carry over; brackets and `export` in comments are gone.
+  const bare = code.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, (c) => c.replace(/[^\n]/g, ' '));
+  const docStarts = [...code.matchAll(/\/\*\*(?:(?!\*\/)[\s\S])*\*\//g)].map((m) => m.index);
+  const head = /\bexport\s+(?:default\s+)?(?:(?:async\s+)?function\b[\s*]*[\w$]*\s*\(|(?:const|let|var)\s+[\w$]+\s*=\s*(?:async\s*)?(function\b[\s*]*[\w$]*\s*)?\()/g;
+  /** @type {Set<number>} */
+  const out = new Set();
+  for (const m of bare.matchAll(head)) {
+    const open = m.index + m[0].length - 1;
+    /** @type {number[]} */
+    const found = [];
+    let depth = 0;
+    let i = open;
+    for (; i < bare.length; i += 1) {
+      if (depth === 1 && docStarts.includes(i) && /[(,]\s*$/.test(bare.slice(open, i))) found.push(i);
+      if ('([{'.includes(bare.charAt(i))) depth += 1;
+      else if (')]}'.includes(bare.charAt(i))) depth -= 1;
+      if (depth === 0) break;
+    }
+    // `export const a = (…)` is a parameter list only when an arrow or `function` says so.
+    const arrow = m[0].includes('function') || /^\s*=>/.test(bare.slice(i + 1));
+    if (arrow) for (const at of found) out.add(at);
+  }
+  return out;
+}
+
 /**
  * Type escape hatches in a JS source: @ts-nocheck, @ts-ignore, a bare @ts-expect-error
- * (no reason given), and `any` in the JSDoc of an exported declaration, typedef or callback.
+ * (no reason given), and a loose type (see `isLoose`) in the JSDoc of an exported declaration,
+ * a parameter of an exported function, a typedef or a callback.
  * @param {string} file
  * @param {string} src
  * @returns {string[]}
@@ -139,11 +208,14 @@ export function escapeHatches(file, src) {
   const code = blankStrings(src);
   // A line comment is taken to its end, so a `/*` inside one cannot open a block comment.
   const beforeExport = /(?:\s|\/\*(?:(?!\*\/)[\s\S])*\*\/|\/\/.*(?:\n|$))*export\b/y;
+  const params = exportedParamDocs(code);
   for (const m of code.matchAll(/\/\*\*((?:(?!\*\/)[\s\S])*)\*\//g)) {
     const doc = m[1] ?? '';
     beforeExport.lastIndex = m.index + m[0].length;
-    const exported = /@(?:typedef|callback)\b/.test(doc) || beforeExport.test(code);
-    if (exported && /\{[^}]*\bany\b[^}]*\}/.test(doc)) out.push(`${file}: exported declaration typed with any`);
+    const exported = /@(?:typedef|callback)\b/.test(doc) || params.has(m.index) || beforeExport.test(code);
+    if (exported && typeExpressions(doc).some(isLoose)) {
+      out.push(`${file}: exported declaration typed with any, *, ?, Object, Function or a bare Array`);
+    }
   }
   return out;
 }
